@@ -164,7 +164,13 @@ if [[ "${split}" != all ]]; then
 fi
 
 export CARLA_SERVER="${carla_root}/CarlaUE4.sh"
-export PYTHONPATH="${PYTHONPATH:-}:${carla_root}/PythonAPI:${carla_root}/PythonAPI/carla:${carla_root}/PythonAPI/carla/dist/carla-0.9.15-py3.7-linux-x86_64.egg:leaderboard:leaderboard/team_code:scenario_runner"
+export PYTHONPATH="${PYTHONPATH:-}:${carla_root}/PythonAPI:${carla_root}/PythonAPI/carla:leaderboard:leaderboard/team_code:scenario_runner"
+# The original packaged environment uses this egg; source-build environments
+# install their matching wheel in site-packages instead.
+packaged_egg="${carla_root}/PythonAPI/carla/dist/carla-0.9.15-py3.7-linux-x86_64.egg"
+if [[ -f "${packaged_egg}" ]]; then
+    export PYTHONPATH="${PYTHONPATH}:${packaged_egg}"
+fi
 export SCENARIO_RUNNER_ROOT=scenario_runner
 export LEADERBOARD_ROOT=leaderboard
 export CHALLENGE_TRACK_CODENAME=SENSORS

@@ -1,0 +1,40 @@
+# Local source-build CARLA environment
+
+This setup keeps `b2d_zoo.venv` and its packaged CARLA configuration intact. It makes a separate Python 3.8 environment, `b2d_zoo-casko-carla.venv`, for the local CARLA 0.9.15 source build and its matching Unreal Engine checkout.
+
+## Prerequisites
+
+- The existing `b2d_zoo.venv`, including the project's VAD dependencies and checkpoint, and the sibling `Bench2Drive` checkout described in [install-details.md](../install-details.md).
+- `../carla-casko` built with its Python 3.8 wheel at `PythonAPI/carla/dist/carla-0.9.15-cp38-cp38-linux_x86_64.whl`, and a source-build `CarlaUE4.sh` wrapper that launches the UE4 editor in game mode.
+- `../carla-casko-engine` with an executable `Engine/Binaries/Linux/UE4Editor`, built for the CARLA project. The CARLA content must include Town01 and Town07.
+- `uv` on PATH, sufficient disk space for a copy of the existing environment, and a GPU suitable for CARLA and VAD.
+
+## Create and activate
+
+From the repository root:
+
+```bash
+./scripts/setup_casko_carla_venv.sh
+source b2d_zoo-casko-carla.venv/bin/activate
+```
+
+The setup refuses to overwrite an existing target. It copies the old environment, relocates its text entry points, removes the old packaged CARLA `carla.pth`, and installs the local wheel without changing other dependencies. The clone retains editable-install references from the original environment, so it still depends on the existing project paths and Python 3.8 interpreter. Bash activation selects `CARLA_ROOT=../carla-casko`, `UE4_ROOT=../carla-casko-engine`, and `B2D_ZOO_VENV` pointing to the new environment, using absolute paths. It restores previous values when deactivated. Use Bash activation; the copied non-Bash activation scripts do not set these CARLA variables.
+
+For alternate locations, set `B2D_SOURCE_VENV`, `B2D_CASKO_VENV`, `CASKO_CARLA_ROOT`, and/or `CASKO_UE4_ROOT` before running the setup script. The source tree's `CarlaUE4.sh` uses `UE4_ROOT` to locate the engine. Rebuild and reinstall the wheel in the new environment if the client API changes; rebuild the server separately when server code changes.
+
+Verify the active client:
+
+```bash
+python -c 'import carla, pkg_resources; print(carla.__file__); print(pkg_resources.get_distribution("carla"))'
+printf '%s\n' "$CARLA_ROOT" "$UE4_ROOT" "$B2D_ZOO_VENV"
+```
+
+## One-scenario closed-loop evaluation
+
+With the environment activated, from this repository:
+
+```bash
+./scripts/run_closed_loop_vad_v004.sh --one-scenario
+```
+
+The launcher uses `B2D_ZOO_VENV` and `CARLA_ROOT`, starts the source-build server, and evaluates route 24948 in Town07. A run log, telemetry, events and checkpoint are written under `outputs/closed_loop`. See [install-details.md](../install-details.md#closed-loop-eval) for options, output details, and the default early collision stop. The first editor startup and map load may take considerably longer than a packaged server. `deactivate` returns to the prior shell configuration.

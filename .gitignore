@@ -162,3 +162,6 @@ pyrightconfig.json
 tmp_ckpts/
 val/
 *.ipynb
+
+# Local CARLA virtual environment
+b2d_zoo-casko-carla.venv/
