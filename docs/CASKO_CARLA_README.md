@@ -38,3 +38,11 @@ With the environment activated, from this repository:
 ```
 
 The launcher uses `B2D_ZOO_VENV` and `CARLA_ROOT`, starts the source-build server, and evaluates route 24948 in Town07. A run log, telemetry, events and checkpoint are written under `outputs/closed_loop`. See [install-details.md](../install-details.md#closed-loop-eval) for options, output details, and the default early collision stop. The first editor startup and map load may take considerably longer than a packaged server. `deactivate` returns to the prior shell configuration.
+
+## Validation and current limitation (20 November 2026)
+
+The cloned environment imported the installed local CARLA 0.9.15 wheel, CUDA was available, and a client connected to the local server (`0.9.15-dirty`). The original environment still imported its packaged CARLA egg. Activation and deactivation restored previously set shell variables.
+
+A Town07 evaluation loaded the VAD checkpoint, created sensors, ran the agent, and reached 22.84% route completion. The source server then segfaulted in Unreal Engine's `FDistanceFieldVolumeTexture::IsValidDistanceFieldVolume` during rendering. A second attempt with the generated asset cache crashed in the same function while loading Town07. A complete one-scenario evaluation has therefore **not yet been verified**. The logs are under `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_150221_370130956/` and `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_151946_715048401/` on this machine. Investigate the local engine's distance-field rendering before treating the setup as stable.
+
+The source server needed more than the evaluator's fixed 30-second startup wait. Its first client connection then waited for the evaluator's 600-second timeout before retrying successfully. Initial asset generation and evaluation also ran slowly on the GTX 1080 Ti.
