@@ -6,6 +6,7 @@
 #   CHECKPOINT_ENDPOINT, SAVE_PATH, SAVE_VIEWS, SAVE_JPEG_ROUNDTRIP, PLANNER_TYPE, TEAM_AGENT, TEAM_CONFIG,
 #   TRAFFIC_MANAGER_SEED (default 0; passed to Bench2Drive's evaluator),
 #   CARLA_SENSOR_NOISE_SEED (default 0; used for GNSS and IMU noise),
+#   B2D_CARLA_DISABLE_DISTANCE_FIELDS (0 or 1; source-build workaround),
 #   SUSTAINED_COLLISION_FRAMES (default 1, 0 disables early stopping),
 #   SPLIT (train, val, test, all). An existing checkpoint JSON resumes
 #   automatically; otherwise a timestamped fresh checkpoint is created.
@@ -171,6 +172,18 @@ packaged_egg="${carla_root}/PythonAPI/carla/dist/carla-0.9.15-py3.7-linux-x86_64
 if [[ -f "${packaged_egg}" ]]; then
     export PYTHONPATH="${PYTHONPATH}:${packaged_egg}"
 fi
+# The upstream evaluator constructs its server path from CARLA_ROOT. When
+# explicitly requested, point only that variable at a wrapper; PythonAPI paths
+# above still refer to the actual CARLA installation.
+case "${B2D_CARLA_DISABLE_DISTANCE_FIELDS:-0}" in
+    0) ;;
+    1)
+        export B2D_CARLA_SOURCE_ROOT="${carla_root}"
+        export CARLA_ROOT="${zoo_root}/scripts/casko_carla_server"
+        printf 'CARLA mesh distance-field generation disabled (lighting may differ).\n'
+        ;;
+    *) echo 'B2D_CARLA_DISABLE_DISTANCE_FIELDS must be 0 or 1.' >&2; exit 2 ;;
+esac
 export SCENARIO_RUNNER_ROOT=scenario_runner
 export LEADERBOARD_ROOT=leaderboard
 export CHALLENGE_TRACK_CODENAME=SENSORS

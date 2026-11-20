@@ -46,3 +46,13 @@ The cloned environment imported the installed local CARLA 0.9.15 wheel, CUDA was
 A Town07 evaluation loaded the VAD checkpoint, created sensors, ran the agent, and reached 22.84% route completion. The source server then segfaulted in Unreal Engine's `FDistanceFieldVolumeTexture::IsValidDistanceFieldVolume` during rendering. A second attempt with the generated asset cache crashed in the same function while loading Town07. A complete one-scenario evaluation has therefore **not yet been verified**. The logs are under `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_150221_370130956/` and `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_151946_715048401/` on this machine. Investigate the local engine's distance-field rendering before treating the setup as stable.
 
 The source server needed more than the evaluator's fixed 30-second startup wait. Its first client connection then waited for the evaluator's 600-second timeout before retrying successfully. Initial asset generation and evaluation also ran slowly on the GTX 1080 Ti.
+
+## Experimental distance-field workaround
+
+Two runs with the default renderer crashed inside Unreal's distance-field code. A process-local override can disable mesh distance-field generation, without modifying the CARLA source checkout:
+
+```bash
+B2D_CARLA_DISABLE_DISTANCE_FIELDS=1 ./scripts/run_closed_loop_vad_v004.sh --one-scenario
+```
+
+This may change ambient occlusion and lighting in camera images, so results should not be assumed comparable to runs with the default renderer. It is opt-in; an ordinary run still uses the CARLA project's configured rendering settings. The launcher keeps PythonAPI paths pointed at the selected real CARLA tree and uses a wrapper for the evaluator's server path. A standalone Town07 test with six RGB cameras completed 200 synchronous ticks with the override, but this is not proof that the complete VAD evaluation succeeds.
