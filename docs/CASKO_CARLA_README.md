@@ -34,16 +34,16 @@ printf '%s\n' "$CARLA_ROOT" "$UE4_ROOT" "$B2D_ZOO_VENV"
 With the environment activated, from this repository:
 
 ```bash
-./scripts/run_closed_loop_vad_v004.sh --one-scenario
+B2D_CARLA_DISABLE_DISTANCE_FIELDS=1 ./scripts/run_closed_loop_vad_v004.sh --one-scenario
 ```
 
-The launcher uses `B2D_ZOO_VENV` and `CARLA_ROOT`, starts the source-build server, and evaluates route 24948 in Town07. A run log, telemetry, events and checkpoint are written under `outputs/closed_loop`. See [install-details.md](../install-details.md#closed-loop-eval) for options, output details, and the default early collision stop. The first editor startup and map load may take considerably longer than a packaged server. `deactivate` returns to the prior shell configuration.
+The override is needed for the tested local engine build and can change lighting; see below. The launcher uses `B2D_ZOO_VENV` and `CARLA_ROOT`, starts the source-build server, and evaluates route 24948 in Town07. A run log, telemetry, events and checkpoint are written under `outputs/closed_loop`. See [install-details.md](../install-details.md#closed-loop-eval) for options, output details, and the default early collision stop. The first editor startup and map load may take considerably longer than a packaged server. `deactivate` returns to the prior shell configuration.
 
 ## Validation and current limitation (20 November 2026)
 
 The cloned environment imported the installed local CARLA 0.9.15 wheel, CUDA was available, and a client connected to the local server (`0.9.15-dirty`). The original environment still imported its packaged CARLA egg. Activation and deactivation restored previously set shell variables.
 
-A Town07 evaluation loaded the VAD checkpoint, created sensors, ran the agent, and reached 22.84% route completion. The source server then segfaulted in Unreal Engine's `FDistanceFieldVolumeTexture::IsValidDistanceFieldVolume` during rendering. A second attempt with the generated asset cache crashed in the same function while loading Town07. A complete one-scenario evaluation has therefore **not yet been verified**. The logs are under `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_150221_370130956/` and `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_151946_715048401/` on this machine. Investigate the local engine's distance-field rendering before treating the setup as stable.
+A Town07 evaluation loaded the VAD checkpoint, created sensors, ran the agent, and reached 22.84% route completion. The source server then segfaulted in Unreal Engine's `FDistanceFieldVolumeTexture::IsValidDistanceFieldVolume` during rendering. A second attempt with the generated asset cache crashed in the same function while loading Town07. These two runs did not finish the evaluation. The logs are under `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_150221_370130956/` and `outputs/closed_loop/eval_vad_v0.0.4_all_20261120_151946_715048401/` on this machine. Investigate the local engine's distance-field rendering before treating the setup as stable.
 
 The source server needed more than the evaluator's fixed 30-second startup wait. Its first client connection then waited for the evaluator's 600-second timeout before retrying successfully. Initial asset generation and evaluation also ran slowly on the GTX 1080 Ti.
 
@@ -55,4 +55,6 @@ Two runs with the default renderer crashed inside Unreal's distance-field code. 
 B2D_CARLA_DISABLE_DISTANCE_FIELDS=1 ./scripts/run_closed_loop_vad_v004.sh --one-scenario
 ```
 
-This may change ambient occlusion and lighting in camera images, so results should not be assumed comparable to runs with the default renderer. It is opt-in; an ordinary run still uses the CARLA project's configured rendering settings. The launcher keeps PythonAPI paths pointed at the selected real CARLA tree and uses a wrapper for the evaluator's server path. A standalone Town07 test with six RGB cameras completed 200 synchronous ticks with the override, but this is not proof that the complete VAD evaluation succeeds.
+This may change ambient occlusion and lighting in camera images, so results should not be assumed comparable to runs with the default renderer. It is opt-in; an ordinary run still uses the CARLA project's configured rendering settings. The launcher keeps PythonAPI paths pointed at the selected real CARLA tree and uses a wrapper for the evaluator's server path. A standalone Town07 test with six RGB cameras completed 200 synchronous ticks with the override.
+
+On 23 November 2026, the command above ran route 24948 and exited successfully, including GIF generation. The benchmark checkpoint reported `Finished` and one of one routes evaluated. VAD collided with a static fence and the configured collision stop ended the route at 47.02% completion, so the route status was `Failed`; this verifies the evaluation pipeline, not successful driving. The local run log and checkpoint are `outputs/closed_loop/eval_vad_v0.0.4_all_20261123_084318_504997478/run.log` and `outputs/closed_loop/eval_vad_v0.0.4_all_20261123_084318_504997478.json`.
