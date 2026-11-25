@@ -63,3 +63,32 @@ and ScenarioRunner. `CARLA_ROOT`, `UE4_ROOT` and `CARLA_PYTHON_EGG` can be
 set to the matching source build, Unreal engine and Python egg respectively;
 `PORT` and `TM_PORT` can select isolated ports. These launcher options do not
 override the checkpoint backend's capability restrictions.
+
+## Replay a saved controlled event
+
+`scripts/replay_feedback_checkpoint.py` reads the anchor's verified artifact and
+its complete event window, reconstructs the restricted CARLA recipe on a
+**dedicated server**, then applies each subsequently recorded ego control. It
+requires consecutive source frames and compares the checkpoint boundary and
+all continuation frames for both vehicles. Actor IDs may change on reload.
+The reported componentwise tolerances are 1 mm for position, 0.01 degrees for
+orientation, 0.001 m/s for velocity, 0.01 m/s² for acceleration and 0.01
+degrees/s for angular velocity. An accepted `Rerun` record and a scoped
+`replay_verified` flag are saved only after comparison succeeds. The test does
+not compare traffic control, traffic-light state, hidden simulator state,
+policy inference or sensors. Acceptance is not a claim of full simulator
+state or Bench2Drive reconstruction.
+
+Using the same CARLA environment above:
+
+```bash
+python scripts/replay_feedback_checkpoint.py \
+  --feedback-data /path/to/feedback_data --anchor ANCHOR_ID \
+  --port 43000 --tm-port 9300 --output /tmp/feedback-replay-new
+```
+
+The report and visualization trace JSON are also written to the new output
+directory. `traces.json` is compatible with the CARLA branch's
+`render_checkpoint_traces.py`. The resulting videos visualize saved poses in a
+separate CARLA render; they are **not** RGB footage captured during the two
+simulation runs.
