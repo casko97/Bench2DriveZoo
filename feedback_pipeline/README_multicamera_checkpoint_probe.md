@@ -12,7 +12,9 @@ The feedback store saves a rolling checkpoint, both PNG camera artifacts and
 the applied controls and sampled simulator state. The test requires ten
 consecutive frames immediately before the checkpoint as well as the checkpoint
 and continuation frames. Ten frames match the agent's previous-control cache
-length; this is not evidence that they reconstruct its temporal BEV or other
+length. In the tested VAD base configuration, the feature that reads this cache
+is not collected for inference and `ego_lcf_feat_idx=None`; the model does not
+use it directly. Ten frames do not establish recovery of temporal BEV or other
 internal state. A separate replay process checks every stored sensor frame and
 artifact, reconstructs the cameras and prefix on a dedicated server, and compares
 the pre-checkpoint history and continuation. It records a scoped rerun,
@@ -37,6 +39,9 @@ not used by the production VAD launcher. Four other VAD cameras, IMU, GNSS,
 speed input, sensor internals, policy inference, temporal BEV, route-planner
 state, ScenarioRunner, actor lifecycle changes and full-resolution images are
 not restored or validated by this test.
+
+The separate [navigation-sensor probe](README_navigation_checkpoint_probe.md)
+extends this controlled setup with GNSS, IMU and a calculated speed value.
 
 ## Controlled result (2026-11-25)
 

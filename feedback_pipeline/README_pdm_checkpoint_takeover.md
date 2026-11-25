@@ -1,0 +1,63 @@
+# Controlled PDM-Lite checkpoint takeover
+
+The target workflow is a VAD-controlled original rollout, followed by a
+reconstructed simulator checkpoint and a PDM-Lite-controlled continuation.
+Reproducing VAD's original hidden state or actions is not a requirement for
+that PDM-Lite continuation. Original and expert recordings need training data
+compatible with the open-loop dataset; camera observations alone do not supply
+all the metadata and labels required by the dataset.
+
+`scripts/probe_pdm_checkpoint_takeover.py` exercises the handoff on the
+restricted checkpoint experiment. It is deliberately not a Bench2Drive or VAD
+run: the source is scripted, the route is generated from map waypoints, and
+there is no ScenarioRunner state. It requires a previously replay-verified
+controlled anchor, reconstructs its state by replaying the saved setup prefix on
+a fresh world, and verifies the state boundary again before initializing
+PDM-Lite. This probe does not restore a serialized native simulator snapshot. The expert gets a synchronized IMU sample from the
+anchor without advancing the world during initialization. The ego then uses
+PDM-Lite controls, while the other vehicle remains Traffic Manager controlled.
+It records the trajectory and two simulated camera views, including side-by-side
+videos, and creates pending rerun and correction records. The correction is not
+validated for training, safety, or route completion.
+
+This probe uses the isolated CARLA Garage checkout and PDM-Lite environment
+from the `pdm-light` branch. It checks the exact Garage revision and rejects
+tracked local modifications. It uses the experimental CARLA checkpoint scripts
+and a dedicated checkpoint-enabled server; paths can be overridden with
+`CARLA_GARAGE_ROOT` and `CARLA_CHECKPOINT_ROOT`. The saved route is a controlled
+probe route and must not be mistaken for a recovered Bench2Drive route.
+
+## Result on 2026-11-25
+
+In the Town01 two-vehicle experiment, the boundary matched exactly, the expert
+ran for 120 ticks at 20 Hz, and the ego moved 21.16 m. The minimum recorded
+actor-center distance was 8.99 m; this alone is not a collision or safety
+validation. Both videos contain camera images actually captured by CARLA. The
+source had two 640×360 cameras, not the six 1600×900 cameras needed for the
+open-loop model. The data store's correction and rerun remain pending.
+
+## Open-loop camera observation preview
+
+`scripts/export_openloop_camera_sample.py` exports a single synchronized
+six-camera VAD observation. It verifies the source artifact digests, preserves
+the six-camera order and writes lossless PNGs that decode to BGR, as expected
+by the open-loop image loader. The dataset uses JPEG, so this avoids additional
+compression rather than reproducing JPEG bytes. Its manifest explicitly marks
+the output as **not training-ready**. It does not supply camera calibrations,
+pose, route/command metadata, past/future trajectories, actor labels, or a
+Bench2Drive info pickle. The open-loop transforms, including RGB conversion,
+resize and padding, still need to be applied by the dataset pipeline. The
+export does not change VAD's live preprocessing or original rollout.
+
+```sh
+python scripts/export_openloop_camera_sample.py \
+  --feedback-data /path/to/feedback_data --window WINDOW_ID \
+  --frame-index 0 --output /tmp/openloop-camera-preview
+```
+
+The remaining work is to capture and reconstruct an actual Bench2Drive event,
+including route and live scenario state; run the expert from its checkpoint;
+record all six cameras and the state needed for supervised labels; and implement
+and verify the dataset records against the actual minisplit loader. The
+experimental checkpoint backend currently rejects unsupported production
+scenarios instead of claiming those reconstructions are valid.
