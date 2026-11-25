@@ -48,7 +48,12 @@ which it reloads and modifies. It records states without cameras or a policy;
 the synthetic event is not evidence of a driving infraction. Set the matching
 CARLA Python egg and source workspace explicitly. The probe imports helper
 scripts from the `deterministic-cpt` worktree, where the corresponding CARLA
-branch changes must be present. For example:
+branch changes must be present.
+
+The separate [camera feedback probe](README_camera_checkpoint_probe.md) tests
+the same integration with one experimental RGB camera.
+
+For the sensor-free probe, for example:
 
 ```bash
 export CARLA_CHECKPOINT_WORKSPACE=/home/casko/phd-code/carla-casko
