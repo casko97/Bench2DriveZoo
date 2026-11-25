@@ -163,3 +163,8 @@ python scripts/probe_vad_checkpoint_source.py --port 55000 --tm-port 10500 \
 This controlled probe selects its synthetic anchor and trigger in advance. It
 does not yet implement a rolling pre-anchor buffer for unforeseen production
 triggers, nor does it enable checkpoint capture for real Bench2Drive scenarios.
+
+A subsequent [rolling-trigger probe](README_vad_rolling_trigger.md) uses the
+existing trigger adapter and checkpoint coordinator to select the anchor after
+a synthetic callback, retaining pre-anchor VAD history and a PDM continuation.
+It does not yet connect production Bench2Drive triggers or ScenarioRunner.

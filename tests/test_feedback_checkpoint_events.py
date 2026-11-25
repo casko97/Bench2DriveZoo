@@ -169,3 +169,32 @@ def test_incomplete_window_marks_captured_checkpoint_anchor_failed(tmp_path):
         assert anchor.frame_id == 'run:2'
         assert anchor.status == 'failed'
         assert 'event window incomplete' in anchor.reason
+
+
+def test_synthetic_benchmark_callback_selects_rolling_checkpoint(tmp_path):
+    from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
+    class LaneEvent:
+        def get_type(self):
+            return SimpleNamespace(name='OUTSIDE_ROUTE_LANES_INFRACTION')
+        def get_dict(self):
+            return {'synthetic': True}
+        def get_message(self):
+            return 'synthetic event; no infraction claimed'
+    world, selected = World(), []
+    backend = Backend(world)
+    coordinator = CheckpointEvents(world, backend, {}, selected.append)
+    adapter = CarlaTriggerAdapter(str(tmp_path / 'triggers.jsonl'))
+    adapter.reset({'scenario': 'controlled', 'synthetic_trigger': True})
+    adapter.on_trigger = coordinator.trigger
+    for frame in range(7):
+        world.frame = frame
+        coordinator.observe({'steer': 0.0})
+    adapter.benchmark_event(LaneEvent(), 'updated', 6, .6)
+    adapter.benchmark_event(LaneEvent(), 'updated', 6, .6)
+    assert len(selected) == 1
+    event = selected[0]
+    assert event['evidence']['details']['synthetic'] is True
+    assert event['_checkpoint']['status'] == 'captured'
+    assert event['_checkpoint']['frame'] == 2
+    assert event['_checkpoint']['actual_before_seconds'] == pytest.approx(.4)
+    assert backend.buffer.released == [2]
