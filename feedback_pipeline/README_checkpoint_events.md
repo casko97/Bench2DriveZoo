@@ -46,7 +46,9 @@ adapter, a synthetic route-lane event, the actual CARLA checkpoint API and the
 existing feedback store. It runs on a **dedicated** custom checkpoint server,
 which it reloads and modifies. It records states without cameras or a policy;
 the synthetic event is not evidence of a driving infraction. Set the matching
-CARLA Python egg and source workspace explicitly, for example:
+CARLA Python egg and source workspace explicitly. The probe imports helper
+scripts from the `deterministic-cpt` worktree, where the corresponding CARLA
+branch changes must be present. For example:
 
 ```bash
 export CARLA_CHECKPOINT_WORKSPACE=/home/casko/phd-code/carla-casko

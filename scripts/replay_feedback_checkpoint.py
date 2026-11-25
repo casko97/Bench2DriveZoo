@@ -13,8 +13,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 CARLA_WORKSPACE = Path(os.environ.get('CARLA_CHECKPOINT_WORKSPACE', '/home/casko/phd-code/carla-casko'))
-sys.path[:0] = [str(ROOT), str(CARLA_WORKSPACE / 'scripts'),
-                str(CARLA_WORKSPACE / 'deterministic-cpt/checkpoint-workspace/scripts'),
+sys.path[:0] = [str(ROOT), str(CARLA_WORKSPACE / 'deterministic-cpt/checkpoint-workspace/scripts'),
                 str(CARLA_WORKSPACE / 'deterministic-cpt/PythonAPI/examples')]
 import carla
 import checkpoint_tm_prefix_reconstruction as reactive
