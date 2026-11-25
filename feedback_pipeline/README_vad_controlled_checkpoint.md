@@ -60,3 +60,45 @@ The next integration is to load the saved dense route into the isolated
 PDM-Lite environment, reconstruct this verified anchor, and record its
 continuation alongside this actual VAD source. This still will not establish
 reconstruction of a full Bench2Drive event or dataset training compatibility.
+
+## PDM-Lite continuation from the VAD source
+
+`scripts/probe_vad_to_pdm_checkpoint.py` runs separately in the isolated
+PDM-Lite environment. It requires a verified controlled VAD anchor, checks the
+source window, model/config provenance, camera-frame alignment, and saved dense
+route, and rejects continuations longer than the recorded source window. It
+reconstructs the anchor again from the saved control prefix and checks the
+boundary, sampled state and navigation before starting the expert. The saved
+GPS/world route is converted to the receiving environment's `RoadOption` and
+CARLA transform classes; it is not regenerated. VAD hidden state is neither
+restored nor needed for PDM-Lite. The expert uses an explicitly empty scenario
+list appropriate only to this controlled scene.
+
+Source and expert PNGs remain in the same feedback store. The correction and
+rerun remain pending, and the report compares positions and controls aligned
+with the ticks they produced. A six-camera side-by-side video is generated from
+those saved images. The expert stream holds one frame at a time plus bounded
+metadata; it does not retain the full uncompressed continuation. The server
+and sensor queues use additional memory.
+
+In the 2026-11-25 controlled test, PDM-Lite ran for ten ticks (0.5 seconds)
+from the anchor selected 0.25 seconds before the synthetic trigger. The
+boundary, sampled state and navigation matched exactly at handoff, and all 132
+source and expert camera PNGs were decoded at full 1600×900 resolution. The
+source moved 0.033 m and the expert 0.090 m over the short interval; their final
+positions were 0.067 m apart. The largest absolute control differences were
+0.249 steering, 0.25 throttle and 0 brake. These measurements do not establish
+whether either action is safe or preferable; the source and expert are almost
+stationary and the interval is short.
+
+```sh
+python scripts/probe_vad_to_pdm_checkpoint.py \
+  --feedback-data /path/to/vad-source/feedback_data --anchor ANCHOR_ID \
+  --port 55000 --tm-port 10500 --ticks 10 --output /tmp/vad-to-pdm
+```
+
+This is still not a full Bench2Drive event: route and trigger are synthetic,
+ScenarioRunner is absent, and the checkpoint reconstructs a prefix rather than
+restoring native simulator and sensor state. Longer source windows, actual
+benchmark scenarios and trigger selection, meaningful correction evaluation,
+and dataset-compatible annotations remain outstanding.

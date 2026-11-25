@@ -119,3 +119,8 @@ now records actual VAD inference and a pre-trigger anchor in a restricted
 scene. A source-anchor reconstruction passed its scoped checks. The next step
 is to connect that stored source and dense route to PDM-Lite; this is distinct
 from the scripted-source takeover above.
+
+The [controlled VAD source](README_vad_controlled_checkpoint.md) now also has
+a PDM-Lite continuation using its saved dense route and checkpoint. The
+controlled test records both policies with all six cameras. Its short duration
+and synthetic scene do not validate a full Bench2Drive correction.
