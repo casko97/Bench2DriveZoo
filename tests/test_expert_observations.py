@@ -36,3 +36,25 @@ def test_rejects_missing_or_misaligned_observations(tmp_path):
             save_expert_observations(store, images, rows)
         with pytest.raises(ValueError, match='lengths'):
             save_expert_observations(store, images, rows[:1])
+
+
+def test_streaming_writer_limits_frames_and_does_not_retain_images(tmp_path):
+    pytest.importorskip('cv2')
+    import weakref
+    from feedback_pipeline.expert_observations import ExpertObservationWriter
+    row = {'offset': 0, 'source_frame': 8, 'replay_frame': 20, 'simulation_time_seconds': 0.4,
+           'state': {}, 'navigation': {'GPS': [0.] * 3, 'IMU': [0.] * 7, 'SPEED': [0.]},
+           'control_applied': None}
+    with FeedbackStore(tmp_path) as store:
+        writer = ExpertObservationWriter(store, ['CAM_FRONT'], 1)
+        image = np.zeros((2, 3, 3), dtype=np.uint8)
+        ref = weakref.ref(image)
+        writer.append(row, {'CAM_FRONT': image})
+        del image
+        assert ref() is None
+        with pytest.raises(ValueError, match='frame limit'):
+            writer.append(row, {'CAM_FRONT': np.zeros((2, 3, 3), dtype=np.uint8)})
+        _, manifest = writer.finish()
+        assert len(manifest['frames']) == 1
+        with pytest.raises(ValueError, match='finished'):
+            writer.finish()

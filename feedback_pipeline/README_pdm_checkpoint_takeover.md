@@ -82,3 +82,34 @@ camera synchronization and controlled reconstruction only; the PDM-Lite
 feedback probe above still records two reduced-resolution cameras. Connecting
 its feedback storage to the six-camera backend and bounding full-resolution
 buffer memory remain subsequent work.
+
+## Streaming six-camera PDM feedback probe
+
+`scripts/probe_six_camera_pdm_feedback.py` now connects that restricted
+six-camera backend to the feedback store and PDM-Lite. It records a scripted
+source from a synthetic zero-lookback trigger, reconstructs its anchor by
+replaying the initialization prefix, checks the sampled boundary and
+navigation, and runs PDM-Lite on a synthetic route. It writes source and expert
+camera PNGs as they are captured, rather than retaining the full uncompressed
+video in Python memory. The expert writer keeps one camera observation at a
+time plus frame metadata and artifact references; the probe caps continuation
+length at 100 ticks. CARLA's sensor queues and the server have their own memory
+use. This is not a measured overall process-memory limit.
+
+In the 2026-11-25 controlled run, the anchor and its sampled navigation matched,
+and both source and expert saved 21 frame-aligned observations at 20 Hz. All
+252 PNGs were decoded and checked at 1600×900. The expert moved 0.789 m over
+the 20-tick continuation. A six-camera source/PDM comparison video is generated
+from the stored images. The anchor uses an experimental prefix recipe, not a
+serialized native sensor snapshot; the source is scripted, the trigger and
+route are synthetic, and the correction remains pending. A VAD-origin event,
+ScenarioRunner reconstruction, a meaningful correction evaluation, and the
+open-loop dataset's training metadata and labels remain outstanding.
+
+Run in the isolated PDM-Lite environment with a dedicated GPU-rendered custom
+CARLA server, as described for the earlier takeover probe:
+
+```sh
+python scripts/probe_six_camera_pdm_feedback.py --port 55000 --tm-port 10500 \
+  --ticks 20 --output /tmp/six-camera-pdm-feedback
+```
