@@ -113,3 +113,9 @@ CARLA server, as described for the earlier takeover probe:
 python scripts/probe_six_camera_pdm_feedback.py --port 55000 --tm-port 10500 \
   --ticks 20 --output /tmp/six-camera-pdm-feedback
 ```
+
+The separate [controlled VAD source](README_vad_controlled_checkpoint.md)
+now records actual VAD inference and a pre-trigger anchor in a restricted
+scene. A source-anchor reconstruction passed its scoped checks. The next step
+is to connect that stored source and dense route to PDM-Lite; this is distinct
+from the scripted-source takeover above.
