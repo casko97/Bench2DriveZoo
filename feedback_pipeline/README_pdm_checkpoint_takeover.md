@@ -17,7 +17,12 @@ PDM-Lite. This probe does not restore a serialized native simulator snapshot. Th
 anchor without advancing the world during initialization. The ego then uses
 PDM-Lite controls, while the other vehicle remains Traffic Manager controlled.
 It records the trajectory and two simulated camera views, including side-by-side
-videos, and creates pending rerun and correction records. The correction is not
+videos, and creates pending rerun and correction records. The correction contains
+a lossless PNG for each camera at the anchor and every continuation tick, plus
+an `observation_manifest` linking each image to its replay frame, corresponding
+source frame, timestamp, navigation, vehicle state and applied control. The
+source frame is a temporal correspondence, not a claim that the two scenes
+remain identical after the policies diverge. The correction is not
 validated for training, safety, or route completion.
 
 This probe uses the isolated CARLA Garage checkout and PDM-Lite environment
@@ -34,7 +39,11 @@ ran for 120 ticks at 20 Hz, and the ego moved 21.16 m. The minimum recorded
 actor-center distance was 8.99 m; this alone is not a collision or safety
 validation. Both videos contain camera images actually captured by CARLA. The
 source had two 640×360 cameras, not the six 1600×900 cameras needed for the
-open-loop model. The data store's correction and rerun remain pending.
+open-loop model. The data store's correction and rerun remain pending. Observation artifacts
+were added after this initial run; an older correction does not contain them.
+A second 30-tick run produced a pending correction with 31 synchronized
+observations and 62 camera PNGs, including the anchor. All images were read
+back and decoded; the saved timeline also passed the tightened input checks.
 
 ## Open-loop camera observation preview
 

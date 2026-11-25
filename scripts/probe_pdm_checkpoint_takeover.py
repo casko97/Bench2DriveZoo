@@ -32,6 +32,7 @@ from autopilot import AutoPilot
 from leaderboard.utils.route_manipulation import interpolate_trajectory
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from feedback_pipeline.contracts import Correction, Rerun, Validation
+from feedback_pipeline.expert_observations import save_expert_observations
 from feedback_pipeline.multicamera_checkpoint_replay import load_multicamera_window
 from feedback_pipeline.navigation_checkpoint_replay import load_navigation_frames
 from feedback_pipeline.pdm_lite import PdmLiteAdapter
@@ -102,9 +103,11 @@ def main():
     os.environ.pop('SAVE_PATH', None)
     random.seed(0)
     np.random.seed(0)
+    print('Connecting to dedicated CARLA server', flush=True)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original = client.get_world().get_settings()
+    print('Reconstructing controlled checkpoint', flush=True)
     actors, tm, sensors, adapter = {}, None, {}, None
     old_get_hero = CarlaDataProvider.get_hero_actor
     report = {'scope': 'controlled synthetic source and synthetic route; not a VAD or Bench2Drive event',
@@ -128,6 +131,7 @@ def main():
         if reactive.boundary(world, actors, reactive.traffic_labels(specs)) != recipe['boundary']:
             raise RuntimeError('reconstructed checkpoint boundary differs')
         report['boundary_exact'] = True
+        print('Checkpoint boundary matched; initializing PDM-Lite', flush=True)
         snapshot = world.get_snapshot()
         anchor_frame = snapshot.frame
         CarlaDataProvider.set_client(client)
@@ -162,6 +166,10 @@ def main():
         report['route_start_distance_m'] = start.distance(route[0][0].location)
         expert_frames = {name: [pixels[name]] for name in NAMES}
         trace = []
+        timeline = [{'offset': 0, 'source_frame': frames[HISTORY].frame_number,
+                     'replay_frame': anchor_frame,
+                     'simulation_time_seconds': snapshot.timestamp.elapsed_seconds,
+                     'state': obs, 'navigation': values, 'control_applied': None}]
         for index in range(args.ticks):
             current = world.get_snapshot()
             before = current.frame
@@ -178,6 +186,10 @@ def main():
                           'simulation_time_seconds': world.get_snapshot().timestamp.elapsed_seconds,
                           'control': command,
                           'state': obs, 'navigation': values})
+            timeline.append({'offset': index + 1, 'source_frame': frames[HISTORY + index + 1].frame_number,
+                             'replay_frame': world.get_snapshot().frame,
+                             'simulation_time_seconds': world.get_snapshot().timestamp.elapsed_seconds,
+                             'state': obs, 'navigation': values, 'control_applied': command})
         report['ticks'] = len(trace)
         report['elapsed_seconds'] = args.ticks * world.get_settings().fixed_delta_seconds
         report['ego_displacement_m'] = start.distance(actors['expert'].get_location())
@@ -196,6 +208,7 @@ def main():
         (output / 'expert_trace.json').write_bytes(trace_bytes)
         report_bytes = json.dumps(report, indent=2, allow_nan=False).encode('utf-8')
         (output / 'report.json').write_bytes(report_bytes)
+        print('Saving synchronized expert observations', flush=True)
         with FeedbackStore(args.feedback_data) as store:
             current = store.get(args.anchor)
             if current.artifacts['simulator_checkpoint'].digest != report['checkpoint_sha256']:
@@ -206,12 +219,18 @@ def main():
                 seeds={'traffic_manager': recipe['tm_seed']}, metadata={'route': 'synthetic', 'expert': adapter.provenance},
                 artifacts={'report': store.put_artifact(report_bytes, 'application/json'),
                            'route': store.put_artifact(route_bytes, 'application/json')})
+            observation_artifacts, observation_manifest = save_expert_observations(store, expert_frames, timeline)
+            observation_artifacts['expert_trace'] = store.put_artifact(trace_bytes, 'application/json')
             correction = Correction(uuid.uuid4().hex, rerun_id=rerun.id, status='pending',
                 provider={'name': 'PDM-Lite', **adapter.provenance},
                 coordinate_frames={'states': 'CARLA world', 'controls': 'CARLA vehicle control'},
                 validation=Validation(status='pending'),
-                artifacts={'expert_trace': store.put_artifact(trace_bytes, 'application/json')})
+                metadata={'observation_schema': observation_manifest['schema'],
+                          'observation_frames': len(timeline), 'training_ready': False},
+                artifacts=observation_artifacts)
             store.save(rerun, correction)
+            (output / 'observation_manifest.json').write_bytes(
+                store.read_artifact(observation_artifacts['observation_manifest']))
             report['rerun_id'], report['correction_id'] = rerun.id, correction.id
         (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False))
         print(json.dumps(report, indent=2), flush=True)
