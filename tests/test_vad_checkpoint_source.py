@@ -27,7 +27,8 @@ def make_source(store):
 def test_loads_verified_source_and_enforces_window_bounds(tmp_path):
     with FeedbackStore(tmp_path) as store:
         make_source(store)
-        anchor, trigger, training, frames, recipe, route = load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
+        anchor, trigger, training, history, frames, recipe, route = load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
+        assert history == []
         assert [f.frame_number for f in frames] == [10, 11, 12]
         assert trigger.frame_id == 'f1'
         with pytest.raises(ValueError, match='continuation'):
@@ -47,3 +48,20 @@ def test_rejects_unverified_anchor_and_unsynchronized_source(tmp_path):
         store.save(frames[1])
         with pytest.raises(ValueError, match='unsynchronized'):
             load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
+
+
+def test_loads_and_validates_pre_anchor_observation_history(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        anchor, frames = make_source(store)
+        anchor.frame_id = frames[1].id
+        anchor.observation_history = [frames[0].id]
+        # Record links are immutable; replace the fixture with a new anchor.
+        store.save(Anchor('history-anchor', trigger_id='trigger', frame_id=frames[1].id,
+            observation_history=[frames[0].id], metadata=anchor.metadata, artifacts=anchor.artifacts))
+        _, _, _, history, continuation, _, _ = load_vad_source(store, 'history-anchor', 1, ['CAM_FRONT'])
+        assert [f.frame_number for f in history] == [10]
+        assert [f.frame_number for f in continuation] == [11, 12]
+        frames[0].metadata['sensor_frames']['CAM_FRONT'] = 999
+        store.save(frames[0])
+        with pytest.raises(ValueError, match='unsynchronized'):
+            load_vad_source(store, 'history-anchor', 1, ['CAM_FRONT'])

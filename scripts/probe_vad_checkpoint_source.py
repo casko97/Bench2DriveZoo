@@ -101,11 +101,12 @@ def main():
     p.add_argument('--port', required=True, type=int)
     p.add_argument('--tm-port', required=True, type=int)
     p.add_argument('--warmup-vad-ticks', type=int, default=3)
+    p.add_argument('--history-ticks', type=int, default=0, help='record VAD observations before the anchor')
     p.add_argument('--lookback-ticks', type=int, default=5)
     p.add_argument('--post-anchor-ticks', type=int, default=10)
     args = p.parse_args()
     try:
-        validate_window_ticks(args.warmup_vad_ticks, args.lookback_ticks, args.post_anchor_ticks)
+        validate_window_ticks(args.warmup_vad_ticks, args.lookback_ticks, args.post_anchor_ticks, args.history_ticks)
     except ValueError as exc:
         p.error(str(exc))
     checkpoint = Path(args.checkpoint).resolve(strict=True)
@@ -194,7 +195,7 @@ def main():
                         reactive.SameEpisodeTrafficCheckpoint = navigation.NavigationCheckpoint
                         recipe, _ = reactive.prepare_running_checkpoint(client, world, tm, actors, guard, specs, 17, freeze_control_prefix(prefix), initial_weather)
                         recipe['experimental_cameras'], recipe['experimental_navigation'] = configs, nav_config
-                    if index >= args.warmup_vad_ticks:
+                    if index >= args.warmup_vad_ticks - args.history_ticks:
                         source_frames.append(store_frame(store, run_id, snapshot, obs, pixels, values, previous_action,
                                                          action, agent.pid_metadata, prior))
                     if index == args.warmup_vad_ticks + args.post_anchor_ticks:
@@ -203,24 +204,29 @@ def main():
                     CarlaDataProvider.on_carla_tick()
                     prefix.append(action)
                     previous_action = action
-                if recipe is None or len(source_frames) != args.post_anchor_ticks + 1 or any(
+                if recipe is None or len(source_frames) != args.history_ticks + args.post_anchor_ticks + 1 or any(
                         b.frame_number != a.frame_number + 1 for a, b in zip(source_frames, source_frames[1:])):
                     raise RuntimeError('source frames or checkpoint are incomplete')
-                trigger_frame = source_frames[args.lookback_ticks]
+                anchor_frame = source_frames[args.history_ticks]
+                trigger_frame = source_frames[args.history_ticks + args.lookback_ticks]
                 trigger = Trigger(uuid.uuid4().hex, run_id=run_id, frame_id=trigger_frame.id,
                                   trigger_type='synthetic', evidence={'scope': report['scope']})
-                anchor = Anchor(uuid.uuid4().hex, trigger_id=trigger.id, frame_id=source_frames[0].id,
-                    metadata={'replay_verified': False, 'lookback_seconds': trigger_frame.simulation_time_seconds-source_frames[0].simulation_time_seconds},
+                anchor = Anchor(uuid.uuid4().hex, trigger_id=trigger.id, frame_id=anchor_frame.id,
+                    observation_history=[frame.id for frame in source_frames[:args.history_ticks]],
+                    metadata={'replay_verified': False, 'lookback_seconds': trigger_frame.simulation_time_seconds-anchor_frame.simulation_time_seconds},
                     artifacts={'simulator_checkpoint': store.put_artifact(json.dumps(recipe, allow_nan=False).encode(), 'application/json'),
                                'dense_route': store.put_artifact(json.dumps(route_data, allow_nan=False).encode(), 'application/json')})
                 window = EventWindow(uuid.uuid4().hex, trigger_id=trigger.id, status='complete',
                     frame_ids=[frame.id for frame in source_frames],
+                    requested_before_seconds=(args.history_ticks + args.lookback_ticks) * 0.05,
+                    requested_after_seconds=(args.post_anchor_ticks - args.lookback_ticks) * 0.05,
                     actual_before_seconds=trigger_frame.simulation_time_seconds-source_frames[0].simulation_time_seconds,
                     actual_after_seconds=source_frames[-1].simulation_time_seconds-trigger_frame.simulation_time_seconds)
                 store.save(trigger, anchor, window)
                 report.update(anchor_id=anchor.id, trigger_id=trigger.id, window_id=window.id,
                     source_frame_count=len(source_frames), camera_images=len(NAMES)*len(source_frames),
-                    warmup_vad_ticks=args.warmup_vad_ticks, lookback_seconds=anchor.metadata['lookback_seconds'],
+                    warmup_vad_ticks=args.warmup_vad_ticks, pre_anchor_history_frames=args.history_ticks,
+                    lookback_seconds=anchor.metadata['lookback_seconds'],
                     model_checkpoint_sha256=digest(checkpoint), config_sha256=digest(config), route_points=len(route_data), route_start_distance_m=route_start_distance,
                     lat_ref=float(agent.lat_ref), lon_ref=float(agent.lon_ref),
                     vad_actions=[frame.policy_context['action_for_next_tick'] for frame in source_frames],

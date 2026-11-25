@@ -21,19 +21,25 @@ def load_vad_source(store, anchor_id, ticks, camera_names):
     windows = [window for window in windows if window.trigger_id == trigger.id]
     if len(windows) != 1 or windows[0].status != 'complete':
         raise ValueError('expected one complete source window')
-    frames = [store.get(frame_id) for frame_id in windows[0].frame_ids]
-    if (len(frames) < ticks + 1 or not frames or frames[0].id != anchor.frame_id or
-            trigger.frame_id not in [frame.id for frame in frames] or
-            any(frame.run_id != run.id or frame.status in ('failed', 'rejected') for frame in frames) or
+    all_frames = [store.get(frame_id) for frame_id in windows[0].frame_ids]
+    frame_ids = [frame.id for frame in all_frames]
+    if (anchor.frame_id not in frame_ids or trigger.frame_id not in frame_ids or
+            any(frame.run_id != run.id or frame.status in ('failed', 'rejected') for frame in all_frames) or
             any(b.frame_number != a.frame_number + 1 or b.simulation_time_seconds <= a.simulation_time_seconds
-                for a, b in zip(frames, frames[1:]))):
+                for a, b in zip(all_frames, all_frames[1:]))):
         raise ValueError('source window or requested continuation is invalid')
-    for frame in frames[:ticks + 1]:
+    anchor_index = frame_ids.index(anchor.frame_id)
+    if frame_ids[:anchor_index] != anchor.observation_history or frame_ids.index(trigger.frame_id) < anchor_index:
+        raise ValueError('source history or trigger does not match the anchor')
+    history, frames = all_frames[:anchor_index], all_frames[anchor_index:]
+    if len(frames) < ticks + 1:
+        raise ValueError('source window or requested continuation is invalid')
+    for frame in history + frames[:ticks + 1]:
         if (any(name not in frame.artifacts or frame.metadata.get('sensor_frames', {}).get(name) != frame.frame_number
                 for name in camera_names) or 'sampled_simulation' not in frame.policy_context or
                 not isinstance(frame.policy_context.get('action_for_next_tick'), dict)):
             raise ValueError('source observations are incomplete or unsynchronized')
     recipe = json.loads(store.read_artifact(anchor.artifacts['simulator_checkpoint']))
     route_data = json.loads(store.read_artifact(anchor.artifacts['dense_route']))
-    return anchor, trigger, training, frames[:ticks + 1], recipe, route_data
+    return anchor, trigger, training, history, frames[:ticks + 1], recipe, route_data
 

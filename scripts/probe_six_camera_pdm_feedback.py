@@ -50,9 +50,9 @@ def store_source_frame(store, run_id, snapshot, observed, pixels, values, action
     return frame
 
 
-def render_comparison(store, source_frames, correction, manifest, output):
-    # Read and render one pair of six-camera frames at a time; no video is retained in RAM.
-    if len(source_frames) != len(manifest['frames']):
+def render_comparison(store, source_frames, correction, manifest, output, *, history_frames=(), trigger_frame=None, source_label='SOURCE'):
+    # Decode one pair of six-camera observations at a time.
+    if len(source_frames) != len(manifest['frames']) or not source_frames:
         raise ValueError('source and expert observation counts differ')
     output = Path(output)
     raw_output = output.with_name(output.stem + '.mpeg4.tmp.mp4')
@@ -61,22 +61,38 @@ def render_comparison(store, source_frames, correction, manifest, output):
     writer = cv2.VideoWriter(str(raw_output), cv2.VideoWriter_fourcc(*'mp4v'), 20, (1920, 360))
     if not writer.isOpened():
         raise RuntimeError('could not create comparison video')
+    anchor_time = source_frames[0].simulation_time_seconds
+    sequence = [(frame, None) for frame in history_frames] + list(zip(source_frames, manifest['frames']))
     try:
-        for source, row in zip(source_frames, manifest['frames']):
+        for source, row in sequence:
             pairs = []
             for name in NAMES:
-                images = []
-                for artifact, label in ((source.artifacts[name], 'SOURCE'),
-                        (correction.artifacts[row['camera_artifacts'][name]], 'PDM-LITE')):
-                    image = cv2.imdecode(np.frombuffer(store.read_artifact(artifact), dtype=np.uint8), cv2.IMREAD_COLOR)
-                    if image is None or image.shape != (900, 1600, 3):
-                        raise RuntimeError('stored camera image is invalid')
-                    image = cv2.resize(image, (320, 180), interpolation=cv2.INTER_AREA)
-                    cv2.rectangle(image, (0, 0), (319, 23), (0, 0, 0), -1)
-                    cv2.putText(image, name + ' ' + label, (4, 16), cv2.FONT_HERSHEY_SIMPLEX, .39, (255, 255, 255), 1)
-                    images.append(image)
-                pairs.append(np.hstack(images))
-            writer.write(np.vstack((np.hstack(pairs[:3]), np.hstack(pairs[3:]))))
+                source_image = cv2.imdecode(np.frombuffer(store.read_artifact(source.artifacts[name]),
+                                                           dtype=np.uint8), cv2.IMREAD_COLOR)
+                if source_image is None or source_image.shape != (900, 1600, 3):
+                    raise RuntimeError('stored source camera image is invalid')
+                source_image = cv2.resize(source_image, (320, 180), interpolation=cv2.INTER_AREA)
+                cv2.rectangle(source_image, (0, 0), (319, 23), (0, 0, 0), -1)
+                cv2.putText(source_image, name + ' ' + source_label, (4, 16), cv2.FONT_HERSHEY_SIMPLEX, .39, (255, 255, 255), 1)
+                if row is None:
+                    expert_image = np.zeros((180, 320, 3), dtype=np.uint8)
+                    cv2.putText(expert_image, 'PDM starts at anchor', (20, 92), cv2.FONT_HERSHEY_SIMPLEX, .5, (255, 255, 255), 1)
+                else:
+                    artifact = correction.artifacts[row['camera_artifacts'][name]]
+                    expert_image = cv2.imdecode(np.frombuffer(store.read_artifact(artifact), dtype=np.uint8), cv2.IMREAD_COLOR)
+                    if expert_image is None or expert_image.shape != (900, 1600, 3):
+                        raise RuntimeError('stored expert camera image is invalid')
+                    expert_image = cv2.resize(expert_image, (320, 180), interpolation=cv2.INTER_AREA)
+                    cv2.rectangle(expert_image, (0, 0), (319, 23), (0, 0, 0), -1)
+                    cv2.putText(expert_image, name + ' PDM-LITE', (4, 16), cv2.FONT_HERSHEY_SIMPLEX, .39, (255, 255, 255), 1)
+                pairs.append(np.hstack((source_image, expert_image)))
+            canvas = np.vstack((np.hstack(pairs[:3]), np.hstack(pairs[3:])))
+            time_label = 'Time from anchor: {:+.2f} s'.format(source.simulation_time_seconds - anchor_time)
+            if trigger_frame is not None and source.frame_number >= trigger_frame:
+                time_label += ' | SYNTHETIC TRIGGER' if source.frame_number == trigger_frame else ' | AFTER SYNTHETIC TRIGGER'
+            cv2.rectangle(canvas, (0, 337), (470, 359), (0, 0, 0), -1)
+            cv2.putText(canvas, time_label, (4, 353), cv2.FONT_HERSHEY_SIMPLEX, .42, (255, 255, 255), 1)
+            writer.write(canvas)
     finally:
         writer.release()
     # OpenCV's mp4v is MPEG-4 Part 2, which many browsers cannot play.

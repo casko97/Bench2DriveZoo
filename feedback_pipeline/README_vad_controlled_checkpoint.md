@@ -131,3 +131,35 @@ python scripts/probe_vad_to_pdm_checkpoint.py --port 55000 --tm-port 10500 \
   --feedback-data /tmp/vad-long-source/feedback_data --anchor ANCHOR_ID \
   --ticks 60 --output /tmp/vad-long-pdm
 ```
+
+## Recording VAD before the anchor
+
+The controlled source probe accepts `--history-ticks`, bounded by its VAD
+warm-up duration. It persists those observations as an event-window prefix and
+links them in `Anchor.observation_history`; the expert loader checks their
+continuity and camera synchronization before accepting them. The comparison
+video shows these source-only frames with the PDM panels blank, then shows VAD
+and PDM side by side starting at the anchor. It labels elapsed time and the
+synthetic trigger. Videos are encoded as H.264 with `yuv420p` and fast-start
+metadata for wider playback compatibility.
+
+In the 2026-11-25 history test, the source recorded 20 frames (1.0 second)
+before the anchor and 61 from the anchor through 3.0 seconds afterward. The
+synthetic trigger was 1.0 second after the anchor. PDM-Lite recorded 61 aligned
+observations from the anchor through 3.0 seconds afterward. All 852 camera
+artifacts decoded at 1600×900. The resulting 81-frame, 20-fps video was decoded
+successfully and its PDM panels were checked to start at the anchor. At handoff,
+the reconstructed anchor's sampled boundary, state, and navigation matched
+exactly. PDM-light and VAD positions ended 6.06 m apart and were at most 7.31 m
+apart over the compared continuation; this is not a safety or preference score.
+
+```sh
+python scripts/probe_vad_checkpoint_source.py --port 55000 --tm-port 10500 \
+  --checkpoint /path/to/vad_b2d_base.pth --warmup-vad-ticks 20 \
+  --history-ticks 20 --lookback-ticks 20 --post-anchor-ticks 60 \
+  --output /tmp/vad-history-source
+```
+
+This controlled probe selects its synthetic anchor and trigger in advance. It
+does not yet implement a rolling pre-anchor buffer for unforeseen production
+triggers, nor does it enable checkpoint capture for real Bench2Drive scenarios.
