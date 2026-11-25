@@ -2,6 +2,7 @@
 
 from collections import deque
 from dataclasses import dataclass, field
+import hashlib
 import queue
 import threading
 import uuid
@@ -76,7 +77,9 @@ class WindowAssembler:
             unique = {id(frame): frame for frame in self.buffer}
             for item in self.pending:
                 unique.update({id(frame): frame for frame in item['frames'].values()})
-            if sum(frame.size for frame in unique.values()) <= self.max_bytes:
+            checkpoint_bytes = sum(len(item['event'].get('_checkpoint', {}).get('recipe_bytes', b''))
+                                   for item in self.pending)
+            if sum(frame.size for frame in unique.values()) + checkpoint_bytes <= self.max_bytes:
                 break
             self._finish(self.pending.pop(0), 'window buffer memory limit reached')
 
@@ -234,9 +237,23 @@ class AsyncWindowRecorder:
             records.append(Frame(trigger_frame_id, run_id=run_id, frame_number=event['frame'],
                 simulation_time_seconds=event['simulation_time_seconds'], status='failed',
                 reason='trigger frame not captured', metadata={'placeholder': True}))
+        checkpoint = event.get('_checkpoint')
+        checkpoint_metadata = None
+        checkpoint_bytes = None
+        if checkpoint is not None:
+            checkpoint_metadata = {key: value for key, value in checkpoint.items() if key != 'recipe_bytes'}
+            if checkpoint_metadata.get('status') == 'captured':
+                checkpoint_bytes = checkpoint.get('recipe_bytes')
+                if (not isinstance(checkpoint_bytes, bytes) or
+                        hashlib.sha256(checkpoint_bytes).hexdigest() != checkpoint_metadata.get('sha256')):
+                    checkpoint_metadata = {'status': 'failed', 'reason': 'checkpoint artifact digest mismatch'}
+                    checkpoint_bytes = None
+        trigger_metadata = {'processing_time_seconds': event['simulation_time_seconds']}
+        if checkpoint_metadata is not None:
+            trigger_metadata['simulator_checkpoint'] = checkpoint_metadata
         trigger = Trigger(event_id, run_id=run_id, frame_id=trigger_frame_id,
                           trigger_type=event['type'], evidence=event['evidence'],
-                          metadata={'processing_time_seconds': event['simulation_time_seconds']})
+                          metadata=trigger_metadata)
         window = EventWindow(uuid.uuid4().hex, trigger_id=event_id,
             frame_ids=[record.id for record in records if not record.metadata.get('placeholder')],
             requested_before_seconds=self.before, requested_after_seconds=self.after,
@@ -244,7 +261,25 @@ class AsyncWindowRecorder:
             status='complete' if reason is None else 'failed', reason=reason,
             metadata={'trigger_frame_time_seconds': anchor_time, 'dropped_frames': self.dropped_frames})
         anchors = []
-        if anchor_time is not None and self.before > 0:
+        if checkpoint_bytes is not None:
+            checkpoint_frame = checkpoint_metadata['frame']
+            checkpoint_frame_id = '{}:{}'.format(run_id, checkpoint_frame)
+            captured = any(frame.number == checkpoint_frame for frame in frames)
+            if not captured and not any(record.id == checkpoint_frame_id for record in records):
+                records.append(Frame(checkpoint_frame_id, run_id=run_id, frame_number=checkpoint_frame,
+                    simulation_time_seconds=checkpoint_metadata['simulation_time_seconds'], status='failed',
+                    reason='checkpoint frame not captured in event window', metadata={'placeholder': True}))
+            history = ['{}:{}'.format(run_id, frame.number) for frame in frames if frame.number < checkpoint_frame]
+            artifact = self.store.put_artifact(checkpoint_bytes, 'application/json')
+            anchor_reason = ('checkpoint frame not captured in event window' if not captured else
+                             ('event window incomplete: ' + reason if reason else None))
+            anchors.append(Anchor(uuid.uuid4().hex, trigger_id=event_id, frame_id=checkpoint_frame_id,
+                observation_history=history, artifacts={'simulator_checkpoint': artifact},
+                status='failed' if anchor_reason else 'pending', reason=anchor_reason,
+                metadata={'selection': 'latest checkpoint before configured lookback',
+                          'simulator_checkpoint': checkpoint_metadata,
+                          'temporal_bev_captured': False, 'replay_verified': False}))
+        elif checkpoint is None and anchor_time is not None and self.before > 0:
             target = anchor_time - self.before / 2
             candidates = [frame for frame in frames if frame.time < anchor_time]
             if candidates:

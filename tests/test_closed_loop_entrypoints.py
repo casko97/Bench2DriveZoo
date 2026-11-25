@@ -1,6 +1,7 @@
 """Verify the two public entry points select shared behavior without conflating modes."""
 
 from pathlib import Path
+import os
 import subprocess
 import sys
 
@@ -30,3 +31,11 @@ def test_launcher_preserves_argument_validation(script):
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert result.returncode == 2
     assert 'Unknown argument: --not-an-option' in result.stderr
+
+
+def test_benchmark_checkpoint_capture_fails_before_launching_unsupported_scenario():
+    env = dict(os.environ, FEEDBACK_CAPTURE_CHECKPOINTS='1')
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2
+    assert 'excludes sensors and ScenarioRunner' in result.stderr

@@ -3,6 +3,7 @@
 #
 # Optional overrides:
 #   BENCH2DRIVE_ROOT, B2D_ZOO_VENV, CARLA_ROOT, GPU_RANK, ROUTES,
+#   CARLA_PYTHON_EGG (optional explicit matching CARLA Python API egg),
 #   CHECKPOINT_ENDPOINT, SAVE_PATH, SAVE_VIEWS, SAVE_JPEG_ROUNDTRIP, PLANNER_TYPE, TEAM_AGENT, TEAM_CONFIG,
 #   TRAFFIC_MANAGER_SEED (default 0; passed to Bench2Drive's evaluator),
 #   CARLA_SENSOR_NOISE_SEED (default 0; used for GNSS and IMU noise),
@@ -21,6 +22,13 @@ case "${launcher_mode}" in
     standard|feedback) ;;
     *) printf 'Unknown launcher mode: %s\n' "${launcher_mode}" >&2; exit 2 ;;
 esac
+if [[ "${launcher_mode}" == feedback ]]; then
+    case "${FEEDBACK_CAPTURE_CHECKPOINTS:-0}" in
+        0) ;;
+        1) printf '%s\n' 'Checkpoint capture is not supported in Bench2Drive/VAD yet: the CARLA backend excludes sensors and ScenarioRunner. Use scripts/probe_feedback_checkpoint.py for the controlled test.' >&2; exit 2 ;;
+        *) printf '%s\n' 'FEEDBACK_CAPTURE_CHECKPOINTS must be 0 or 1.' >&2; exit 2 ;;
+    esac
+fi
 
 zoo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bench2drive_root="${BENCH2DRIVE_ROOT:-"${zoo_root}/../Bench2Drive"}"
@@ -188,12 +196,17 @@ if [[ "${split}" != all ]]; then
 fi
 
 export CARLA_SERVER="${carla_root}/CarlaUE4.sh"
-export PYTHONPATH="${PYTHONPATH:-}:${carla_root}/PythonAPI:${carla_root}/PythonAPI/carla:${carla_root}/PythonAPI/carla/dist/carla-0.9.15-py3.7-linux-x86_64.egg:leaderboard:leaderboard/team_code:scenario_runner"
+carla_python_egg="${CARLA_PYTHON_EGG:-${carla_root}/PythonAPI/carla/dist/carla-0.9.15-py3.7-linux-x86_64.egg}"
+if [[ -n "${CARLA_PYTHON_EGG:-}" && ! -f "${carla_python_egg}" ]]; then
+    printf 'CARLA_PYTHON_EGG does not exist: %s\n' "${carla_python_egg}" >&2
+    exit 2
+fi
+export PYTHONPATH="${carla_python_egg}:${PYTHONPATH:-}:${carla_root}/PythonAPI:${carla_root}/PythonAPI/carla:leaderboard:leaderboard/team_code:scenario_runner"
 export SCENARIO_RUNNER_ROOT=scenario_runner
 export LEADERBOARD_ROOT=leaderboard
 export CHALLENGE_TRACK_CODENAME=SENSORS
-export PORT=30000
-export TM_PORT=50000
+export PORT="${PORT:-30000}"
+export TM_PORT="${TM_PORT:-50000}"
 export DEBUG_CHALLENGE=0
 export REPETITIONS=1
 export IS_BENCH2DRIVE=True

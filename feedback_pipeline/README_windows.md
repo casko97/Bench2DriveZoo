@@ -42,3 +42,8 @@ The background writer drops frames when its queue is full. A window is marked `f
 Collision events may be processed later than their benchmark frame; windows match the recorded frame, not callback time. The launcher stops at the first accepted collision by default, which can prevent post-trigger capture. Set `SUSTAINED_COLLISION_FRAMES=0` to disable that early stop, subject to other benchmark termination conditions.
 
 The overhead camera is distinct from VAD's internal temporal BEV state, which is **not** recorded. Exact policy replay and simulator-state reconstruction remain unverified; this stage does not generate or validate expert corrections.
+
+For the experimental controlled trigger-to-simulator-checkpoint integration,
+see [README_checkpoint_events.md](README_checkpoint_events.md). The current
+CARLA checkpoint backend does not support VAD's sensors or ScenarioRunner;
+normal VAD feedback runs do not capture simulator checkpoints.
