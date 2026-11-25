@@ -70,3 +70,15 @@ record all six cameras and the state needed for supervised labels; and implement
 and verify the dataset records against the actual minisplit loader. The
 experimental checkpoint backend currently rejects unsupported production
 scenarios instead of claiming those reconstructions are valid.
+
+## Six-camera interface follow-up
+
+The CARLA branch now has a separate experimental six-camera backend matching
+VAD's camera poses, fields of view and full 1600×900 resolution. In one short
+scripted Town01 capture and fresh-world replay, the anchor boundary and four
+sampled state/navigation observations matched exactly. RGB mean absolute error
+per camera and frame ranged from 0.338 to 1.232 on the 0–255 scale. This tests
+camera synchronization and controlled reconstruction only; the PDM-Lite
+feedback probe above still records two reduced-resolution cameras. Connecting
+its feedback storage to the six-camera backend and bounding full-resolution
+buffer memory remain subsequent work.
