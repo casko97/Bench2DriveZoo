@@ -54,7 +54,11 @@ def render_comparison(store, source_frames, correction, manifest, output):
     # Read and render one pair of six-camera frames at a time; no video is retained in RAM.
     if len(source_frames) != len(manifest['frames']):
         raise ValueError('source and expert observation counts differ')
-    writer = cv2.VideoWriter(str(output), cv2.VideoWriter_fourcc(*'mp4v'), 20, (1920, 360))
+    output = Path(output)
+    raw_output = output.with_name(output.stem + '.mpeg4.tmp.mp4')
+    if output.exists() or raw_output.exists():
+        raise FileExistsError('comparison video output already exists')
+    writer = cv2.VideoWriter(str(raw_output), cv2.VideoWriter_fourcc(*'mp4v'), 20, (1920, 360))
     if not writer.isOpened():
         raise RuntimeError('could not create comparison video')
     try:
@@ -75,6 +79,11 @@ def render_comparison(store, source_frames, correction, manifest, output):
             writer.write(np.vstack((np.hstack(pairs[:3]), np.hstack(pairs[3:]))))
     finally:
         writer.release()
+    # OpenCV's mp4v is MPEG-4 Part 2, which many browsers cannot play.
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-n', '-i', str(raw_output),
+                    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
+                    '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', str(output)], check=True)
+    raw_output.unlink()
 
 
 def main():

@@ -135,6 +135,8 @@ def main():
                     'state': obs, 'navigation': values, 'control_applied': applied}, pixels)
             append(0, None)
             for index in range(1, args.ticks + 1):
+                if index % 10 == 0:
+                    print('PDM continuation tick {} of {}'.format(index, args.ticks), flush=True)
                 snapshot = world.get_snapshot()
                 control = adapter.run_step({'imu': (snapshot.frame, values['IMU'])}, snapshot.timestamp.elapsed_seconds)
                 if world.get_snapshot().frame != snapshot.frame:

@@ -102,3 +102,32 @@ ScenarioRunner is absent, and the checkpoint reconstructs a prefix rather than
 restoring native simulator and sensor state. Longer source windows, actual
 benchmark scenarios and trigger selection, meaningful correction evaluation,
 and dataset-compatible annotations remain outstanding.
+
+## Longer controlled comparison
+
+The source probe now accepts up to 100 post-anchor ticks and reports progress
+for longer runs. In the 2026-11-25 longer run, VAD controlled the ego for 20
+warm-up ticks, then recorded 60 ticks (3.0 simulated seconds) from an anchor
+one second before a synthetic trigger. The anchor's 28-tick initialization and
+VAD-control prefix reconstructed with exact sampled boundary, state and
+navigation. PDM-Lite then ran for the same 60 ticks on the same recorded route.
+All 732 source and expert camera PNGs were decoded and checked at 1600×900.
+
+Over the three seconds, VAD's ego displacement was 14.55 m and PDM-Lite's was
+20.78 m. The maximum separation between their sampled positions was 7.50 m at
+2.65 seconds after the anchor; the final separation was 6.23 m. VAD applied
+brake above 0.05 on 5 of the 60 compared ticks, and PDM-Lite on 25. These are
+observations in a single controlled synthetic scene, not a collision, route
+adherence or preference assessment. The correction remains pending and is not
+training-ready. A full Bench2Drive event still requires scenario-state support
+and the actual trigger pipeline.
+
+```sh
+python scripts/probe_vad_checkpoint_source.py --port 55000 --tm-port 10500 \
+  --checkpoint /path/to/vad_b2d_base.pth --warmup-vad-ticks 20 \
+  --lookback-ticks 20 --post-anchor-ticks 60 --output /tmp/vad-long-source
+# Validate the saved anchor using validate_vad_controlled_anchor.py, then:
+python scripts/probe_vad_to_pdm_checkpoint.py --port 55000 --tm-port 10500 \
+  --feedback-data /tmp/vad-long-source/feedback_data --anchor ANCHOR_ID \
+  --ticks 60 --output /tmp/vad-long-pdm
+```

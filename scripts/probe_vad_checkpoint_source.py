@@ -30,6 +30,7 @@ import checkpoint_six_camera_experiment as six
 import checkpoint_tm_prefix_reconstruction as reactive
 from feedback_pipeline.carla_windows import plain
 from feedback_pipeline.controlled_route import freeze_control_prefix, serialize_dense_route
+from feedback_pipeline.controlled_window import validate_window_ticks
 from feedback_pipeline.contracts import Anchor, CollectionRun, EventWindow, Frame, TrainingRound, Trigger
 from feedback_pipeline.store import FeedbackStore
 from leaderboard.utils.route_manipulation import interpolate_trajectory
@@ -103,8 +104,10 @@ def main():
     p.add_argument('--lookback-ticks', type=int, default=5)
     p.add_argument('--post-anchor-ticks', type=int, default=10)
     args = p.parse_args()
-    if not 1 <= args.warmup_vad_ticks <= 20 or not 1 <= args.lookback_ticks <= args.post_anchor_ticks <= 30:
-        p.error('require 1 <= warmup <= 20 and 1 <= lookback <= post-anchor <= 30')
+    try:
+        validate_window_ticks(args.warmup_vad_ticks, args.lookback_ticks, args.post_anchor_ticks)
+    except ValueError as exc:
+        p.error(str(exc))
     checkpoint = Path(args.checkpoint).resolve(strict=True)
     config = ROOT / 'adzoo/vad/configs/VAD/VAD_base_e2e_b2d.py'
     output = Path(args.output).resolve()
@@ -175,6 +178,8 @@ def main():
                 source_frames = []
                 recipe = None
                 for index in range(args.warmup_vad_ticks + args.post_anchor_ticks + 1):
+                    if index % 10 == 0:
+                        print('VAD inference frame {} of {}'.format(index, args.warmup_vad_ticks + args.post_anchor_ticks), flush=True)
                     snapshot = world.get_snapshot()
                     prior = [control_dict(c) for c in agent.prev_control_cache]
                     input_data = {name: (snapshot.frame, cv2.cvtColor(pixels[name], cv2.COLOR_BGR2BGRA)) for name in NAMES}
@@ -221,7 +226,7 @@ def main():
                     vad_actions=[frame.policy_context['action_for_next_tick'] for frame in source_frames],
                     anchor_replay_verified=False)
                 (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False))
-                print(json.dumps(report, indent=2), flush=True)
+                print(json.dumps({key: value for key, value in report.items() if key != 'vad_actions'}, indent=2), flush=True)
     except Exception as exc:
         report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
         (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False))

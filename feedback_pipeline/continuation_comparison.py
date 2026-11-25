@@ -6,10 +6,17 @@ def compare_continuations(source_frames, expert_rows):
     if len(source_frames) < 2 or len(source_frames) != len(expert_rows):
         raise ValueError('aligned source and expert observations are required')
     distances, controls = [], []
+    timestamps = []
+    source_brake_ticks = expert_brake_ticks = 0
     source_positions, expert_positions = [], []
     for index, (frame, row) in enumerate(zip(source_frames, expert_rows)):
         if row.get('offset') != index or row.get('source_frame') != frame.frame_number:
             raise ValueError('source and expert observations are not aligned')
+        timestamp = row.get('simulation_time_seconds')
+        if (type(timestamp) not in (int, float) or not math.isfinite(timestamp) or
+                timestamps and timestamp <= timestamps[-1]):
+            raise ValueError('invalid expert observation timestamps')
+        timestamps.append(timestamp)
         try:
             source = frame.policy_context['sampled_simulation']['states']['expert']['location']
             expert = row['state']['states']['expert']['location']
@@ -26,14 +33,19 @@ def compare_continuations(source_frames, expert_rows):
                         raise ValueError('invalid policy controls')
                     diffs[key] = abs(a - b)
                 controls.append(diffs)
+                source_brake_ticks += source_control['brake'] > .05
+                expert_brake_ticks += expert_control['brake'] > .05
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError('incomplete continuation observation') from exc
         source_positions.append(source)
         expert_positions.append(expert)
         distances.append(math.dist(source, expert))
+    max_index = max(range(len(distances)), key=distances.__getitem__)
     return {'source_displacement_m': math.dist(source_positions[0], source_positions[-1]),
             'expert_displacement_m': math.dist(expert_positions[0], expert_positions[-1]),
-            'final_position_distance_m': distances[-1], 'max_position_distance_m': max(distances),
+            'final_position_distance_m': distances[-1], 'max_position_distance_m': distances[max_index],
+            'max_position_distance_time_seconds': timestamps[max_index] - timestamps[0],
+            'source_brake_ticks': source_brake_ticks, 'expert_brake_ticks': expert_brake_ticks,
             'max_absolute_control_difference': {key: max(row[key] for row in controls)
                                                  for key in ('steer', 'throttle', 'brake')},
             'compared_ticks': len(controls)}
