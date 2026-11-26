@@ -23,6 +23,15 @@ Edit [`window_config.json`](window_config.json) to set the window duration, reco
 | `record.ego_state`, `record.actor_states`, `record.traffic_lights` | `true` | Save ego state, nearby actor states, and traffic-light states, respectively. |
 | `record.policy_outputs`, `record.previous_controls` | `true` | Save the agent's policy metadata and previous controls, respectively. |
 
+When ego state is selected, `policy_context.ego_control_observed` records
+CARLA's ego control at the same world snapshot as the frame. When policy
+outputs are selected, `policy_context.policy_command` records the control
+returned by `run_step` for the next tick. Bench2Drive subsequently forces
+automatic gear shifting and scenario behaviors can modify control; therefore
+the policy command is not guaranteed to be the applied control. The next
+frame's observed control is useful evidence but does not by itself prove a
+complete control history or a reconstructible simulator state.
+
 Use empty lists or `false` to omit data. All fields are required; invalid values and unknown names are rejected. Selection affects event-window recording only, not VAD inputs or benchmark behavior. Omitting data can make a window unsuitable for training or reconstruction.
 
 To use a separate configuration file:
@@ -43,6 +52,17 @@ The background writer drops frames when its queue is full or admitting a frame w
 Collision events may be processed later than their benchmark frame; windows match the recorded frame, not callback time. The launcher stops at the first accepted collision by default, which can prevent post-trigger capture. Set `SUSTAINED_COLLISION_FRAMES=0` to disable that early stop, subject to other benchmark termination conditions.
 
 The overhead camera is distinct from VAD's internal temporal BEV state, which is **not** recorded. Exact policy replay and simulator-state reconstruction remain unverified; this stage does not generate or validate expert corrections.
+
+On 2026-11-26, a VAD run of Town07 `RouteScenario_24948` using the local
+source-built CARLA completed the route with the recorder enabled, a 2.5-second
+before / 2-second after window and zero dropped frames. It produced no lane or
+collision trigger, so no event window was persisted and the new control fields
+were not verified in a genuine saved event. The previous real-event windows
+have no simulator checkpoint and do not contain these fields. Traffic Manager
+and sensor-noise seeds were set to zero; Python and NumPy global generators
+were not explicitly seeded for this run, which is not a reproducibility
+comparison. This test used an isolated copy of the benchmark evaluator with a
+longer source-build startup wait and scoped server cleanup.
 
 For the experimental controlled trigger-to-simulator-checkpoint integration,
 see [README_checkpoint_events.md](README_checkpoint_events.md). The current

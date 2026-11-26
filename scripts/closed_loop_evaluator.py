@@ -114,7 +114,7 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
             def run_step_with_capture(input_data, timestamp):
                 previous = [control_dict(control) for control in getattr(agent, 'prev_control_cache', [])]
                 result = original_run_step(input_data, timestamp)
-                window_capture.capture(input_data, previous)
+                window_capture.capture(input_data, previous, result)
                 return result
 
             agent.run_step = run_step_with_capture

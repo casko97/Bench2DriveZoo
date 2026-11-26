@@ -126,7 +126,7 @@ class CarlaWindowCapture:
             max_raw_bytes=int(config.get('max_writer_queue_mib', config['max_buffer_mib']) * 1024 * 1024),
             queue_size=config['writer_queue_frames'], max_pending=config['max_pending_events'])
 
-    def capture(self, input_data, previous_controls):
+    def capture(self, input_data, previous_controls, policy_command=None):
         snapshot = self.world.get_snapshot()
         frame = snapshot.frame
         sensors, missing, sensor_metadata = {}, [], {}
@@ -166,8 +166,16 @@ class CarlaWindowCapture:
                 missing.append('actor {} disappeared'.format(actor.id))
         context = {'sensor_values': sensor_metadata, 'temporal_bev_captured': False,
                    'policy_checkpoint': getattr(self.agent, 'ckpt_path', None)}
+        if record['ego_state']:
+            # This is CARLA's control at the observation frame, not a promise
+            # about which command was actually used between earlier ticks.
+            context['ego_control_observed'] = control_dict(self.ego.get_control())
         if record['policy_outputs']:
             context['planned_trajectories'] = plain(getattr(self.agent, 'pid_metadata', {}))
+            if policy_command is not None:
+                # AutonomousAgent and scenario behaviors may subsequently alter
+                # this command, so retain it separately from the observation.
+                context['policy_command'] = control_dict(policy_command)
         if record['previous_controls']:
             context['previous_controls'] = previous_controls
         self.recorder.frame(CapturedFrame(frame, snapshot.timestamp.elapsed_seconds, ego,
@@ -190,4 +198,5 @@ def plain_transform(transform):
 
 def control_dict(control):
     return {'steer': control.steer, 'throttle': control.throttle, 'brake': control.brake,
-            'reverse': control.reverse, 'hand_brake': control.hand_brake, 'gear': control.gear}
+            'reverse': control.reverse, 'hand_brake': control.hand_brake, 'gear': control.gear,
+            'manual_gear_shift': control.manual_gear_shift}

@@ -204,12 +204,78 @@ def test_capture_selects_only_configured_data():
     capture.agent = SimpleNamespace(ckpt_path='policy')
     capture.recorder = SimpleNamespace(frame=captured.append)
     image = np.zeros((2, 2, 4), dtype=np.uint8)
-    capture.capture({'bev': (4, image), 'CAM_FRONT': (4, image)}, [{'steer': 0}])
+    capture.capture({'bev': (4, image), 'CAM_FRONT': (4, image)}, [{'steer': 0}], object())
     result = captured[0]
     assert list(result.sensors) == ['bev']
     assert result.missing == [] and result.ego == {} and result.actors == []
     assert 'previous_controls' not in result.context and 'planned_trajectories' not in result.context
+    assert 'ego_control_observed' not in result.context and 'policy_command' not in result.context
     assert result.sensors['bev'][1] is not image
+
+
+def test_capture_distinguishes_observed_control_from_policy_command():
+    from types import SimpleNamespace
+    def control(steer, throttle, brake, manual_gear_shift):
+        return SimpleNamespace(steer=steer, throttle=throttle, brake=brake,
+            reverse=False, hand_brake=False, gear=1, manual_gear_shift=manual_gear_shift)
+    observed = control(-0.2, 0.1, 0.0, False)
+    command = control(0.4, 0.6, 0.0, True)
+    captured = []
+    capture = CarlaWindowCapture.__new__(CarlaWindowCapture)
+    capture.config = {'actor_radius_m': 10, 'record': {'cameras': [], 'sensors': [],
+        'ego_state': True, 'actor_states': False, 'traffic_lights': False,
+        'policy_outputs': True, 'previous_controls': False}}
+    capture.world = SimpleNamespace(get_snapshot=lambda: SimpleNamespace(
+        frame=4, timestamp=SimpleNamespace(elapsed_seconds=0.2)))
+    capture.ego = SimpleNamespace(get_location=lambda: None, get_control=lambda: observed)
+    capture.agent = SimpleNamespace(ckpt_path='policy', pid_metadata={})
+    capture.recorder = SimpleNamespace(frame=captured.append)
+    # State collection is separately tested; isolate control timing here.
+    import feedback_pipeline.carla_windows as windows
+    from unittest.mock import patch
+    with patch.object(windows, 'state', return_value={}):
+        capture.capture({}, [], command)
+    command.steer = 0.8
+    context = captured[0].context
+    assert context['ego_control_observed']['steer'] == -0.2
+    assert context['ego_control_observed']['manual_gear_shift'] is False
+    assert context['policy_command']['steer'] == 0.4
+    assert context['policy_command']['manual_gear_shift'] is True
+
+
+def test_control_fields_survive_event_window_persistence(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import feedback_pipeline.carla_windows as windows
+    monkeypatch.setattr(windows, 'state', lambda actor: {})
+    observed = SimpleNamespace(steer=0.1, throttle=0.2, brake=0.0,
+        reverse=False, hand_brake=False, gear=1, manual_gear_shift=False)
+    command = SimpleNamespace(steer=0.3, throttle=0.4, brake=0.0,
+        reverse=False, hand_brake=False, gear=1, manual_gear_shift=True)
+    snapshot = SimpleNamespace(frame=1, timestamp=SimpleNamespace(elapsed_seconds=0.1))
+    capture = CarlaWindowCapture.__new__(CarlaWindowCapture)
+    capture.config = {'actor_radius_m': 10, 'record': {'cameras': [], 'sensors': [],
+        'ego_state': True, 'actor_states': False, 'traffic_lights': False,
+        'policy_outputs': True, 'previous_controls': False}}
+    capture.world = SimpleNamespace(get_snapshot=lambda: snapshot)
+    capture.ego = SimpleNamespace(get_location=lambda: None, get_control=lambda: observed)
+    capture.agent = SimpleNamespace(ckpt_path='policy', pid_metadata={})
+    capture.recorder = AsyncWindowRecorder(tmp_path, TrainingRound('round'),
+        CollectionRun('run', round_id='round'), before=.1, after=.1, queue_size=10)
+    try:
+        capture.capture({}, [], command)
+        capture.recorder.trigger(event(2))
+        for n in (2, 3):
+            snapshot.frame, snapshot.timestamp.elapsed_seconds = n, n / 10
+            capture.capture({}, [], command)
+    finally:
+        capture.recorder.close()
+    with FeedbackStore(tmp_path) as store:
+        window = store.get(store.list_ids('event_window')[0])
+        assert window.status == 'complete'
+        saved = store.get('run:2').policy_context
+        assert saved['ego_control_observed']['steer'] == 0.1
+        assert saved['policy_command']['steer'] == 0.3
+        assert saved['policy_command']['manual_gear_shift'] is True
 
 
 def test_raw_image_budget_counts_inflight_encoder_and_drops_without_blocking(tmp_path, monkeypatch):
