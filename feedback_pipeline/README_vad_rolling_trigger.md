@@ -56,3 +56,9 @@ python scripts/probe_vad_to_pdm_checkpoint.py --port 55000 --tm-port 10500 \
 The next step is a bounded production-capable image buffer and a real
 benchmark-origin trigger in a scenario whose ScenarioRunner and actor lifecycle
 state can be reconstructed. This test does not establish those capabilities.
+
+A separate [real lane-criterion probe](README_lane_criterion_checkpoint.md)
+now tests the callback with an actual standalone Bench2Drive criterion. The
+recorded VAD-control replay produced no criterion event in the tested window; a
+separate manually steered branch produced one and selected a checkpoint. It is
+not a full Bench2Drive or VAD-origin infraction.
