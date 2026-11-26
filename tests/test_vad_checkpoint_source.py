@@ -65,3 +65,17 @@ def test_loads_and_validates_pre_anchor_observation_history(tmp_path):
         store.save(frames[0])
         with pytest.raises(ValueError, match='unsynchronized'):
             load_vad_source(store, 'history-anchor', 1, ['CAM_FRONT'])
+
+
+def test_manual_override_source_requires_explicit_opt_in(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_source(store)
+        training = store.get('round')
+        training.configuration['scope'] = 'controlled mixed-policy source for test'
+        training.configuration['source_mode'] = 'vad_replay_then_manual'
+        store.save(training)
+        with pytest.raises(ValueError, match='explicit opt-in'):
+            load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
+        _, _, _, _, frames, _, _ = load_vad_source(
+            store, 'anchor', 2, ['CAM_FRONT'], allow_mixed_source=True)
+        assert len(frames) == 3

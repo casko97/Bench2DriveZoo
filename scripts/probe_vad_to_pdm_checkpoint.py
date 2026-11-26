@@ -38,6 +38,8 @@ def main():
     p.add_argument('--tm-port', required=True, type=int)
     p.add_argument('--output', required=True)
     p.add_argument('--ticks', type=int, default=10)
+    p.add_argument('--allow-mixed-source', action='store_true',
+                   help='allow the controlled VAD-control replay followed by manual override')
     args = p.parse_args()
     if not 1 <= args.ticks <= 100:
         p.error('--ticks must be between 1 and 100')
@@ -46,7 +48,7 @@ def main():
             ['git', '-C', str(GARAGE), 'status', '--porcelain', '--untracked-files=no'], text=True).strip():
         raise RuntimeError('Garage revision or tracked files differ from the validated expert')
     with FeedbackStore(args.feedback_data) as store:
-        anchor, trigger, training, history_frames, source_frames, recipe, route_data = load_vad_source(store, args.anchor, args.ticks, NAMES)
+        anchor, trigger, training, history_frames, source_frames, recipe, route_data = load_vad_source(store, args.anchor, args.ticks, NAMES, allow_mixed_source=args.allow_mixed_source)
     reactive.validate_recipe(recipe, allow_experimental_camera=True)
     six.validate_camera_configs(recipe.get('experimental_cameras'))
     navigation.validate_navigation_config(recipe.get('experimental_navigation'))
@@ -61,7 +63,10 @@ def main():
     os.environ.pop('SAVE_PATH', None)
     random.seed(0)
     np.random.seed(0)
-    report = {'scope': 'controlled VAD source and PDM-Lite continuation, synthetic route and trigger',
+    mixed = training.configuration.get('source_mode') == 'vad_replay_then_manual'
+    scope = ('controlled VAD-control replay and manual override, with PDM-Lite continuation' if mixed else
+             'controlled VAD source and PDM-Lite continuation, synthetic route and trigger')
+    report = {'scope': scope,
               'anchor_id': args.anchor, 'source_trigger_id': trigger.id, 'requested_ticks': args.ticks,
               'source_model_sha256': training.policy_checkpoint['sha256'],
               'source_config_sha256': training.configuration['config_sha256'],
@@ -69,7 +74,9 @@ def main():
               'source_route_sha256': anchor.artifacts['dense_route'].digest,
               'expert_revision': revision, 'pre_anchor_history_frames': len(history_frames),
               'training_ready': False, 'failure': None,
-              'limitations': ['not a Bench2Drive event', 'synthetic trigger and route; no ScenarioRunner',
+              'limitations': ['not a Bench2Drive event',
+                              ('manual override after VAD-control replay; synthetic route; no ScenarioRunner' if mixed else
+                               'synthetic trigger and route; no ScenarioRunner'),
                               'prefix reconstruction, not a native sensor snapshot',
                               'VAD hidden state is not restored or required for expert continuation',
                               'correction safety and training labels are not validated']}
@@ -169,7 +176,8 @@ def main():
             report.update(rerun_id=rerun.id, correction_id=correction.id)
             (output / 'observation_manifest.json').write_bytes(store.read_artifact(artifacts['observation_manifest']))
             render_comparison(store, source_frames, correction, manifest, output / 'vad_source_pdm_six_cameras.mp4',
-                              history_frames=history_frames, trigger_frame=store.get(trigger.frame_id).frame_number, source_label='VAD')
+                              history_frames=history_frames, trigger_frame=store.get(trigger.frame_id).frame_number, source_label='VAD',
+                              trigger_label=('CRITERION TRIGGER' if mixed else 'SYNTHETIC TRIGGER'))
         (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False))
         print(json.dumps(report, indent=2), flush=True)
     except Exception as exc:

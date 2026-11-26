@@ -8,6 +8,7 @@ def compare_continuations(source_frames, expert_rows):
     distances, controls = [], []
     timestamps = []
     source_brake_ticks = expert_brake_ticks = 0
+    source_controls_completed_from_observation = 0
     source_positions, expert_positions = [], []
     for index, (frame, row) in enumerate(zip(source_frames, expert_rows)):
         if row.get('offset') != index or row.get('source_frame') != frame.frame_number:
@@ -26,6 +27,16 @@ def compare_continuations(source_frames, expert_rows):
             if index:
                 source_control = source_frames[index - 1].policy_context['action_for_next_tick']
                 expert_control = row['control_applied']
+                if any(key not in source_control for key in ('steer', 'throttle', 'brake')):
+                    # Some controlled probes record only non-default command fields.
+                    # Use the next sampled CARLA control after verifying all supplied fields.
+                    applied = frame.policy_context['sampled_simulation']['ego_control']
+                    for key in ('steer', 'throttle', 'brake'):
+                        if key in source_control and not math.isclose(source_control[key], applied[key], abs_tol=1e-6):
+                            raise ValueError('source command does not match the next observed control')
+                    source_control = {key: source_control.get(key, applied[key])
+                                      for key in ('steer', 'throttle', 'brake')}
+                    source_controls_completed_from_observation += 1
                 diffs = {}
                 for key in ('steer', 'throttle', 'brake'):
                     a, b = source_control[key], expert_control[key]
@@ -46,6 +57,7 @@ def compare_continuations(source_frames, expert_rows):
             'final_position_distance_m': distances[-1], 'max_position_distance_m': distances[max_index],
             'max_position_distance_time_seconds': timestamps[max_index] - timestamps[0],
             'source_brake_ticks': source_brake_ticks, 'expert_brake_ticks': expert_brake_ticks,
+            'source_controls_completed_from_observation': source_controls_completed_from_observation,
             'max_absolute_control_difference': {key: max(row[key] for row in controls)
                                                  for key in ('steer', 'throttle', 'brake')},
             'compared_ticks': len(controls)}

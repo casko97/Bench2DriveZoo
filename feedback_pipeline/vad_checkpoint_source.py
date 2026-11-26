@@ -1,7 +1,7 @@
 """Validate and load a restricted, recorded VAD checkpoint source."""
 import json
 
-def load_vad_source(store, anchor_id, ticks, camera_names):
+def load_vad_source(store, anchor_id, ticks, camera_names, *, allow_mixed_source=False):
     if type(ticks) is not int or ticks < 1 or not camera_names or len(set(camera_names)) != len(camera_names):
         raise ValueError('positive ticks and unique camera names are required')
     anchor = store.get(anchor_id)
@@ -15,7 +15,12 @@ def load_vad_source(store, anchor_id, ticks, camera_names):
     training = store.get(run.round_id)
     if not training.policy_checkpoint.get('sha256') or not training.configuration.get('config_sha256'):
         raise ValueError('source VAD checkpoint or configuration identity is missing')
-    if not training.configuration.get('scope', '').startswith('controlled real VAD source'):
+    scope = training.configuration.get('scope', '')
+    mixed = training.configuration.get('source_mode') == 'vad_replay_then_manual'
+    if mixed:
+        if not allow_mixed_source or not scope.startswith('controlled mixed-policy source'):
+            raise ValueError('manual-override source requires explicit opt-in')
+    elif not scope.startswith('controlled real VAD source'):
         raise ValueError('anchor is not from the controlled VAD source')
     windows = [store.get(i) for i in store.list_ids('event_window')]
     windows = [window for window in windows if window.trigger_id == trigger.id]

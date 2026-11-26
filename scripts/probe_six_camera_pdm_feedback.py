@@ -50,7 +50,7 @@ def store_source_frame(store, run_id, snapshot, observed, pixels, values, action
     return frame
 
 
-def render_comparison(store, source_frames, correction, manifest, output, *, history_frames=(), trigger_frame=None, source_label='SOURCE'):
+def render_comparison(store, source_frames, correction, manifest, output, *, history_frames=(), trigger_frame=None, source_label='SOURCE', trigger_label='SYNTHETIC TRIGGER'):
     # Decode one pair of six-camera observations at a time.
     if len(source_frames) != len(manifest['frames']) or not source_frames:
         raise ValueError('source and expert observation counts differ')
@@ -73,7 +73,7 @@ def render_comparison(store, source_frames, correction, manifest, output, *, his
                     raise RuntimeError('stored source camera image is invalid')
                 source_image = cv2.resize(source_image, (320, 180), interpolation=cv2.INTER_AREA)
                 cv2.rectangle(source_image, (0, 0), (319, 23), (0, 0, 0), -1)
-                cv2.putText(source_image, name + ' ' + source_label, (4, 16), cv2.FONT_HERSHEY_SIMPLEX, .39, (255, 255, 255), 1)
+                cv2.putText(source_image, name + ' ' + source.policy_context.get('display_label', source_label), (4, 16), cv2.FONT_HERSHEY_SIMPLEX, .39, (255, 255, 255), 1)
                 if row is None:
                     expert_image = np.zeros((180, 320, 3), dtype=np.uint8)
                     cv2.putText(expert_image, 'PDM starts at anchor', (20, 92), cv2.FONT_HERSHEY_SIMPLEX, .5, (255, 255, 255), 1)
@@ -89,7 +89,7 @@ def render_comparison(store, source_frames, correction, manifest, output, *, his
             canvas = np.vstack((np.hstack(pairs[:3]), np.hstack(pairs[3:])))
             time_label = 'Time from anchor: {:+.2f} s'.format(source.simulation_time_seconds - anchor_time)
             if trigger_frame is not None and source.frame_number >= trigger_frame:
-                time_label += ' | SYNTHETIC TRIGGER' if source.frame_number == trigger_frame else ' | AFTER SYNTHETIC TRIGGER'
+                time_label += ' | ' + trigger_label if source.frame_number == trigger_frame else ' | AFTER ' + trigger_label
             cv2.rectangle(canvas, (0, 337), (470, 359), (0, 0, 0), -1)
             cv2.putText(canvas, time_label, (4, 353), cv2.FONT_HERSHEY_SIMPLEX, .42, (255, 255, 255), 1)
             writer.write(canvas)

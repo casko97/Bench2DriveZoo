@@ -332,3 +332,32 @@ def test_writer_failure_does_not_keep_image_alive_in_traceback(tmp_path, monkeyp
     assert reference() is None
     assert 'encoding failed' in recorder.error_traceback
     assert 'underlying image failure' in recorder.error_traceback
+
+
+def test_controlled_backpressure_waits_without_dropping(tmp_path, monkeypatch):
+    from feedback_pipeline.controlled_backpressure import enqueue_with_backpressure
+    entered, release, completed = threading.Event(), threading.Event(), threading.Event()
+    original = AsyncWindowRecorder._encode
+    def slow_encode(item):
+        entered.set()
+        assert release.wait(5)
+        return original(item)
+    monkeypatch.setattr(AsyncWindowRecorder, '_encode', staticmethod(slow_encode))
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   queue_size=2, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    item = CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)})
+    assert recorder.frame(item)
+    assert entered.wait(5)
+    def enqueue():
+        enqueue_with_backpressure(recorder, item, timeout=5)
+        completed.set()
+    thread = threading.Thread(target=enqueue)
+    thread.start()
+    assert not completed.wait(.1)
+    release.set()
+    thread.join(5)
+    assert completed.is_set()
+    recorder.close()
+    assert recorder.dropped_frames == 0
+    assert recorder.peak_raw_bytes == 4

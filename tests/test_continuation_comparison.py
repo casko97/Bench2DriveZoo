@@ -24,3 +24,20 @@ def test_compares_observations_and_the_controls_that_led_to_them():
     expert[1]['source_frame'] = 10
     with pytest.raises(ValueError, match='aligned'):
         compare_continuations(source, expert)
+
+
+def test_completes_sparse_source_command_from_next_observed_control():
+    def state(x, control):
+        return {'states': {'expert': {'location': [x, 0., 0.]}}, 'ego_control': control}
+    sparse = {'steer': .1, 'throttle': .5}
+    actual = {'steer': .1, 'throttle': .5, 'brake': 0.}
+    source = [SimpleNamespace(frame_number=1, policy_context={'sampled_simulation': state(0., actual), 'action_for_next_tick': sparse}),
+              SimpleNamespace(frame_number=2, policy_context={'sampled_simulation': state(1., actual), 'action_for_next_tick': sparse})]
+    rows = [{'offset': 0, 'source_frame': 1, 'simulation_time_seconds': 0., 'state': state(0., actual), 'control_applied': None},
+            {'offset': 1, 'source_frame': 2, 'simulation_time_seconds': .05, 'state': state(1., actual), 'control_applied': actual}]
+    result = compare_continuations(source, rows)
+    assert result['source_controls_completed_from_observation'] == 1
+    assert result['max_absolute_control_difference']['brake'] == 0.
+    source[1].policy_context['sampled_simulation']['ego_control']['steer'] = .7
+    with pytest.raises(ValueError, match='does not match'):
+        compare_continuations(source, rows)
