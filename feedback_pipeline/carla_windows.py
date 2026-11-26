@@ -73,8 +73,9 @@ def config_from_environment():
         config = json.load(handle)
     fields = {'before_seconds', 'after_seconds', 'max_buffer_mib', 'writer_queue_frames',
               'max_pending_events', 'actor_radius_m', 'record'}
-    if not isinstance(config, dict) or set(config) != fields:
-        raise ValueError('Window config must contain exactly: {}'.format(', '.join(sorted(fields))))
+    optional = {'max_writer_queue_mib'}
+    if not isinstance(config, dict) or not fields.issubset(config) or set(config) - fields - optional:
+        raise ValueError('Window config must contain required fields and optional max_writer_queue_mib')
     for key, value in config.items():
         if key == 'record':
             continue
@@ -122,6 +123,7 @@ class CarlaWindowCapture:
         self.recorder = AsyncWindowRecorder(root, round_data, run_data,
             before=config['before_seconds'], after=config['after_seconds'],
             max_bytes=int(config['max_buffer_mib'] * 1024 * 1024),
+            max_raw_bytes=int(config.get('max_writer_queue_mib', config['max_buffer_mib']) * 1024 * 1024),
             queue_size=config['writer_queue_frames'], max_pending=config['max_pending_events'])
 
     def capture(self, input_data, previous_controls):
@@ -176,7 +178,8 @@ class CarlaWindowCapture:
 
     def close(self):
         self.recorder.close()
-        print('[feedback windows] dropped frames: {}'.format(self.recorder.dropped_frames), flush=True)
+        print('[feedback windows] dropped frames: {} (raw byte budget: {}); peak admitted raw bytes: {}'.format(
+            self.recorder.dropped_frames, self.recorder.raw_budget_dropped_frames, self.recorder.peak_raw_bytes), flush=True)
 
 
 def plain_transform(transform):

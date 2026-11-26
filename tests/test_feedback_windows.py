@@ -210,3 +210,125 @@ def test_capture_selects_only_configured_data():
     assert result.missing == [] and result.ego == {} and result.actors == []
     assert 'previous_controls' not in result.context and 'planned_trajectories' not in result.context
     assert result.sensors['bev'][1] is not image
+
+
+def test_raw_image_budget_counts_inflight_encoder_and_drops_without_blocking(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    original = AsyncWindowRecorder._encode
+    def slow_encode(item):
+        entered.set()
+        assert release.wait(5)
+        return original(item)
+    monkeypatch.setattr(AsyncWindowRecorder, '_encode', staticmethod(slow_encode))
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   queue_size=4, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    item = CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)})
+    try:
+        assert recorder.frame(item)
+        assert entered.wait(5)
+        assert recorder.raw_bytes_in_use == 4
+        assert not recorder.frame(item)
+        assert recorder.dropped_frames == recorder.raw_budget_dropped_frames == 1
+        assert recorder.peak_raw_bytes == 4
+    finally:
+        release.set()
+        recorder.close()
+    assert recorder.raw_bytes_in_use == 0
+
+
+def test_failed_writer_releases_queued_raw_image_accounting(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    def failing_encode(item):
+        entered.set()
+        assert release.wait(5)
+        raise RuntimeError('encoding failed')
+    monkeypatch.setattr(AsyncWindowRecorder, '_encode', staticmethod(failing_encode))
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   queue_size=4, max_raw_bytes=8)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    item = CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)})
+    assert recorder.frame(item)
+    assert entered.wait(5)
+    assert recorder.frame(item)
+    assert recorder.raw_bytes_in_use == 8
+    release.set()
+    with pytest.raises(RuntimeError, match='recorder failed'):
+        recorder.close()
+    assert recorder.raw_bytes_in_use == 0
+
+
+def test_completed_window_respects_checkpoint_and_image_byte_budget():
+    results = []
+    assembler = WindowAssembler(0, 0, 4, 4, lambda *args: results.append(args))
+    assembler.frame(frame(1, payload=b'12'))
+    trigger = event(1)
+    trigger['_checkpoint'] = {'recipe_bytes': b'abcd'}
+    assembler.trigger(trigger)
+    assert results[0][-1] == 'window buffer memory limit reached'
+
+
+def test_raw_budget_drop_leaves_missing_trigger_window_failed(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    original = AsyncWindowRecorder._encode
+    def slow_encode(item):
+        entered.set()
+        assert release.wait(5)
+        return original(item)
+    monkeypatch.setattr(AsyncWindowRecorder, '_encode', staticmethod(slow_encode))
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   before=.1, after=0, queue_size=4, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    assert recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)}))
+    assert entered.wait(5)
+    assert not recorder.frame(CapturedFrame(2, .2, {}, [], [], {}, {'CAM_FRONT': (2, image)}))
+    recorder.trigger(event(2))
+    release.set()
+    recorder.close()
+    with FeedbackStore(tmp_path) as store:
+        window = store.get(store.list_ids('event_window')[0])
+        assert window.status == 'failed'
+        assert window.metadata['raw_budget_dropped_frames'] == 1
+        assert window.metadata['raw_budget_bytes'] == window.metadata['peak_raw_bytes'] == 4
+        assert store.get(store.get(window.trigger_id).frame_id).status == 'failed'
+
+
+def test_optional_raw_queue_budget_validated(tmp_path, monkeypatch):
+    config = {'before_seconds': 1, 'after_seconds': 1, 'max_buffer_mib': 2,
+              'writer_queue_frames': 2, 'max_writer_queue_mib': 1.5,
+              'max_pending_events': 4, 'actor_radius_m': 60,
+              'record': {'cameras': [], 'sensors': [], 'ego_state': True,
+                         'actor_states': True, 'traffic_lights': False,
+                         'policy_outputs': True, 'previous_controls': False}}
+    path = tmp_path / 'window.json'
+    monkeypatch.setenv('FEEDBACK_WINDOW_CONFIG', str(path))
+    path.write_text(json.dumps(config))
+    assert config_from_environment()['max_writer_queue_mib'] == 1.5
+    for value in (0, -1, True, float('nan')):
+        config['max_writer_queue_mib'] = value
+        path.write_text(json.dumps(config))
+        with pytest.raises(ValueError):
+            config_from_environment()
+
+
+def test_writer_failure_does_not_keep_image_alive_in_traceback(tmp_path, monkeypatch):
+    import gc
+    import weakref
+    def failing_encode(item):
+        try:
+            raise ValueError('underlying image failure')
+        except ValueError as exc:
+            raise RuntimeError('encoding failed') from exc
+    monkeypatch.setattr(AsyncWindowRecorder, '_encode', staticmethod(failing_encode))
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   queue_size=4, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    reference = weakref.ref(image)
+    assert recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)}))
+    del image
+    with pytest.raises(RuntimeError, match='recorder failed'):
+        recorder.close()
+    gc.collect()
+    assert reference() is None
+    assert 'encoding failed' in recorder.error_traceback
+    assert 'underlying image failure' in recorder.error_traceback

@@ -15,6 +15,7 @@ Edit [`window_config.json`](window_config.json) to set the window duration, reco
 | `before_seconds`, `after_seconds` | `1.0`, `1.0` | Duration before and after the benchmark trigger frame. Both may be zero. |
 | `max_buffer_mib` | `256` | Limit for the compressed rolling history and pending windows. |
 | `writer_queue_frames` | `2` | Maximum number of frames waiting for the background writer. |
+| `max_writer_queue_mib` | `128` | Limit on raw camera pixel bytes admitted to the writer queue and active encoder. Older configurations without this field use `max_buffer_mib`. |
 | `max_pending_events` | `4` | Maximum number of windows awaiting completion. |
 | `actor_radius_m` | `60.0` | Radius around the ego vehicle for actor and traffic-light state. |
 | `record.cameras` | All seven cameras | Select any of `CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`, `CAM_BACK`, `CAM_BACK_LEFT`, `CAM_BACK_RIGHT`, and `bev`. The latter is CARLA's overhead RGB camera. |
@@ -37,7 +38,7 @@ Relative config paths are resolved from the launcher's invocation directory. Set
 
 Each run saves records to `feedback_data/feedback.sqlite3` and camera PNGs to `feedback_data/blobs/` inside the run directory. Records include the round and checkpoint identity, scenario, trigger, window, frames, and a candidate pre-trigger anchor. Camera PNGs preserve the original four CARLA image channels. The anchor is the captured pre-trigger frame closest to the midpoint of the requested pre-trigger interval; it is not yet verified for replay.
 
-The background writer drops frames when its queue is full. A window is marked `failed` if its coverage is insufficient, simulation frames or selected sensor data are missing, or selected sensors are out of sync. Failed windows remain inspectable. Drop counts are reported at shutdown and included in window metadata. Pending windows are flushed on graceful shutdown; a crash or forced stop can leave a partial run.
+The background writer drops frames when its queue is full or admitting a frame would exceed the raw pixel byte limit. The limit includes queued frames and the frame being encoded. Its accounting uses each array’s `nbytes`; it is not a whole-process memory limit and does not include the producer’s current copies, encoding temporaries, Python metadata, CARLA sensor queues, or the server. `max_buffer_mib` separately bounds compressed image bytes and checkpoint recipes held by rolling and pending windows. A window is marked `failed` if its coverage is insufficient, simulation frames or selected sensor data are missing, or selected sensors are out of sync. Failed windows remain inspectable. Drop counts are reported at shutdown and included in window metadata, including `raw_budget_dropped_frames` for drops caused by the byte limit, `raw_budget_bytes`, and the peak admitted `peak_raw_bytes` observed by the time the window is persisted. Pending windows are flushed on graceful shutdown; a crash or forced stop can leave a partial run.
 
 Collision events may be processed later than their benchmark frame; windows match the recorded frame, not callback time. The launcher stops at the first accepted collision by default, which can prevent post-trigger capture. Set `SUSTAINED_COLLISION_FRAMES=0` to disable that early stop, subject to other benchmark termination conditions.
 
@@ -47,3 +48,22 @@ For the experimental controlled trigger-to-simulator-checkpoint integration,
 see [README_checkpoint_events.md](README_checkpoint_events.md). The current
 CARLA checkpoint backend does not support VAD's sensors or ScenarioRunner;
 normal VAD feedback runs do not capture simulator checkpoints.
+
+## Controlled six-camera budget test
+
+`scripts/probe_vad_bounded_window.py` exercises the asynchronous recorder with
+real VAD inference in the restricted two-vehicle checkpoint scene. A synthetic
+lane-event callback goes through the existing trigger adapter and rolling
+checkpoint coordinator. The test uses a 128 MiB raw-image limit, a separate
+1,536 MiB compressed-window limit, four queued frames, and a 2.5-second
+before / 2-second after event window. These are test settings, not new defaults.
+
+In the 2026-11-25 run, the recorder saved a complete 91-frame VAD window with
+zero drops. Peak admitted raw image data was 25,920,000 bytes; this does not
+measure total process or CARLA-server memory. The callback selected an anchor
+1.35 seconds before the synthetic event. A separate reconstruction matched its
+sampled boundary, state, and navigation, and a PDM-Lite continuation recorded
+61 aligned observations. All 912 source and expert images were read back and
+decoded at 1600×900. The correction remains pending. This controlled test does
+not establish throughput for other machines or scenarios and does not enable
+production simulator-checkpoint capture.

@@ -3,8 +3,10 @@
 from collections import deque
 from dataclasses import dataclass, field
 import hashlib
+import operator
 import queue
 import threading
+import traceback
 import uuid
 
 from .contracts import Anchor, EventWindow, Frame, Trigger
@@ -97,9 +99,14 @@ class WindowAssembler:
                 for frame in self.buffer:
                     if start - 1e-6 <= frame.time <= end + 1e-6:
                         item['frames'][frame.number] = frame
-                if self.buffer[-1].time >= end - 1e-6:
-                    self.pending.remove(item)
-                    self._finish(item, None)
+        # Budget retained image and checkpoint bytes before publishing a
+        # completed window, including windows whose last frame just arrived.
+        self._enforce_memory_limit()
+        for item in list(self.pending):
+            if (item['anchor_time'] is not None and
+                    self.buffer[-1].time >= item['anchor_time'] + self.after - 1e-6):
+                self.pending.remove(item)
+                self._finish(item, None)
 
     def finish(self):
         for item in self.pending:
@@ -130,28 +137,70 @@ class AsyncWindowRecorder:
     """One writer thread owns SQLite and image encoding; frames may be dropped under load."""
 
     def __init__(self, root, round_data, run_data, before=1.0, after=1.0,
-                 max_bytes=256 * 1024 * 1024, queue_size=2, max_pending=4):
+                 max_bytes=256 * 1024 * 1024, queue_size=2, max_pending=4,
+                 max_raw_bytes=None):
         if queue_size <= 0:
             raise ValueError('queue_size must be positive')
+        if max_raw_bytes is None:
+            max_raw_bytes = max_bytes
+        if type(max_raw_bytes) is not int or max_raw_bytes <= 0:
+            raise ValueError('max_raw_bytes must be a positive integer')
+        self.max_raw_bytes = max_raw_bytes
+        self._raw_bytes = 0
+        self.peak_raw_bytes = 0
+        self.raw_budget_dropped_frames = 0
+        self._raw_lock = threading.Lock()
         self.root, self.round_data, self.run_data = root, round_data, run_data
         self.before, self.after = before, after
         self.queue = queue.Queue(maxsize=queue_size)
         self.dropped_frames = 0
         self.error = None
+        self.error_traceback = None
         self._closed = False
         self.assembler = WindowAssembler(before, after, max_bytes, max_pending, self._persist)
         self.thread = threading.Thread(target=self._run, name='feedback-window-writer', daemon=True)
         self.thread.start()
 
+    @property
+    def raw_bytes_in_use(self):
+        """Pixel bytes admitted to the queue, including the active encoder."""
+        with self._raw_lock:
+            return self._raw_bytes
+
+    @staticmethod
+    def _raw_frame_bytes(frame):
+        total = 0
+        for _, image in frame.sensors.values():
+            try:
+                size = operator.index(image.nbytes)
+            except (AttributeError, TypeError) as exc:
+                raise ValueError('camera image must expose its pixel byte size') from exc
+            if size < 0:
+                raise ValueError('camera image byte size cannot be negative')
+            total += size
+        return total
+
+    def _release_raw_bytes(self, size):
+        with self._raw_lock:
+            self._raw_bytes -= size
+
     def frame(self, frame):
-        if self._closed or self.error:
-            raise RuntimeError('Window recorder is closed or failed')
-        try:
-            self.queue.put_nowait(('frame', frame))
-        except queue.Full:
-            self.dropped_frames += 1
-            return False
-        return True
+        size = self._raw_frame_bytes(frame)
+        with self._raw_lock:
+            if self._closed or self.error:
+                raise RuntimeError('Window recorder is closed or failed')
+            if self._raw_bytes + size > self.max_raw_bytes:
+                self.dropped_frames += 1
+                self.raw_budget_dropped_frames += 1
+                return False
+            try:
+                self.queue.put_nowait(('frame', (frame, size)))
+            except queue.Full:
+                self.dropped_frames += 1
+                return False
+            self._raw_bytes += size
+            self.peak_raw_bytes = max(self.peak_raw_bytes, self._raw_bytes)
+            return True
 
     def trigger(self, event):
         if self._closed or self.error:
@@ -200,9 +249,36 @@ class AsyncWindowRecorder:
                     if kind == 'trigger':
                         self.assembler.trigger(payload)
                     else:
-                        self.assembler.frame(self._encode(payload))
+                        frame, size = payload
+                        try:
+                            self.assembler.frame(self._encode(frame))
+                        finally:
+                            del frame, payload
+                            self._release_raw_bytes(size)
         except Exception as exc:
-            self.error = exc
+            # Traceback frames from an encoder can retain entire image arrays.
+            self.error_traceback = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+            pending_errors, seen_errors = [exc], set()
+            while pending_errors:
+                error = pending_errors.pop()
+                if id(error) in seen_errors:
+                    continue
+                seen_errors.add(id(error))
+                pending_errors.extend(item for item in (error.__cause__, error.__context__) if item is not None)
+                if error.__traceback__ is not None:
+                    traceback.clear_frames(error.__traceback__)
+                    error.__traceback__ = None
+            with self._raw_lock:
+                self.error = exc
+            # Do not retain admitted raw images after the writer has failed.
+            while True:
+                try:
+                    kind, payload = self.queue.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == 'frame':
+                    _, size = payload
+                    self._release_raw_bytes(size)
 
     @staticmethod
     def _encode(frame):
@@ -259,7 +335,9 @@ class AsyncWindowRecorder:
             requested_before_seconds=self.before, requested_after_seconds=self.after,
             actual_before_seconds=actual_before, actual_after_seconds=actual_after,
             status='complete' if reason is None else 'failed', reason=reason,
-            metadata={'trigger_frame_time_seconds': anchor_time, 'dropped_frames': self.dropped_frames})
+            metadata={'trigger_frame_time_seconds': anchor_time, 'dropped_frames': self.dropped_frames,
+                      'raw_budget_dropped_frames': self.raw_budget_dropped_frames,
+                      'raw_budget_bytes': self.max_raw_bytes, 'peak_raw_bytes': self.peak_raw_bytes})
         anchors = []
         if checkpoint_bytes is not None:
             checkpoint_frame = checkpoint_metadata['frame']

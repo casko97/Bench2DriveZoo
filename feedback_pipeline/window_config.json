@@ -3,6 +3,7 @@
   "after_seconds": 1.0,
   "max_buffer_mib": 256,
   "writer_queue_frames": 2,
+  "max_writer_queue_mib": 128,
   "max_pending_events": 4,
   "actor_radius_m": 60.0,
   "record": {
