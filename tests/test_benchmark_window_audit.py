@@ -1,0 +1,83 @@
+import pytest
+import sqlite3
+from feedback_pipeline.benchmark_window_audit import CAMERAS, SENSORS, audit_benchmark_window
+from feedback_pipeline.contracts import Anchor, CollectionRun, EventWindow, Frame, TrainingRound, Trigger
+from feedback_pipeline.store import FeedbackStore
+from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
+
+
+def make_window(store, *, gap=False, missing_control=False, unsynchronized=False):
+    artifact = store.put_artifact(b'image', 'image/png')
+    control = {'steer': 0.1, 'throttle': 0.5, 'brake': 0.0, 'reverse': False,
+               'hand_brake': False, 'gear': 1, 'manual_gear_shift': False}
+    frames = []
+    for i in range(3):
+        number = 10 + i + (1 if gap and i == 2 else 0)
+        sensors = {name: {'frame': number, 'value': [0]} for name in SENSORS}
+        if unsynchronized and i == 1:
+            sensors['GPS']['frame'] += 1
+        context = {'sensor_values': sensors, 'policy_command': dict(control),
+                   'ego_control_observed': dict(control)}
+        if missing_control and i == 1:
+            del context['policy_command']
+        frames.append(Frame('f{}'.format(i), run_id='run', frame_number=number,
+            simulation_time_seconds=i * .05, policy_context=context,
+            metadata={'sensor_frames': {name: number for name in CAMERAS}},
+            artifacts={name: artifact for name in CAMERAS}))
+    trigger = Trigger('trigger', run_id='run', frame_id='f2', trigger_type='collision',
+                      evidence={'source': 'COLLISION_VEHICLE'})
+    anchor = Anchor('anchor', trigger_id='trigger', frame_id='f1', observation_history=['f0'],
+                    metadata={'replay_verified': False})
+    window = EventWindow('window', trigger_id='trigger', frame_ids=[f.id for f in frames], status='complete')
+    store.save(TrainingRound('round'), CollectionRun('run', round_id='round'), *frames, trigger, anchor, window)
+
+
+def test_audit_exposes_short_history_and_absent_checkpoint_without_claiming_replay(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store)
+        result = audit_benchmark_window(store, 'anchor', verify_artifacts=True)
+        assert result['window_status'] == 'complete' and result['consecutive']
+        assert result['history_matches_anchor'] and not result['has_one_second_history']
+        assert not result['has_three_second_continuation']
+        assert not result['simulator_checkpoint_present'] and not result['replay_verified']
+        assert result['control_comparison']['compared_pairs'] == 2
+        assert result['control_comparison']['mismatched_pairs'] == 0
+        assert result['artifact_digests_verified']
+
+
+def test_audit_reports_gaps_unsynchronized_sensors_and_missing_controls(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store, gap=True, missing_control=True, unsynchronized=True)
+        result = audit_benchmark_window(store, 'anchor')
+        assert not result['consecutive']
+        assert result['sensor_unsynchronized_frames']['GPS'] == 1
+        assert result['frames_missing_policy_command'] == 1
+        assert result['control_comparison'] is None
+
+
+def test_read_only_store_does_not_create_or_modify_records(tmp_path):
+    root = tmp_path / 'existing'
+    with FeedbackStore(root) as store:
+        make_window(store)
+    with ReadOnlyFeedbackStore(root) as store:
+        assert audit_benchmark_window(store, 'anchor')['frames'] == 3
+        with pytest.raises(ValueError, match='Read-only'):
+            store.save(TrainingRound('another'))
+        with pytest.raises(ValueError, match='Read-only'):
+            store.put_artifact(b'not allowed')
+        assert store.list_ids('training_round') == ['round']
+    missing = tmp_path / 'missing'
+    with pytest.raises(sqlite3.OperationalError):
+        ReadOnlyFeedbackStore(missing)
+    assert not missing.exists()
+
+
+def test_invalid_controls_are_reported_as_comparison_errors(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store)
+        frame = store.get('f0')
+        frame.policy_context['policy_command']['steer'] = 'invalid'
+        store.save(frame)
+        result = audit_benchmark_window(store, 'anchor')
+        assert result['control_comparison'] is None
+        assert 'finite numbers' in result['control_comparison_error']

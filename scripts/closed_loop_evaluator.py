@@ -26,6 +26,15 @@ if feedback_mode:
     from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
     from srunner.scenariomanager.timer import GameTime
 
+trace_enabled = feedback_mode and os.environ.get('FEEDBACK_DETERMINISM_TRACE', '0') == '1'
+frame_scheduler_enabled = feedback_mode and os.environ.get('FEEDBACK_FRAME_SCENARIO_SCHEDULER', '0') == '1'
+if frame_scheduler_enabled and not trace_enabled:
+    raise RuntimeError('The experimental frame scenario scheduler requires determinism tracing')
+benchmark_trace = None
+if trace_enabled:
+    from Bench2DriveZoo.feedback_pipeline.benchmark_trace import BenchmarkTrace
+    benchmark_trace = BenchmarkTrace(os.path.join(os.environ['SAVE_PATH'], 'determinism_trace.jsonl'))
+
 # Bench2Drive hardcodes GNSS/IMU noise magnitudes in AgentWrapper. CARLA 0.9.15
 # exposes a per-sensor `noise_seed` blueprint attribute, so set it as sensors
 # are created without modifying the adjacent Bench2Drive checkout.
@@ -85,6 +94,8 @@ TrafficEvent.set_dict = set_dict_with_events
 
 collision_stop = SustainedCollisionStop(int(os.environ.get('SUSTAINED_COLLISION_FRAMES', '1')))
 feedback_triggers = adapter_from_environment() if feedback_mode else None
+if benchmark_trace is not None and feedback_triggers is None:
+    raise RuntimeError('Determinism tracing requires feedback triggers to be enabled')
 window_capture = None
 window_config = (config_from_environment() if feedback_triggers is not None and
                  os.environ.get('FEEDBACK_CAPTURE_WINDOWS', '1') == '1' else None)
@@ -105,21 +116,48 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
     if feedback_triggers is not None:
         feedback_triggers.reset({'route_index': self.route_index,
                                  'repetition': self.repetition_number})
-        if window_config is not None:
+        if benchmark_trace is not None:
+            world = CarlaDataProvider.get_world()
+            settings = world.get_settings()
+            benchmark_trace.emit('run_settings', route_index=self.route_index, repetition=self.repetition_number,
+                scenario=getattr(self.scenario, 'name', None), map=world.get_map().name,
+                synchronous_mode=settings.synchronous_mode, fixed_delta_seconds=settings.fixed_delta_seconds,
+                substepping=settings.substepping, max_substep_delta_time=settings.max_substep_delta_time,
+                max_substeps=settings.max_substeps, deterministic_ragdolls=settings.deterministic_ragdolls,
+                traffic_manager_seed=os.environ.get('TRAFFIC_MANAGER_SEED'),
+                sensor_noise_seed=os.environ.get('CARLA_SENSOR_NOISE_SEED'),
+                process_seed=os.environ.get('FEEDBACK_RANDOM_SEED'),
+                python_hash_seed=os.environ.get('PYTHONHASHSEED'),
+                scenario_seed=getattr(CarlaDataProvider, '_random_seed', None),
+                scenario_scheduler='frame_handoff' if frame_scheduler_enabled else 'wall_clock')
+        if window_config is not None or benchmark_trace is not None:
             agent = self._agent_wrapper._agent
             if not hasattr(agent, 'pid_metadata') and agent.__class__.__name__ != 'VadAgent':
                 raise RuntimeError('Feedback window recording currently supports VadAgent only')
-            window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
-                agent, self.scenario, self.route_index, self.repetition_number,
-                CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
-                scenario_seed=getattr(CarlaDataProvider, '_random_seed', None))
-            feedback_triggers.on_trigger = window_capture.trigger
+            if window_config is not None:
+                window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
+                    agent, self.scenario, self.route_index, self.repetition_number,
+                    CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
+                    scenario_seed=getattr(CarlaDataProvider, '_random_seed', None))
+                feedback_triggers.on_trigger = window_capture.trigger
             original_run_step = agent.run_step
 
             def run_step_with_capture(input_data, timestamp):
                 previous = [control_dict(control) for control in getattr(agent, 'prev_control_cache', [])]
+                observation = None
+                if benchmark_trace is not None:
+                    try:
+                        observation = benchmark_trace.observation_inputs(CarlaDataProvider.get_world(), input_data)
+                    except Exception as exc:
+                        benchmark_trace.emit('trace_error', operation='observation_inputs', error=str(exc))
                 result = original_run_step(input_data, timestamp)
-                window_capture.capture(input_data, previous, result)
+                if benchmark_trace is not None and observation is not None:
+                    try:
+                        benchmark_trace.observation(observation, result)
+                    except Exception as exc:
+                        benchmark_trace.emit('trace_error', operation='observation', error=str(exc))
+                if window_capture is not None:
+                    window_capture.capture(input_data, previous, result)
                 return result
 
             agent.run_step = run_step_with_capture
@@ -160,6 +198,11 @@ original_tick_scenario = ScenarioManager._tick_scenario
 def tick_scenario_with_stop(self):
     with eval_telemetry.measure('simulation_step'):
         result = original_tick_scenario(self)
+    if benchmark_trace is not None and self.ego_vehicles:
+        try:
+            benchmark_trace.frame(CarlaDataProvider.get_world(), self.ego_vehicles[0].id)
+        except Exception as exc:
+            benchmark_trace.emit('trace_error', operation='frame', error=str(exc))
     stop = collision_stop.take_stop()
     if stop is not None:
         live_events.write_stop(stop)
@@ -168,8 +211,57 @@ def tick_scenario_with_stop(self):
 
 
 ScenarioManager._tick_scenario = tick_scenario_with_stop
+
+if benchmark_trace is not None:
+    from leaderboard.scenarios.route_scenario import RouteScenario
+    def trace_context():
+        try:
+            return benchmark_trace.context(CarlaDataProvider.get_world())
+        except Exception as exc:
+            benchmark_trace.emit('trace_error', operation='context', error=str(exc))
+            return {'frame': None, 'elapsed_seconds': None}
+    def trace_route_method(name):
+        original = getattr(RouteScenario, name)
+        def traced(self, *args, **kwargs):
+            before = trace_context()
+            benchmark_trace.emit('scenario_worker_begin', method=name, **before)
+            try:
+                return original(self, *args, **kwargs)
+            finally:
+                after = trace_context()
+                benchmark_trace.emit('scenario_worker_end', method=name, **after)
+        setattr(RouteScenario, name, traced)
+    trace_route_method('build_scenarios')
+    trace_route_method('spawn_parked_vehicles')
+
+    original_request_actor = CarlaDataProvider.request_new_actor
+    def trace_request_actor(model, spawn_point, *args, **kwargs):
+        start = trace_context()
+        location = getattr(spawn_point, 'location', None)
+        attempt = {'model': model, 'location': ([location.x, location.y, location.z] if location is not None else None),
+                   'autopilot': kwargs.get('autopilot', args[1] if len(args) > 1 else False)}
+        benchmark_trace.emit('spawn_attempt', **start, **attempt)
+        actor = None
+        failure = None
+        try:
+            actor = original_request_actor(model, spawn_point, *args, **kwargs)
+            return actor
+        except Exception as exc:
+            failure = '{}: {}'.format(type(exc).__name__, exc)
+            raise
+        finally:
+            end = trace_context()
+            benchmark_trace.emit('spawn_result', **end, **attempt,
+                                 actor_id=actor.id if actor is not None else None,
+                                 actor_type=actor.type_id if actor is not None else None, error=failure)
+    CarlaDataProvider.request_new_actor = staticmethod(trace_request_actor)
+
 instrument(AgentWrapper, '__call__', 'agent_total')
 instrument(SensorInterface, 'get_data', 'sensor_wait')
+
+if frame_scheduler_enabled:
+    from Bench2DriveZoo.feedback_pipeline.frame_scenario_worker import install_frame_scenario_worker
+    install_frame_scenario_worker(ScenarioManager, trace_context, benchmark_trace.emit, interval_frames=1)
 
 stop_monitor = eval_telemetry.start_monitor(
     os.path.join(os.environ['SAVE_PATH'], 'telemetry.jsonl'))
@@ -205,5 +297,7 @@ sys.argv = sys.argv[1:]
 try:
     runpy.run_path(evaluator, run_name="__main__")
 finally:
+    if benchmark_trace is not None:
+        benchmark_trace.close()
     if stop_monitor:
         stop_monitor.set()

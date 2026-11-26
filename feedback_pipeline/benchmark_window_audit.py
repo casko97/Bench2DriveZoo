@@ -1,0 +1,92 @@
+"""Read-only audit of recorded benchmark windows for later continuation work."""
+
+from .control_alignment import compare_observed_controls
+
+CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT',
+           'CAM_BACK', 'CAM_BACK_LEFT', 'CAM_BACK_RIGHT')
+SENSORS = ('GPS', 'IMU', 'SPEED')
+CONTROL_KEYS = ('steer', 'throttle', 'brake', 'reverse', 'hand_brake', 'gear', 'manual_gear_shift')
+
+
+def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
+    """Inspect stored evidence; do not change records or certify replayability."""
+    def get(record_id):
+        return store.get(record_id, verify_artifacts=verify_artifacts)
+
+    anchor = get(anchor_id)
+    if anchor.kind != 'anchor':
+        raise ValueError('expected an anchor')
+    trigger = get(anchor.trigger_id)
+    windows = [get(window_id) for window_id in store.list_ids('event_window')]
+    windows = [window for window in windows if window.trigger_id == trigger.id]
+    if len(windows) != 1:
+        raise ValueError('expected exactly one window for the anchor trigger')
+    window = windows[0]
+    frames = [get(frame_id) for frame_id in window.frame_ids]
+    frame_ids = [frame.id for frame in frames]
+    if anchor.frame_id not in frame_ids or trigger.frame_id not in frame_ids:
+        raise ValueError('anchor and trigger must both be present in the window')
+    if any(frame.kind != 'frame' or frame.run_id != trigger.run_id for frame in frames):
+        raise ValueError('window contains frames from a different run')
+    anchor_index, trigger_index = frame_ids.index(anchor.frame_id), frame_ids.index(trigger.frame_id)
+    if trigger_index < anchor_index:
+        raise ValueError('trigger precedes the anchor')
+    consecutive = all(b.frame_number == a.frame_number + 1 and
+                      b.simulation_time_seconds > a.simulation_time_seconds
+                      for a, b in zip(frames, frames[1:]))
+    camera_missing = {name: 0 for name in CAMERAS}
+    camera_unsynced = {name: 0 for name in CAMERAS}
+    sensor_missing = {name: 0 for name in SENSORS}
+    sensor_unsynced = {name: 0 for name in SENSORS}
+    commands_missing = observed_missing = 0
+    for frame in frames:
+        sensor_frames = frame.metadata.get('sensor_frames', {})
+        for name in CAMERAS:
+            if name not in frame.artifacts:
+                camera_missing[name] += 1
+            elif sensor_frames.get(name) != frame.frame_number:
+                camera_unsynced[name] += 1
+        values = frame.policy_context.get('sensor_values', {})
+        for name in SENSORS:
+            item = values.get(name)
+            if not isinstance(item, dict) or 'value' not in item:
+                sensor_missing[name] += 1
+            elif item.get('frame') != frame.frame_number:
+                sensor_unsynced[name] += 1
+        for key in ('policy_command', 'ego_control_observed'):
+            control = frame.policy_context.get(key)
+            missing = not isinstance(control, dict) or any(field not in control for field in CONTROL_KEYS)
+            if key == 'policy_command':
+                commands_missing += int(missing)
+            else:
+                observed_missing += int(missing)
+    comparison, comparison_error = None, None
+    if consecutive and not commands_missing and not observed_missing and len(frames) >= 2:
+        try:
+            comparison = compare_observed_controls(frames)
+        except ValueError as exc:
+            comparison_error = str(exc)
+    anchor_time = frames[anchor_index].simulation_time_seconds
+    history_seconds = anchor_time - frames[0].simulation_time_seconds
+    future_seconds = frames[-1].simulation_time_seconds - anchor_time
+    return {'scope': 'stored benchmark window audit; no simulator reconstruction or training validation',
+        'anchor_id': anchor.id, 'trigger_id': trigger.id, 'window_id': window.id,
+        'trigger_type': trigger.trigger_type, 'trigger_source': trigger.evidence.get('source'),
+        'window_status': window.status, 'window_reason': window.reason,
+        'window_dropped_frames_cumulative': window.metadata.get('dropped_frames'),
+        'frames': len(frames), 'consecutive': consecutive,
+        'anchor_index': anchor_index, 'trigger_index': trigger_index,
+        'history_matches_anchor': frame_ids[:anchor_index] == anchor.observation_history,
+        'history_seconds': history_seconds, 'future_seconds': future_seconds,
+        'has_one_second_history': history_seconds >= 1.0 - 1e-6,
+        'has_three_second_continuation': future_seconds >= 3.0 - 1e-6,
+        'camera_missing_frames': camera_missing, 'camera_unsynchronized_frames': camera_unsynced,
+        'sensor_missing_frames': sensor_missing, 'sensor_unsynchronized_frames': sensor_unsynced,
+        'frames_missing_policy_command': commands_missing, 'frames_missing_observed_control': observed_missing,
+        'control_comparison': comparison, 'control_comparison_error': comparison_error,
+        'simulator_checkpoint_present': 'simulator_checkpoint' in anchor.artifacts,
+        'replay_verified': anchor.metadata.get('replay_verified') is True,
+        'replay_verification_scope': anchor.metadata.get('replay_verification_scope'),
+        'artifact_digests_verified': verify_artifacts,
+        'limitations': ['metadata and stored evidence only', 'no ScenarioRunner reconstruction or policy safety judgment',
+                        'a matching observed control does not prove which command was applied']}
