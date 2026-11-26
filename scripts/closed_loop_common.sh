@@ -11,6 +11,7 @@
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
 #   FEEDBACK_ROUND_ID (default: launch run ID),
+#   FEEDBACK_RANDOM_SEED (optional seed for Python, NumPy, PyTorch and hashing),
 #   SUSTAINED_COLLISION_FRAMES (default 1, 0 disables early stopping),
 #   SPLIT (train, val, test, all). An existing checkpoint JSON resumes
 #   automatically; otherwise a timestamped fresh checkpoint is created.
@@ -115,6 +116,16 @@ fi
 if ! [[ "${sensor_noise_seed}" =~ ^-?[0-9]+$ ]]; then
     printf 'CARLA_SENSOR_NOISE_SEED must be an integer.\n' >&2
     exit 2
+fi
+if [[ "${launcher_mode}" == feedback && -n "${FEEDBACK_RANDOM_SEED:-}" ]]; then
+    if ! [[ "${FEEDBACK_RANDOM_SEED}" =~ ^[0-9]+$ ]] ||
+       ((${#FEEDBACK_RANDOM_SEED} > 10)) || ((10#${FEEDBACK_RANDOM_SEED} > 4294967295)); then
+        printf 'FEEDBACK_RANDOM_SEED must be an integer in [0, 4294967295].\n' >&2
+        exit 2
+    fi
+    FEEDBACK_RANDOM_SEED="$((10#${FEEDBACK_RANDOM_SEED}))"
+    export FEEDBACK_RANDOM_SEED
+    export PYTHONHASHSEED="${FEEDBACK_RANDOM_SEED}"
 fi
 
 resolve_from_bench2drive_root() {
@@ -256,6 +267,9 @@ fi
 printf 'Routes: %s (split: %s)\n' "${selected_routes}" "${split}"
 printf 'Traffic Manager seed: %s\n' "${traffic_manager_seed}"
 printf 'CARLA GNSS/IMU noise seed: %s (IMU uses seed + 1)\n' "${sensor_noise_seed}"
+if [[ "${launcher_mode}" == feedback && -n "${FEEDBACK_RANDOM_SEED:-}" ]]; then
+    printf 'Feedback Python, NumPy, PyTorch and hash seed: %s\n' "${FEEDBACK_RANDOM_SEED}"
+fi
 printf 'Starting evaluator on GPU %s. It launches CARLA offscreen and waits 30 seconds before connecting.\n' "${gpu_rank}"
 printf 'Evaluator output follows; periodic messages indicate elapsed time, not simulation progress.\n'
 (

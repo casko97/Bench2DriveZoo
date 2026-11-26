@@ -5,6 +5,10 @@ import os
 import sys
 import time
 
+if len(sys.argv) > 1 and sys.argv[1] == '--feedback-pipeline' and os.environ.get('FEEDBACK_RANDOM_SEED'):
+    from Bench2DriveZoo.feedback_pipeline.global_seeds import seed_feedback_process
+    print('[feedback] process RNG seed: {}'.format(seed_feedback_process(os.environ['FEEDBACK_RANDOM_SEED'])), flush=True)
+
 from Bench2DriveZoo.team_code import eval_telemetry
 from Bench2DriveZoo.team_code import live_events
 from Bench2DriveZoo.team_code.collision_stop import SustainedCollisionStop
@@ -107,7 +111,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 raise RuntimeError('Feedback window recording currently supports VadAgent only')
             window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
                 agent, self.scenario, self.route_index, self.repetition_number,
-                CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor)
+                CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
+                scenario_seed=getattr(CarlaDataProvider, '_random_seed', None))
             feedback_triggers.on_trigger = window_capture.trigger
             original_run_step = agent.run_step
 

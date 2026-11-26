@@ -278,6 +278,29 @@ def test_control_fields_survive_event_window_persistence(tmp_path, monkeypatch):
         assert saved['policy_command']['manual_gear_shift'] is True
 
 
+def test_capture_records_available_seed_provenance(monkeypatch):
+    from types import SimpleNamespace
+    import feedback_pipeline.carla_windows as windows
+    for key, value in {'FEEDBACK_RANDOM_SEED': '17', 'PYTHONHASHSEED': '17',
+                       'TRAFFIC_MANAGER_SEED': '3', 'CARLA_SENSOR_NOISE_SEED': '4'}.items():
+        monkeypatch.setenv(key, value)
+    saved = {}
+    def recorder(root, round_data, run_data, **kwargs):
+        saved['run'] = run_data
+        return object()
+    monkeypatch.setattr(windows, 'AsyncWindowRecorder', recorder)
+    agent = SimpleNamespace(ckpt_path=None, config_path=None, sensors=lambda: [])
+    monitor = SimpleNamespace(global_mode='once', policies={})
+    world = SimpleNamespace(get_map=lambda: SimpleNamespace(name='Town01'),
+                            get_settings=lambda: SimpleNamespace(fixed_delta_seconds=.05))
+    config = {'before_seconds': 1, 'after_seconds': 1, 'max_buffer_mib': 4,
+              'writer_queue_frames': 2, 'max_pending_events': 1}
+    windows.CarlaWindowCapture('/tmp/not-used', agent, SimpleNamespace(name='test'),
+                               0, 0, world, None, config, monitor, scenario_seed=2000)
+    assert saved['run'].seeds == {'traffic_manager': '3', 'gnss_imu': '4',
+        'process_random_seed': '17', 'python_hash_seed': '17', 'scenario_runner': 2000}
+
+
 def test_raw_image_budget_counts_inflight_encoder_and_drops_without_blocking(tmp_path, monkeypatch):
     entered, release = threading.Event(), threading.Event()
     original = AsyncWindowRecorder._encode

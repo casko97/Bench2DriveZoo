@@ -32,6 +32,13 @@ the policy command is not guaranteed to be the applied control. The next
 frame's observed control is useful evidence but does not by itself prove a
 complete control history or a reconstructible simulator state.
 
+For a saved event window, `python scripts/analyze_feedback_controls.py
+--feedback-data /path/to/feedback_data --window WINDOW_ID` compares each
+saved policy command against the next frame's observed steer, throttle and
+brake. It reports differences and rejects missing controls or frame gaps.
+Agreement is evidence of alignment, not proof of the control applied by the
+simulator or of replayability.
+
 Use empty lists or `false` to omit data. All fields are required; invalid values and unknown names are rejected. Selection affects event-window recording only, not VAD inputs or benchmark behavior. Omitting data can make a window unsuitable for training or reconstruction.
 
 To use a separate configuration file:

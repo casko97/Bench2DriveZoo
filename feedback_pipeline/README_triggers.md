@@ -46,3 +46,31 @@ FEEDBACK_TRIGGER_CONFIG=/path/to/my-trigger-config.json \
 ```
 
 `FEEDBACK_TRIGGER_CONFIG` is optional; it selects an alternative file rather than overriding individual fields. A relative path is resolved from the directory where the launcher is invoked. Monitoring defaults to enabled in the feedback launcher; set `FEEDBACK_TRIGGERS=0` to disable it. Output defaults to `outputs/feedback_closed_loop`, separate from the default evaluation launcher.
+
+For a seeded feedback experiment, set `FEEDBACK_RANDOM_SEED` to an integer
+from 0 to 4294967295. The launcher sets `PYTHONHASHSEED` before starting Python;
+the evaluator seeds Python's global `random`, NumPy's legacy global generator,
+and PyTorch CPU and CUDA generators before loading the evaluator or policy. It
+also disables cuDNN benchmarking and requests deterministic cuDNN algorithms.
+The value and hash seed are included in collection-run metadata. This is
+opt-in and does not alter the standard evaluator. Set `TRAFFIC_MANAGER_SEED`
+and `CARLA_SENSOR_NOISE_SEED` separately; they both default to zero. The
+ScenarioRunner data provider uses its own independent generator, whose seed
+is recorded when exposed by the installed ScenarioRunner. The
+process seed is set once per evaluator, not reset per route. It does not seed
+independently created generators or guarantee deterministic GPU operations,
+CARLA physics, ScenarioRunner behavior, or checkpoint reconstruction.
+
+```bash
+FEEDBACK_RANDOM_SEED=0 TRAFFIC_MANAGER_SEED=0 CARLA_SENSOR_NOISE_SEED=0 \
+  ./scripts/run_feedback_closed_loop_vad_v004.sh --one-scenario
+```
+
+In a 2026-11-26 experiment on the source-built CARLA, VAD completed Town07
+`RouteScenario_24948` with process, hash, Traffic Manager and sensor seeds set
+to zero. The installed ScenarioRunner's independent seed was 2000. The run
+emitted no configured lane or collision trigger, and no event window was
+created; it therefore did not validate control alignment in a genuine event.
+The ScenarioRunner provenance field was added after this experiment started,
+so that run's database does not contain that field. Matching these seeds does
+not establish that a different CARLA build reproduces an earlier run.

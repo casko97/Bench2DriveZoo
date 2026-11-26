@@ -100,7 +100,8 @@ def config_from_environment():
 
 
 class CarlaWindowCapture:
-    def __init__(self, root, agent, scenario, route_index, repetition, world, ego, config, trigger_monitor):
+    def __init__(self, root, agent, scenario, route_index, repetition, world, ego, config, trigger_monitor,
+                 scenario_seed=None):
         self.world, self.ego, self.agent, self.config = world, ego, agent, config
         run_id = uuid.uuid4().hex
         round_id = os.environ.get('FEEDBACK_ROUND_ID') or uuid.uuid4().hex
@@ -119,7 +120,10 @@ class CarlaWindowCapture:
             scenario={'name': getattr(scenario, 'name', None)},
             simulator={'map': world.get_map().name, 'fixed_delta_seconds': world.get_settings().fixed_delta_seconds},
             seeds={'traffic_manager': os.environ.get('TRAFFIC_MANAGER_SEED', '0'),
-                   'gnss_imu': os.environ.get('CARLA_SENSOR_NOISE_SEED', '0')})
+                   'gnss_imu': os.environ.get('CARLA_SENSOR_NOISE_SEED', '0'),
+                   'process_random_seed': os.environ.get('FEEDBACK_RANDOM_SEED'),
+                   'python_hash_seed': os.environ.get('PYTHONHASHSEED'),
+                   'scenario_runner': scenario_seed})
         self.recorder = AsyncWindowRecorder(root, round_data, run_data,
             before=config['before_seconds'], after=config['after_seconds'],
             max_bytes=int(config['max_buffer_mib'] * 1024 * 1024),
