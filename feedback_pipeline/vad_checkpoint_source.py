@@ -22,6 +22,11 @@ def load_vad_source(store, anchor_id, ticks, camera_names, *, allow_mixed_source
             raise ValueError('manual-override source requires explicit opt-in')
     elif not scope.startswith('controlled real VAD source'):
         raise ValueError('anchor is not from the controlled VAD source')
+    if training.configuration.get('source_mode') == 'vad_standalone_lane_criterion':
+        details = trigger.evidence.get('details', {})
+        if (trigger.evidence.get('source') != 'OUTSIDE_ROUTE_LANES_INFRACTION' or
+                not isinstance(details, dict) or details.get('synthetic')):
+            raise ValueError('standalone criterion source requires a real lane criterion event')
     windows = [store.get(i) for i in store.list_ids('event_window')]
     windows = [window for window in windows if window.trigger_id == trigger.id]
     if len(windows) != 1 or windows[0].status != 'complete':

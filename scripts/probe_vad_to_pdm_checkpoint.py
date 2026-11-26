@@ -64,7 +64,9 @@ def main():
     random.seed(0)
     np.random.seed(0)
     mixed = training.configuration.get('source_mode') == 'vad_replay_then_manual'
+    real_criterion = training.configuration.get('source_mode') == 'vad_standalone_lane_criterion'
     scope = ('controlled VAD-control replay and manual override, with PDM-Lite continuation' if mixed else
+             'controlled VAD source with standalone lane criterion and PDM-Lite continuation' if real_criterion else
              'controlled VAD source and PDM-Lite continuation, synthetic route and trigger')
     report = {'scope': scope,
               'anchor_id': args.anchor, 'source_trigger_id': trigger.id, 'requested_ticks': args.ticks,
@@ -76,6 +78,7 @@ def main():
               'training_ready': False, 'failure': None,
               'limitations': ['not a Bench2Drive event',
                               ('manual override after VAD-control replay; synthetic route; no ScenarioRunner' if mixed else
+                               'standalone lane criterion and synthetic route; no ScenarioRunner' if real_criterion else
                                'synthetic trigger and route; no ScenarioRunner'),
                               'prefix reconstruction, not a native sensor snapshot',
                               'VAD hidden state is not restored or required for expert continuation',
@@ -177,7 +180,7 @@ def main():
             (output / 'observation_manifest.json').write_bytes(store.read_artifact(artifacts['observation_manifest']))
             render_comparison(store, source_frames, correction, manifest, output / 'vad_source_pdm_six_cameras.mp4',
                               history_frames=history_frames, trigger_frame=store.get(trigger.frame_id).frame_number, source_label='VAD',
-                              trigger_label=('CRITERION TRIGGER' if mixed else 'SYNTHETIC TRIGGER'))
+                              trigger_label=('CRITERION TRIGGER' if mixed or real_criterion else 'SYNTHETIC TRIGGER'))
         (output / 'report.json').write_text(json.dumps(report, indent=2, allow_nan=False))
         print(json.dumps(report, indent=2), flush=True)
     except Exception as exc:

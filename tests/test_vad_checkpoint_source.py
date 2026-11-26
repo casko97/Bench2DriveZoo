@@ -79,3 +79,21 @@ def test_manual_override_source_requires_explicit_opt_in(tmp_path):
         _, _, _, _, frames, _, _ = load_vad_source(
             store, 'anchor', 2, ['CAM_FRONT'], allow_mixed_source=True)
         assert len(frames) == 3
+
+
+def test_real_criterion_source_requires_real_lane_evidence(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_source(store)
+        training = store.get('round')
+        training.configuration['source_mode'] = 'vad_standalone_lane_criterion'
+        store.save(training)
+        with pytest.raises(ValueError, match='real lane criterion'):
+            load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
+        trigger = store.get('trigger')
+        trigger.evidence = {'source': 'OUTSIDE_ROUTE_LANES_INFRACTION', 'details': {'synthetic': True}}
+        store.save(trigger)
+        with pytest.raises(ValueError, match='real lane criterion'):
+            load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
+        trigger.evidence['details'] = {'percentage': 12.5}
+        store.save(trigger)
+        load_vad_source(store, 'anchor', 2, ['CAM_FRONT'])
