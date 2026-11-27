@@ -81,7 +81,9 @@ class WindowAssembler:
                 unique.update({id(frame): frame for frame in item['frames'].values()})
             checkpoint_bytes = sum(len(item['event'].get('_checkpoint', {}).get('recipe_bytes', b''))
                                    for item in self.pending)
-            if sum(frame.size for frame in unique.values()) + checkpoint_bytes <= self.max_bytes:
+            preflight_bytes = sum(len(item['event'].get('_preflight', {}).get('report_bytes', b''))
+                                  for item in self.pending)
+            if sum(frame.size for frame in unique.values()) + checkpoint_bytes + preflight_bytes <= self.max_bytes:
                 break
             self._finish(self.pending.pop(0), 'window buffer memory limit reached')
 
@@ -327,9 +329,22 @@ class AsyncWindowRecorder:
         trigger_metadata = {'processing_time_seconds': event['simulation_time_seconds']}
         if checkpoint_metadata is not None:
             trigger_metadata['simulator_checkpoint'] = checkpoint_metadata
+        trigger_artifacts = {}
+        preflight = event.get('_preflight')
+        if preflight is not None:
+            preflight_metadata = {key: value for key, value in preflight.items() if key != 'report_bytes'}
+            if preflight_metadata.get('status') == 'sampled':
+                report_bytes = preflight.get('report_bytes')
+                if (not isinstance(report_bytes, bytes) or
+                        hashlib.sha256(report_bytes).hexdigest() != preflight_metadata.get('sha256')):
+                    preflight_metadata = {'status': 'failed', 'reason': 'preflight report digest mismatch',
+                                          'checkpoint_capture_allowed': False}
+                else:
+                    trigger_artifacts['checkpoint_preflight'] = self.store.put_artifact(report_bytes, 'application/json')
+            trigger_metadata['checkpoint_preflight'] = preflight_metadata
         trigger = Trigger(event_id, run_id=run_id, frame_id=trigger_frame_id,
                           trigger_type=event['type'], evidence=event['evidence'],
-                          metadata=trigger_metadata)
+                          metadata=trigger_metadata, artifacts=trigger_artifacts)
         window = EventWindow(uuid.uuid4().hex, trigger_id=event_id,
             frame_ids=[record.id for record in records if not record.metadata.get('placeholder')],
             requested_before_seconds=self.before, requested_after_seconds=self.after,

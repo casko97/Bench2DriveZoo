@@ -69,6 +69,8 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
     anchor_time = frames[anchor_index].simulation_time_seconds
     history_seconds = anchor_time - frames[0].simulation_time_seconds
     future_seconds = frames[-1].simulation_time_seconds - anchor_time
+    preflight = trigger.metadata.get('checkpoint_preflight')
+    preflight_frame = preflight.get('frame') if isinstance(preflight, dict) else None
     return {'scope': 'stored benchmark window audit; no simulator reconstruction or training validation',
         'anchor_id': anchor.id, 'trigger_id': trigger.id, 'window_id': window.id,
         'trigger_type': trigger.trigger_type, 'trigger_source': trigger.evidence.get('source'),
@@ -85,6 +87,12 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
         'frames_missing_policy_command': commands_missing, 'frames_missing_observed_control': observed_missing,
         'control_comparison': comparison, 'control_comparison_error': comparison_error,
         'simulator_checkpoint_present': 'simulator_checkpoint' in anchor.artifacts,
+        'checkpoint_preflight': preflight,
+        'checkpoint_preflight_report_present': 'checkpoint_preflight' in trigger.artifacts,
+        'preflight_candidate_in_window': (preflight_frame in [frame.frame_number for frame in frames]
+                                          if type(preflight_frame) is int else None),
+        'preflight_candidate_matches_anchor': (preflight_frame == frames[anchor_index].frame_number
+                                               if type(preflight_frame) is int else None),
         'replay_verified': anchor.metadata.get('replay_verified') is True,
         'replay_verification_scope': anchor.metadata.get('replay_verification_scope'),
         'artifact_digests_verified': verify_artifacts,

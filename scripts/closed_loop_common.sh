@@ -11,6 +11,8 @@
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
 #   FEEDBACK_CHECKPOINT_PREFLIGHT (default 0), CARLA_CHECKPOINT_CAPABILITY_PATH (optional),
+#   FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT (default 0),
+#   FEEDBACK_PREFLIGHT_INTERVAL_FRAMES (default 20), FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS (default 1),
 #   FEEDBACK_ROUND_ID (default: launch run ID),
 #   FEEDBACK_RANDOM_SEED (optional seed for Python, NumPy, PyTorch and hashing),
 #   SUSTAINED_COLLISION_FRAMES (default 1, 0 disables early stopping),
@@ -28,6 +30,19 @@ if [[ "${launcher_mode}" == feedback ]]; then
     case "${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}" in
         0|1) ;;
         *) printf '%s\n' 'FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}" != 1 || "${FEEDBACK_TRIGGERS:-1}" != 1 ||
+                  "${FEEDBACK_CAPTURE_WINDOWS:-1}" != 1 ]]; then
+                printf '%s\n' 'Rolling preflight requires startup preflight, triggers and window capture.' >&2; exit 2
+            fi
+            if ! [[ "${FEEDBACK_PREFLIGHT_INTERVAL_FRAMES:-20}" =~ ^[1-9][0-9]*$ ]] ||
+               ! [[ "${FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS:-1.0}" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+                printf '%s\n' 'Rolling preflight requires a positive integer interval and non-negative decimal lookback.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT must be 0 or 1.' >&2; exit 2 ;;
     esac
     case "${FEEDBACK_CAPTURE_CHECKPOINTS:-0}" in
         0) ;;
@@ -235,6 +250,7 @@ if [[ "${launcher_mode}" == feedback ]]; then
     export FEEDBACK_ROUND_ID="${FEEDBACK_ROUND_ID:-${run_id}}"
     export TRAFFIC_MANAGER_SEED="${traffic_manager_seed}"
     export FEEDBACK_CHECKPOINT_PREFLIGHT="${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}"
+    export FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT="${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}"
 fi
 export ROUTES="${selected_routes}"
 export SAVE_VIEWS="${SAVE_VIEWS-rgb_front,bev}"
@@ -266,6 +282,10 @@ if [[ "${launcher_mode}" == feedback && "${FEEDBACK_TRIGGERS:-0}" == 1 ]]; then
 fi
 if [[ "${launcher_mode}" == feedback && "${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}" == 1 ]]; then
     printf 'Checkpoint capability reports: %s/checkpoint_preflight/\n' "${save_path}"
+fi
+if [[ "${launcher_mode}" == feedback && "${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}" == 1 ]]; then
+    printf 'Rolling capability samples: every %s frames, at least %s seconds before the trigger\n' \
+        "${FEEDBACK_PREFLIGHT_INTERVAL_FRAMES:-20}" "${FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS:-1.0}"
 fi
 
 resume_args=()

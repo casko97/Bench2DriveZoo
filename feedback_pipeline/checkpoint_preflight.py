@@ -27,6 +27,27 @@ def _load_backend(path):
     return module, {'path': str(path), 'sha256': digest}
 
 
+def inspect_backend(module, world):
+    report = module.inspect_checkpoint_capability(world)
+    if not isinstance(report, dict) or report.get('schema') != SCHEMA:
+        raise ValueError('unexpected CARLA capability report schema')
+    if report.get('status') not in ('unsupported', 'unknown', 'inconsistent'):
+        raise ValueError('unexpected CARLA capability report status')
+    if type(report.get('start_frame')) is not int or type(report.get('end_frame')) is not int:
+        raise ValueError('capability report is missing frame bounds')
+    same_frame = report['start_frame'] == report['end_frame']
+    if type(report.get('same_frame')) is not bool or report['same_frame'] != same_frame:
+        raise ValueError('capability report frame consistency is invalid')
+    if (report['status'] == 'inconsistent') == same_frame:
+        raise ValueError('capability report status does not match frame bounds')
+    for key, expected in (('actors', list), ('actor_counts', dict),
+                          ('unsupported_reasons', list), ('unknown_conditions', list)):
+        if not isinstance(report.get(key), expected):
+            raise ValueError('capability report is missing {}'.format(key))
+    json.dumps(report, allow_nan=False)
+    return report
+
+
 def record_preflight(world, *, backend_path, output_dir, route_index, repetition, scenario):
     """Write one report; failed inspection is recorded and then raises.
 
@@ -45,23 +66,7 @@ def record_preflight(world, *, backend_path, output_dir, route_index, repetition
     error = None
     try:
         module, envelope['backend'] = _load_backend(backend_path)
-        report = module.inspect_checkpoint_capability(world)
-        if not isinstance(report, dict) or report.get('schema') != SCHEMA:
-            raise ValueError('unexpected CARLA capability report schema')
-        if report.get('status') not in ('unsupported', 'unknown', 'inconsistent'):
-            raise ValueError('unexpected CARLA capability report status')
-        if type(report.get('start_frame')) is not int or type(report.get('end_frame')) is not int:
-            raise ValueError('capability report is missing frame bounds')
-        same_frame = report['start_frame'] == report['end_frame']
-        if type(report.get('same_frame')) is not bool or report['same_frame'] != same_frame:
-            raise ValueError('capability report frame consistency is invalid')
-        if (report['status'] == 'inconsistent') == same_frame:
-            raise ValueError('capability report status does not match frame bounds')
-        for key, expected in (('actors', list), ('actor_counts', dict),
-                              ('unsupported_reasons', list), ('unknown_conditions', list)):
-            if not isinstance(report.get(key), expected):
-                raise ValueError('capability report is missing {}'.format(key))
-        json.dumps(report, allow_nan=False)
+        report = inspect_backend(module, world)
         envelope['report'] = report
     except Exception as exc:
         error = exc

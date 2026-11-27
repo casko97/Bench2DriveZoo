@@ -6,7 +6,7 @@ from feedback_pipeline.store import FeedbackStore
 from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
 
 
-def make_window(store, *, gap=False, missing_control=False, unsynchronized=False):
+def make_window(store, *, gap=False, missing_control=False, unsynchronized=False, preflight=False):
     artifact = store.put_artifact(b'image', 'image/png')
     control = {'steer': 0.1, 'throttle': 0.5, 'brake': 0.0, 'reverse': False,
                'hand_brake': False, 'gear': 1, 'manual_gear_shift': False}
@@ -25,7 +25,11 @@ def make_window(store, *, gap=False, missing_control=False, unsynchronized=False
             metadata={'sensor_frames': {name: number for name in CAMERAS}},
             artifacts={name: artifact for name in CAMERAS}))
     trigger = Trigger('trigger', run_id='run', frame_id='f2', trigger_type='collision',
-                      evidence={'source': 'COLLISION_VEHICLE'})
+                      evidence={'source': 'COLLISION_VEHICLE'},
+                      metadata={'checkpoint_preflight': {'status': 'sampled', 'frame': 10}}
+                      if preflight else {},
+                      artifacts={'checkpoint_preflight': store.put_artifact(b'{}', 'application/json')}
+                      if preflight else {})
     anchor = Anchor('anchor', trigger_id='trigger', frame_id='f1', observation_history=['f0'],
                     metadata={'replay_verified': False})
     window = EventWindow('window', trigger_id='trigger', frame_ids=[f.id for f in frames], status='complete')
@@ -81,3 +85,14 @@ def test_invalid_controls_are_reported_as_comparison_errors(tmp_path):
         result = audit_benchmark_window(store, 'anchor')
         assert result['control_comparison'] is None
         assert 'finite numbers' in result['control_comparison_error']
+
+
+def test_audit_distinguishes_preflight_candidate_from_anchor(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store, preflight=True)
+        result = audit_benchmark_window(store, 'anchor', verify_artifacts=True)
+        assert result['checkpoint_preflight']['frame'] == 10
+        assert result['checkpoint_preflight_report_present']
+        assert result['preflight_candidate_in_window']
+        assert result['preflight_candidate_matches_anchor'] is False
+        assert not result['simulator_checkpoint_present']

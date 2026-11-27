@@ -47,3 +47,16 @@ def test_invalid_preflight_flag_is_rejected_before_launch():
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     assert result.returncode == 2
     assert 'FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1' in result.stderr
+
+
+@pytest.mark.parametrize('overrides', [
+    {'FEEDBACK_CHECKPOINT_PREFLIGHT': '0'},
+    {'FEEDBACK_CHECKPOINT_PREFLIGHT': '1', 'FEEDBACK_TRIGGERS': '0'},
+    {'FEEDBACK_CHECKPOINT_PREFLIGHT': '1', 'FEEDBACK_CAPTURE_WINDOWS': '0'},
+])
+def test_rolling_preflight_requires_startup_preflight_triggers_and_windows(overrides):
+    env = dict(os.environ, FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT='1', **overrides)
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2
+    assert 'Rolling preflight requires' in result.stderr

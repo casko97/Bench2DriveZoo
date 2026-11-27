@@ -1,6 +1,7 @@
 """Shared evaluator instrumentation for standard and feedback entry points."""
 
 import runpy
+import json
 import os
 import sys
 import time
@@ -32,6 +33,13 @@ preflight_option = os.environ.get('FEEDBACK_CHECKPOINT_PREFLIGHT', '0') if feedb
 if preflight_option not in ('0', '1'):
     raise RuntimeError('FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1')
 preflight_enabled = preflight_option == '1'
+rolling_option = os.environ.get('FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT', '0') if feedback_mode else '0'
+if rolling_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT must be 0 or 1')
+rolling_enabled = rolling_option == '1'
+if rolling_enabled and (not preflight_enabled or os.environ.get('FEEDBACK_TRIGGERS', '0') != '1' or
+                        os.environ.get('FEEDBACK_CAPTURE_WINDOWS', '1') != '1'):
+    raise RuntimeError('Rolling preflight requires startup preflight, triggers and window capture')
 if frame_scheduler_enabled and not trace_enabled:
     raise RuntimeError('The experimental frame scenario scheduler requires determinism tracing')
 benchmark_trace = None
@@ -101,6 +109,7 @@ feedback_triggers = adapter_from_environment() if feedback_mode else None
 if benchmark_trace is not None and feedback_triggers is None:
     raise RuntimeError('Determinism tracing requires feedback triggers to be enabled')
 window_capture = None
+rolling_preflight = None
 window_config = (config_from_environment() if feedback_triggers is not None and
                  os.environ.get('FEEDBACK_CAPTURE_WINDOWS', '1') == '1' else None)
 original_collision_callback = CollisionTest._count_collisions
@@ -114,7 +123,7 @@ def collision_callback_with_stop(self, event):
 
 
 def load_scenario_with_stop_reset(self, *args, **kwargs):
-    global window_capture
+    global window_capture, rolling_preflight
     collision_stop.reset()
     result = original_load_scenario(self, *args, **kwargs)
     preflight_ref = None
@@ -152,11 +161,20 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
             if not hasattr(agent, 'pid_metadata') and agent.__class__.__name__ != 'VadAgent':
                 raise RuntimeError('Feedback window recording currently supports VadAgent only')
             if window_config is not None:
+                if rolling_enabled:
+                    from Bench2DriveZoo.feedback_pipeline.rolling_checkpoint_preflight import RollingCheckpointPreflight
+                    rolling_preflight = RollingCheckpointPreflight(CarlaDataProvider.get_world(), backend_path,
+                        lambda event: window_capture.trigger(event),
+                        interval_frames=int(os.environ.get('FEEDBACK_PREFLIGHT_INTERVAL_FRAMES', '20')),
+                        lookback_seconds=float(os.environ.get('FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS', '1.0')))
                 window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
                     agent, self.scenario, self.route_index, self.repetition_number,
                     CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
                     scenario_seed=getattr(CarlaDataProvider, '_random_seed', None), checkpoint_preflight=preflight_ref)
-                feedback_triggers.on_trigger = window_capture.trigger
+                if rolling_enabled:
+                    feedback_triggers.on_trigger = rolling_preflight.trigger
+                else:
+                    feedback_triggers.on_trigger = window_capture.trigger
             original_run_step = agent.run_step
 
             def run_step_with_capture(input_data, timestamp):
@@ -174,6 +192,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                     except Exception as exc:
                         benchmark_trace.emit('trace_error', operation='observation', error=str(exc))
                 if window_capture is not None:
+                    if rolling_preflight is not None:
+                        rolling_preflight.observe()
                     window_capture.capture(input_data, previous, result)
                 return result
 
@@ -188,13 +208,18 @@ original_stop_scenario = ScenarioManager.stop_scenario
 
 
 def stop_scenario_with_window_flush(self, *args, **kwargs):
-    global window_capture
+    global window_capture, rolling_preflight
     try:
         return original_stop_scenario(self, *args, **kwargs)
     finally:
         if window_capture is not None:
             with feedback_triggers.lock:
                 feedback_triggers.on_trigger = None
+            if rolling_preflight is not None:
+                summary = rolling_preflight.close()
+                print('[feedback] rolling checkpoint preflight: {}'.format(
+                    json.dumps(summary, sort_keys=True, allow_nan=False)), flush=True)
+                rolling_preflight = None
             window_capture.close()
             window_capture = None
 

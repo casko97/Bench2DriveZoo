@@ -109,6 +109,57 @@ queue drops; one saved event window was marked complete. This is an
 integration check, not a checkpoint or reconstruction test or a verified
 training example.
 
+### Opt-in rolling candidate diagnostics
+
+`FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT=1` additionally samples the same
+read-only capability interface during agent ticks. It requires startup
+preflight, feedback triggers and window recording. The default cadence is
+20 frames and the default lookback is one simulation second; override these
+with `FEEDBACK_PREFLIGHT_INTERVAL_FRAMES` and
+`FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS`. A zero lookback can select the trigger
+frame itself. Samples retain at most 400 observed frame times and 8 MiB of
+report bytes; callbacks awaiting future frames are also bounded.
+
+When a trigger arrives, the sampler uses the recorded time of the event's
+frame, not its callback-processing timestamp, and selects the most recent
+retained sample at or before the requested lookback. The trigger stores the
+candidate frame, actual lookback and capability status in
+`metadata.checkpoint_preflight`, with the report as a content-addressed
+`checkpoint_preflight` artifact. Future-frame callbacks wait for observation;
+missing timing history, missing lookback, sampling errors, bounded-buffer
+eviction and route shutdown produce explicit failed diagnostic metadata rather
+than a simulator checkpoint. This does not change window anchor selection:
+the diagnostic candidate may differ from the event window's selected anchor
+or may not be in the saved window if observations were dropped.
+On a normal scenario shutdown, `run.log` reports observed-frame and sample
+counts, sampled and failed events, retained bytes, and any sampling error;
+this distinguishes a trigger-free route from a broken sampler.
+
+These reports are read-only observations and may perturb wall-clock timing.
+They do not freeze the world, serialize any state, establish an atomic actor
+inventory, or authorize checkpoint capture. In particular, a matching frame
+does not prevent another thread from mutating actors within that frame. The
+normal `FEEDBACK_CAPTURE_CHECKPOINTS=1` guard remains in force.
+
+```bash
+FEEDBACK_CHECKPOINT_PREFLIGHT=1 FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT=1 \
+  FEEDBACK_PREFLIGHT_INTERVAL_FRAMES=20 FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS=1.0 \
+  ./scripts/run_feedback_closed_loop_vad_v004.sh --routes /path/to/route.xml
+```
+
+In the 2026-11-27 Town02 VAD retry, the sampler observed 304 frames and took
+16 samples without a reported sampling error. A real
+`OUTSIDE_ROUTE_LANES_INFRACTION` at frame 7456 selected frame 7424, 1.60
+seconds earlier; its report listed nine vehicles and ten CARLA sensors and
+returned `unsupported`. The 91-frame event window was complete, its report
+artifact digest verified, and the candidate was inside that window. The
+existing event-window anchor was frame 7431, so it did **not** match the
+diagnostic candidate. Neither is a simulator checkpoint. The recorder reported
+52 cumulative queue drops in the run; the audited window had no frame gaps.
+An earlier same-route rolling run completed with no accepted trigger, so it
+provided no event-associated report. Neither run demonstrates restoration or
+PDM-Lite continuation.
+
 ## Replay a saved controlled event
 
 `scripts/replay_feedback_checkpoint.py` reads the anchor's verified artifact and
