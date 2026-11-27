@@ -301,6 +301,27 @@ def test_capture_records_available_seed_provenance(monkeypatch):
         'process_random_seed': '17', 'python_hash_seed': '17', 'scenario_runner': 2000}
 
 
+def test_capture_links_preflight_report_to_collection_run(monkeypatch):
+    from types import SimpleNamespace
+    import feedback_pipeline.carla_windows as windows
+    saved = {}
+    def recorder(root, round_data, run_data, **kwargs):
+        saved['run'] = run_data
+        return object()
+    monkeypatch.setattr(windows, 'AsyncWindowRecorder', recorder)
+    agent = SimpleNamespace(ckpt_path=None, config_path=None, sensors=lambda: [])
+    monitor = SimpleNamespace(global_mode='once', policies={})
+    world = SimpleNamespace(get_map=lambda: SimpleNamespace(name='Town02'),
+                            get_settings=lambda: SimpleNamespace(fixed_delta_seconds=.05))
+    config = {'before_seconds': 1, 'after_seconds': 1, 'max_buffer_mib': 4,
+              'writer_queue_frames': 2, 'max_pending_events': 1}
+    ref = {'path': '/run/checkpoint_preflight/route-0-rep-0.json', 'sha256': 'abc',
+           'status': 'unsupported', 'checkpoint_capture_allowed': False}
+    windows.CarlaWindowCapture('/tmp/not-used', agent, SimpleNamespace(name='test'),
+                               0, 0, world, None, config, monitor, checkpoint_preflight=ref)
+    assert saved['run'].metadata['checkpoint_preflight'] == ref
+
+
 def test_raw_image_budget_counts_inflight_encoder_and_drops_without_blocking(tmp_path, monkeypatch):
     entered, release = threading.Event(), threading.Event()
     original = AsyncWindowRecorder._encode

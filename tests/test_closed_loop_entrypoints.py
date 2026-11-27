@@ -34,8 +34,16 @@ def test_launcher_preserves_argument_validation(script):
 
 
 def test_benchmark_checkpoint_capture_fails_before_launching_unsupported_scenario():
-    env = dict(os.environ, FEEDBACK_CAPTURE_CHECKPOINTS='1')
+    env = dict(os.environ, FEEDBACK_CAPTURE_CHECKPOINTS='1', FEEDBACK_CHECKPOINT_PREFLIGHT='1')
     result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     assert result.returncode == 2
     assert 'excludes sensors and ScenarioRunner' in result.stderr
+
+
+def test_invalid_preflight_flag_is_rejected_before_launch():
+    env = dict(os.environ, FEEDBACK_CHECKPOINT_PREFLIGHT='invalid')
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2
+    assert 'FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1' in result.stderr

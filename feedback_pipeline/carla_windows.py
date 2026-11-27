@@ -101,7 +101,7 @@ def config_from_environment():
 
 class CarlaWindowCapture:
     def __init__(self, root, agent, scenario, route_index, repetition, world, ego, config, trigger_monitor,
-                 scenario_seed=None):
+                 scenario_seed=None, checkpoint_preflight=None):
         self.world, self.ego, self.agent, self.config = world, ego, agent, config
         run_id = uuid.uuid4().hex
         round_id = os.environ.get('FEEDBACK_ROUND_ID') or uuid.uuid4().hex
@@ -119,6 +119,7 @@ class CarlaWindowCapture:
         run_data = CollectionRun(run_id, round_id=round_id, route=route,
             scenario={'name': getattr(scenario, 'name', None)},
             simulator={'map': world.get_map().name, 'fixed_delta_seconds': world.get_settings().fixed_delta_seconds},
+            metadata={'checkpoint_preflight': checkpoint_preflight} if checkpoint_preflight is not None else {},
             seeds={'traffic_manager': os.environ.get('TRAFFIC_MANAGER_SEED', '0'),
                    'gnss_imu': os.environ.get('CARLA_SENSOR_NOISE_SEED', '0'),
                    'process_random_seed': os.environ.get('FEEDBACK_RANDOM_SEED'),

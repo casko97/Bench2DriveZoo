@@ -28,6 +28,10 @@ if feedback_mode:
 
 trace_enabled = feedback_mode and os.environ.get('FEEDBACK_DETERMINISM_TRACE', '0') == '1'
 frame_scheduler_enabled = feedback_mode and os.environ.get('FEEDBACK_FRAME_SCENARIO_SCHEDULER', '0') == '1'
+preflight_option = os.environ.get('FEEDBACK_CHECKPOINT_PREFLIGHT', '0') if feedback_mode else '0'
+if preflight_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1')
+preflight_enabled = preflight_option == '1'
 if frame_scheduler_enabled and not trace_enabled:
     raise RuntimeError('The experimental frame scenario scheduler requires determinism tracing')
 benchmark_trace = None
@@ -113,6 +117,19 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
     global window_capture
     collision_stop.reset()
     result = original_load_scenario(self, *args, **kwargs)
+    preflight_ref = None
+    if preflight_enabled:
+        from Bench2DriveZoo.feedback_pipeline.checkpoint_preflight import record_preflight
+        backend_path = os.environ.get('CARLA_CHECKPOINT_CAPABILITY_PATH')
+        if not backend_path and os.environ.get('CARLA_ROOT'):
+            backend_path = os.path.join(os.environ['CARLA_ROOT'], 'checkpoint-workspace',
+                                        'scripts', 'checkpoint_capability.py')
+        preflight_ref = record_preflight(CarlaDataProvider.get_world(), backend_path=backend_path,
+            output_dir=os.path.join(os.environ['SAVE_PATH'], 'checkpoint_preflight'),
+            route_index=self.route_index, repetition=self.repetition_number,
+            scenario=getattr(self.scenario, 'name', None))
+        print('[feedback] checkpoint preflight: {} ({})'.format(
+            preflight_ref['status'], preflight_ref['path']), flush=True)
     if feedback_triggers is not None:
         feedback_triggers.reset({'route_index': self.route_index,
                                  'repetition': self.repetition_number})
@@ -138,7 +155,7 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
                     agent, self.scenario, self.route_index, self.repetition_number,
                     CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
-                    scenario_seed=getattr(CarlaDataProvider, '_random_seed', None))
+                    scenario_seed=getattr(CarlaDataProvider, '_random_seed', None), checkpoint_preflight=preflight_ref)
                 feedback_triggers.on_trigger = window_capture.trigger
             original_run_step = agent.run_step
 

@@ -10,6 +10,7 @@
 #   FEEDBACK_TRIGGERS (default 1; 0 disables collision/route-lane logging),
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
+#   FEEDBACK_CHECKPOINT_PREFLIGHT (default 0), CARLA_CHECKPOINT_CAPABILITY_PATH (optional),
 #   FEEDBACK_ROUND_ID (default: launch run ID),
 #   FEEDBACK_RANDOM_SEED (optional seed for Python, NumPy, PyTorch and hashing),
 #   SUSTAINED_COLLISION_FRAMES (default 1, 0 disables early stopping),
@@ -24,6 +25,10 @@ case "${launcher_mode}" in
     *) printf 'Unknown launcher mode: %s\n' "${launcher_mode}" >&2; exit 2 ;;
 esac
 if [[ "${launcher_mode}" == feedback ]]; then
+    case "${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}" in
+        0|1) ;;
+        *) printf '%s\n' 'FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1.' >&2; exit 2 ;;
+    esac
     case "${FEEDBACK_CAPTURE_CHECKPOINTS:-0}" in
         0) ;;
         1) printf '%s\n' 'Checkpoint capture is not supported in Bench2Drive/VAD yet: the CARLA backend excludes sensors and ScenarioRunner. Use scripts/probe_feedback_checkpoint.py for the controlled test.' >&2; exit 2 ;;
@@ -229,6 +234,7 @@ if [[ "${launcher_mode}" == feedback ]]; then
     export FEEDBACK_WINDOW_CONFIG="${feedback_window_config}"
     export FEEDBACK_ROUND_ID="${FEEDBACK_ROUND_ID:-${run_id}}"
     export TRAFFIC_MANAGER_SEED="${traffic_manager_seed}"
+    export FEEDBACK_CHECKPOINT_PREFLIGHT="${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}"
 fi
 export ROUTES="${selected_routes}"
 export SAVE_VIEWS="${SAVE_VIEWS-rgb_front,bev}"
@@ -257,6 +263,9 @@ if [[ "${launcher_mode}" == feedback && "${FEEDBACK_TRIGGERS:-0}" == 1 ]]; then
     if [[ "${FEEDBACK_CAPTURE_WINDOWS}" == 1 ]]; then
         printf 'Feedback window data: %s/feedback_data (config: %s)\n' "${save_path}" "${FEEDBACK_WINDOW_CONFIG}"
     fi
+fi
+if [[ "${launcher_mode}" == feedback && "${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}" == 1 ]]; then
+    printf 'Checkpoint capability reports: %s/checkpoint_preflight/\n' "${save_path}"
 fi
 
 resume_args=()
