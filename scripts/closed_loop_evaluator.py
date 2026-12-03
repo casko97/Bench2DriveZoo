@@ -298,6 +298,10 @@ if benchmark_trace is not None:
                                  actor_type=actor.type_id if actor is not None else None, error=failure)
     CarlaDataProvider.request_new_actor = staticmethod(trace_request_actor)
 
+    from Bench2DriveZoo.feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
+    provider_mutation_trace = ProviderMutationTrace(benchmark_trace, trace_context)
+    provider_mutation_trace.install(CarlaDataProvider)
+
 instrument(AgentWrapper, '__call__', 'agent_total')
 instrument(SensorInterface, 'get_data', 'sensor_wait')
 

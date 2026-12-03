@@ -170,3 +170,9 @@ For a more controlled follow-up, retain the exact model inputs and test VAD
 repeatedly on identical inputs, and separately use a verified shared ego
 control sequence in fresh simulator runs. These tests distinguish model or
 rendering differences from simulation and scenario scheduling effects.
+
+The opt-in trace now also reports selected ScenarioRunner provider batch and
+removal method boundaries. See [the provider trace notes](README_benchmark_provider_trace.md)
+for coverage, the controlled live test and its limitations. The older traces
+above predate this instrumentation; provider boundaries are not a complete
+actor-lifecycle journal.
