@@ -297,7 +297,7 @@ outputs/closed_loop/batch_queue_20261125_085807_NSFKhE/
 ```
 
 Aggregate results from a batched run with:
-```
+``` bash
 python scripts/aggregate_closedloop_batches.py \
   outputs/closed_loop/batch_queue_20261125_102006_HY6SiU \
   --bench2drive-root "$BENCH2DRIVE_ROOT"
@@ -314,4 +314,12 @@ python tools/ability_benchmark.py -r merge.json
 
 # Get driving efficiency and driving smoothness results
 python tools/efficiency_smoothness_benchmark.py -f merge.json -m your_metric_folder/
+```
+
+**Fix carla agents module discovery issue:**
+
+``` bash
+export CARLA_ROOT=/Midgard/home/casko/carla
+export PYTHONPATH="$CARLA_ROOT/PythonAPI/carla:$CARLA_ROOT/PythonAPI:$PYTHONPATH"
+python -c "from agents.navigation.global_route_planner import GlobalRoutePlanner; print('CARLA agents import OK')"
 ```
