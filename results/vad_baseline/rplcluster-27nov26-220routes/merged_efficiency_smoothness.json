@@ -1,0 +1,1563 @@
+{
+    "evaluation_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/merged.json",
+    "metric_root": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes",
+    "total_routes": 218,
+    "metric_files_found": 218,
+    "matched_metric_files": 218,
+    "smoothness_routes_scored": 218,
+    "efficiency_observations": 203,
+    "driving_efficiency": 158.73143307487197,
+    "driving_smoothness": 0.33487349830398816,
+    "valid_smoothness": true,
+    "valid_efficiency": true,
+    "missing_metric_files": [],
+    "ambiguous_metric_files": [],
+    "duplicate_record_names": {},
+    "invalid_save_names": [],
+    "telemetry_errors": [],
+    "routes_without_efficiency": [
+        "RouteScenario_3905_rep0",
+        "RouteScenario_3904_rep0",
+        "RouteScenario_3869_rep0",
+        "RouteScenario_3520_rep0",
+        "RouteScenario_3514_rep0",
+        "RouteScenario_3189_rep0",
+        "RouteScenario_3184_rep0",
+        "RouteScenario_3144_rep0",
+        "RouteScenario_26435_rep0",
+        "RouteScenario_26393_rep0",
+        "RouteScenario_25975_rep0",
+        "RouteScenario_2416_rep0",
+        "RouteScenario_1956_rep0",
+        "RouteScenario_14909_rep0",
+        "RouteScenario_14862_rep0"
+    ],
+    "route_smoothness": [
+        {
+            "route_id": "RouteScenario_4937_rep0",
+            "save_name": "RouteScenario_4937_rep0_Town12_SignalizedJunctionRightTurn_1_0_11_28_01_28_21",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_21/attempt_1254044_20261127_232031_497092574/routes_RouteScenario_4937_rep0_Town12_SignalizedJunctionRightTurn_1_0_11_28_01_28_21/metric_info.json",
+            "smoothness": 0.97,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_4683_rep0",
+            "save_name": "RouteScenario_4683_rep0_Town12_SignalizedJunctionLeftTurn_1_6_11_28_00_48_47",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_21/attempt_1254044_20261127_232031_497092574/routes_RouteScenario_4683_rep0_Town12_SignalizedJunctionLeftTurn_1_6_11_28_00_48_47/metric_info.json",
+            "smoothness": 0.96,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_4669_rep0",
+            "save_name": "RouteScenario_4669_rep0_Town12_SignalizedJunctionLeftTurn_1_18_11_28_00_07_44",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_21/attempt_1254044_20261127_232031_497092574/routes_RouteScenario_4669_rep0_Town12_SignalizedJunctionLeftTurn_1_18_11_28_00_07_44/metric_info.json",
+            "smoothness": 0.97,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_4468_rep0",
+            "save_name": "RouteScenario_4468_rep0_Town12_SignalizedJunctionLeftTurn_1_25_11_27_23_21_39",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_21/attempt_1254044_20261127_232031_497092574/routes_RouteScenario_4468_rep0_Town12_SignalizedJunctionLeftTurn_1_25_11_27_23_21_39/metric_info.json",
+            "smoothness": 0.965,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_4183_rep0",
+            "save_name": "RouteScenario_4183_rep0_Town12_SignalizedJunctionLeftTurn_1_0_11_27_23_45_16",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_20/attempt_1254029_20261127_225732_149882042/routes_RouteScenario_4183_rep0_Town12_SignalizedJunctionLeftTurn_1_0_11_27_23_45_16/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 277
+        },
+        {
+            "route_id": "RouteScenario_3936_rep0",
+            "save_name": "RouteScenario_3936_rep0_Town12_SignalizedJunctionLeftTurn_1_13_11_27_23_39_19",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_20/attempt_1254029_20261127_225732_149882042/routes_RouteScenario_3936_rep0_Town12_SignalizedJunctionLeftTurn_1_13_11_27_23_39_19/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 447
+        },
+        {
+            "route_id": "RouteScenario_3905_rep0",
+            "save_name": "RouteScenario_3905_rep0_Town13_VanillaNonSignalizedTurnEncounterStopsign_1_0_11_27_23_27_35",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_20/attempt_1254029_20261127_225732_149882042/routes_RouteScenario_3905_rep0_Town13_VanillaNonSignalizedTurnEncounterStopsign_1_0_11_27_23_27_35/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_3904_rep0",
+            "save_name": "RouteScenario_3904_rep0_Town13_VanillaNonSignalizedTurnEncounterStopsign_1_25_11_27_23_14_11",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_20/attempt_1254029_20261127_225732_149882042/routes_RouteScenario_3904_rep0_Town13_VanillaNonSignalizedTurnEncounterStopsign_1_25_11_27_23_14_11/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_3890_rep0",
+            "save_name": "RouteScenario_3890_rep0_Town13_VanillaNonSignalizedTurn_1_11_11_27_22_58_50",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_20/attempt_1254029_20261127_225732_149882042/routes_RouteScenario_3890_rep0_Town13_VanillaNonSignalizedTurn_1_11_11_27_22_58_50/metric_info.json",
+            "smoothness": 0.921875,
+            "samples": 1284
+        },
+        {
+            "route_id": "RouteScenario_3876_rep0",
+            "save_name": "RouteScenario_3876_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_23_11_27_23_34_30",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_19/attempt_1254028_20261127_225118_127165370/routes_RouteScenario_3876_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_23_11_27_23_34_30/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 126
+        },
+        {
+            "route_id": "RouteScenario_3869_rep0",
+            "save_name": "RouteScenario_3869_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_8_11_27_23_20_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_19/attempt_1254028_20261127_225118_127165370/routes_RouteScenario_3869_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_8_11_27_23_20_22/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_3865_rep0",
+            "save_name": "RouteScenario_3865_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_12_11_27_23_16_50",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_19/attempt_1254028_20261127_225118_127165370/routes_RouteScenario_3865_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_12_11_27_23_16_50/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 248
+        },
+        {
+            "route_id": "RouteScenario_3813_rep0",
+            "save_name": "RouteScenario_3813_rep0_Town13_HighwayCutIn_1_12_11_27_22_56_26",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_19/attempt_1254028_20261127_225118_127165370/routes_RouteScenario_3813_rep0_Town13_HighwayCutIn_1_12_11_27_22_56_26/metric_info.json",
+            "smoothness": 0.7866666666666666,
+            "samples": 1505
+        },
+        {
+            "route_id": "RouteScenario_3800_rep0",
+            "save_name": "RouteScenario_3800_rep0_Town13_MergerIntoSlowTraffic_1_25_11_27_22_52_46",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_19/attempt_1254028_20261127_225118_127165370/routes_RouteScenario_3800_rep0_Town13_MergerIntoSlowTraffic_1_25_11_27_22_52_46/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 176
+        },
+        {
+            "route_id": "RouteScenario_3785_rep0",
+            "save_name": "RouteScenario_3785_rep0_Town13_MergerIntoSlowTraffic_1_10_11_27_22_41_24",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_18/attempt_1253995_20261127_220821_791760102/routes_RouteScenario_3785_rep0_Town13_MergerIntoSlowTraffic_1_10_11_27_22_41_24/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 639
+        },
+        {
+            "route_id": "RouteScenario_3749_rep0",
+            "save_name": "RouteScenario_3749_rep0_Town13_EnterActorFlow_1_0_11_27_22_38_02",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_18/attempt_1253995_20261127_220821_791760102/routes_RouteScenario_3749_rep0_Town13_EnterActorFlow_1_0_11_27_22_38_02/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 221
+        },
+        {
+            "route_id": "RouteScenario_3737_rep0",
+            "save_name": "RouteScenario_3737_rep0_Town13_VehicleTurningRoutePedestrian_1_14_11_27_22_25_31",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_18/attempt_1253995_20261127_220821_791760102/routes_RouteScenario_3737_rep0_Town13_VehicleTurningRoutePedestrian_1_14_11_27_22_25_31/metric_info.json",
+            "smoothness": 0.6981132075471698,
+            "samples": 1062
+        },
+        {
+            "route_id": "RouteScenario_3731_rep0",
+            "save_name": "RouteScenario_3731_rep0_Town13_VehicleTurningRoutePedestrian_1_8_11_27_22_16_07",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_18/attempt_1253995_20261127_220821_791760102/routes_RouteScenario_3731_rep0_Town13_VehicleTurningRoutePedestrian_1_8_11_27_22_16_07/metric_info.json",
+            "smoothness": 0.5263157894736842,
+            "samples": 767
+        },
+        {
+            "route_id": "RouteScenario_3717_rep0",
+            "save_name": "RouteScenario_3717_rep0_Town13_VehicleTurningRoute_1_20_11_27_22_09_31",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_18/attempt_1253995_20261127_220821_791760102/routes_RouteScenario_3717_rep0_Town13_VehicleTurningRoute_1_20_11_27_22_09_31/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 406
+        },
+        {
+            "route_id": "RouteScenario_3712_rep0",
+            "save_name": "RouteScenario_3712_rep0_Town13_VehicleTurningRoute_1_15_11_27_23_12_50",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_17/attempt_1253978_20261127_213454_331731980/routes_RouteScenario_3712_rep0_Town13_VehicleTurningRoute_1_15_11_27_23_12_50/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 351
+        },
+        {
+            "route_id": "RouteScenario_3708_rep0",
+            "save_name": "RouteScenario_3708_rep0_Town13_VehicleTurningRoute_1_11_11_27_23_08_57",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_17/attempt_1253978_20261127_213454_331731980/routes_RouteScenario_3708_rep0_Town13_VehicleTurningRoute_1_11_11_27_23_08_57/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 266
+        },
+        {
+            "route_id": "RouteScenario_3697_rep0",
+            "save_name": "RouteScenario_3697_rep0_Town13_OppositeVehicleTakingPriority_1_0_11_27_22_53_43",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_17/attempt_1253978_20261127_213454_331731980/routes_RouteScenario_3697_rep0_Town13_OppositeVehicleTakingPriority_1_0_11_27_22_53_43/metric_info.json",
+            "smoothness": 0.9076923076923077,
+            "samples": 1316
+        },
+        {
+            "route_id": "RouteScenario_3676_rep0",
+            "save_name": "RouteScenario_3676_rep0_Town13_NonSignalizedJunctionRightTurn_1_5_11_27_22_19_10",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_17/attempt_1253978_20261127_213454_331731980/routes_RouteScenario_3676_rep0_Town13_NonSignalizedJunctionRightTurn_1_5_11_27_22_19_10/metric_info.json",
+            "smoothness": 0.965,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3670_rep0",
+            "save_name": "RouteScenario_3670_rep0_Town13_NonSignalizedJunctionRightTurn_1_25_11_27_21_35_50",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_17/attempt_1253978_20261127_213454_331731980/routes_RouteScenario_3670_rep0_Town13_NonSignalizedJunctionRightTurn_1_25_11_27_21_35_50/metric_info.json",
+            "smoothness": 0.965,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3666_rep0",
+            "save_name": "RouteScenario_3666_rep0_Town13_NonSignalizedJunctionRightTurn_1_21_11_27_22_13_20",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_16/attempt_1253977_20261127_212009_227293186/routes_RouteScenario_3666_rep0_Town13_NonSignalizedJunctionRightTurn_1_21_11_27_22_13_20/metric_info.json",
+            "smoothness": 0.965,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3575_rep0",
+            "save_name": "RouteScenario_3575_rep0_Town13_InvadingTurn_1_8_11_27_22_10_13",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_16/attempt_1253977_20261127_212009_227293186/routes_RouteScenario_3575_rep0_Town13_InvadingTurn_1_8_11_27_22_10_13/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 190
+        },
+        {
+            "route_id": "RouteScenario_3572_rep0",
+            "save_name": "RouteScenario_3572_rep0_Town13_InvadingTurn_1_5_11_27_22_05_01",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_16/attempt_1253977_20261127_212009_227293186/routes_RouteScenario_3572_rep0_Town13_InvadingTurn_1_5_11_27_22_05_01/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 387
+        },
+        {
+            "route_id": "RouteScenario_3564_rep0",
+            "save_name": "RouteScenario_3564_rep0_Town13_InvadingTurn_1_23_11_27_21_29_36",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_16/attempt_1253977_20261127_212009_227293186/routes_RouteScenario_3564_rep0_Town13_InvadingTurn_1_23_11_27_21_29_36/metric_info.json",
+            "smoothness": 0.91,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3561_rep0",
+            "save_name": "RouteScenario_3561_rep0_Town13_ControlLoss_1_20_11_27_21_21_30",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_16/attempt_1253977_20261127_212009_227293186/routes_RouteScenario_3561_rep0_Town13_ControlLoss_1_20_11_27_21_21_30/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 675
+        },
+        {
+            "route_id": "RouteScenario_3540_rep0",
+            "save_name": "RouteScenario_3540_rep0_Town13_HardBreakRoute_1_25_11_27_21_26_48",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_15/attempt_1253976_20261127_210630_305759570/routes_RouteScenario_3540_rep0_Town13_HardBreakRoute_1_25_11_27_21_26_48/metric_info.json",
+            "smoothness": 0.20588235294117646,
+            "samples": 684
+        },
+        {
+            "route_id": "RouteScenario_3520_rep0",
+            "save_name": "RouteScenario_3520_rep0_Town13_ParkingExit_1_5_11_27_21_21_10",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_15/attempt_1253976_20261127_210630_305759570/routes_RouteScenario_3520_rep0_Town13_ParkingExit_1_5_11_27_21_21_10/metric_info.json",
+            "smoothness": 0.7727272727272727,
+            "samples": 453
+        },
+        {
+            "route_id": "RouteScenario_3514_rep0",
+            "save_name": "RouteScenario_3514_rep0_Town13_ParkingExit_1_25_11_27_21_19_15",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_15/attempt_1253976_20261127_210630_305759570/routes_RouteScenario_3514_rep0_Town13_ParkingExit_1_25_11_27_21_19_15/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 44
+        },
+        {
+            "route_id": "RouteScenario_3482_rep0",
+            "save_name": "RouteScenario_3482_rep0_Town13_VehicleOpensDoorTwoWays_1_19_11_27_21_13_29",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_15/attempt_1253976_20261127_210630_305759570/routes_RouteScenario_3482_rep0_Town13_VehicleOpensDoorTwoWays_1_19_11_27_21_13_29/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 393
+        },
+        {
+            "route_id": "RouteScenario_3476_rep0",
+            "save_name": "RouteScenario_3476_rep0_Town13_VehicleOpensDoorTwoWays_1_13_11_27_21_08_01",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_15/attempt_1253976_20261127_210630_305759570/routes_RouteScenario_3476_rep0_Town13_VehicleOpensDoorTwoWays_1_13_11_27_21_08_01/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 405
+        },
+        {
+            "route_id": "RouteScenario_3472_rep0",
+            "save_name": "RouteScenario_3472_rep0_Town13_VehicleOpensDoorTwoWays_1_9_11_27_21_59_43",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_14/attempt_1253975_20261127_202150_658882513/routes_RouteScenario_3472_rep0_Town13_VehicleOpensDoorTwoWays_1_9_11_27_21_59_43/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 340
+        },
+        {
+            "route_id": "RouteScenario_3464_rep0",
+            "save_name": "RouteScenario_3464_rep0_Town13_VehicleOpensDoorTwoWays_1_1_11_27_21_28_02",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_14/attempt_1253975_20261127_202150_658882513/routes_RouteScenario_3464_rep0_Town13_VehicleOpensDoorTwoWays_1_1_11_27_21_28_02/metric_info.json",
+            "smoothness": 0.8703703703703703,
+            "samples": 3250
+        },
+        {
+            "route_id": "RouteScenario_3457_rep0",
+            "save_name": "RouteScenario_3457_rep0_Town13_ParkedObstacleTwoWays_1_20_11_27_20_45_53",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_14/attempt_1253975_20261127_202150_658882513/routes_RouteScenario_3457_rep0_Town13_ParkedObstacleTwoWays_1_20_11_27_20_45_53/metric_info.json",
+            "smoothness": 0.935,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3436_rep0",
+            "save_name": "RouteScenario_3436_rep0_Town13_HazardAtSideLaneTwoWays_1_25_11_27_20_35_57",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_14/attempt_1253975_20261127_202150_658882513/routes_RouteScenario_3436_rep0_Town13_HazardAtSideLaneTwoWays_1_25_11_27_20_35_57/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 858
+        },
+        {
+            "route_id": "RouteScenario_3410_rep0",
+            "save_name": "RouteScenario_3410_rep0_Town13_AccidentTwoWays_1_25_11_27_20_33_09",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_14/attempt_1253975_20261127_202150_658882513/routes_RouteScenario_3410_rep0_Town13_AccidentTwoWays_1_25_11_27_20_33_09/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 121
+        },
+        {
+            "route_id": "RouteScenario_3380_rep0",
+            "save_name": "RouteScenario_3380_rep0_Town13_YieldToEmergencyVehicle_1_21_11_27_21_12_52",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_13/attempt_1253970_20261127_201607_873195301/routes_RouteScenario_3380_rep0_Town13_YieldToEmergencyVehicle_1_21_11_27_21_12_52/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 381
+        },
+        {
+            "route_id": "RouteScenario_3378_rep0",
+            "save_name": "RouteScenario_3378_rep0_Town13_YieldToEmergencyVehicle_1_19_11_27_21_07_53",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_13/attempt_1253970_20261127_201607_873195301/routes_RouteScenario_3378_rep0_Town13_YieldToEmergencyVehicle_1_19_11_27_21_07_53/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 416
+        },
+        {
+            "route_id": "RouteScenario_3373_rep0",
+            "save_name": "RouteScenario_3373_rep0_Town13_YieldToEmergencyVehicle_1_14_11_27_21_03_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_13/attempt_1253970_20261127_201607_873195301/routes_RouteScenario_3373_rep0_Town13_YieldToEmergencyVehicle_1_14_11_27_21_03_18/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 336
+        },
+        {
+            "route_id": "RouteScenario_3364_rep0",
+            "save_name": "RouteScenario_3364_rep0_Town13_YieldToEmergencyVehicle_1_5_11_27_20_59_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_13/attempt_1253970_20261127_201607_873195301/routes_RouteScenario_3364_rep0_Town13_YieldToEmergencyVehicle_1_5_11_27_20_59_22/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 286
+        },
+        {
+            "route_id": "RouteScenario_3307_rep0",
+            "save_name": "RouteScenario_3307_rep0_Town13_Accident_1_0_11_27_20_17_28",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_13/attempt_1253970_20261127_201607_873195301/routes_RouteScenario_3307_rep0_Town13_Accident_1_0_11_27_20_17_28/metric_info.json",
+            "smoothness": 0.835,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3255_rep0",
+            "save_name": "RouteScenario_3255_rep0_Town13_ParkingCrossingPedestrian_1_0_11_27_20_11_41",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_12/attempt_1253969_20261127_193916_192269955/routes_RouteScenario_3255_rep0_Town13_ParkingCrossingPedestrian_1_0_11_27_20_11_41/metric_info.json",
+            "smoothness": 0.08108108108108109,
+            "samples": 754
+        },
+        {
+            "route_id": "RouteScenario_3248_rep0",
+            "save_name": "RouteScenario_3248_rep0_Town13_ParkingCrossingPedestrian_1_19_11_27_20_06_02",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_12/attempt_1253969_20261127_193916_192269955/routes_RouteScenario_3248_rep0_Town13_ParkingCrossingPedestrian_1_19_11_27_20_06_02/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 412
+        },
+        {
+            "route_id": "RouteScenario_3189_rep0",
+            "save_name": "RouteScenario_3189_rep0_Town12_VanillaNonSignalizedTurnEncounterStopsign_1_11_11_27_19_55_00",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_12/attempt_1253969_20261127_193916_192269955/routes_RouteScenario_3189_rep0_Town12_VanillaNonSignalizedTurnEncounterStopsign_1_11_11_27_19_55_00/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_3184_rep0",
+            "save_name": "RouteScenario_3184_rep0_Town12_VanillaNonSignalizedTurnEncounterStopsign_1_6_11_27_19_43_21",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_12/attempt_1253969_20261127_193916_192269955/routes_RouteScenario_3184_rep0_Town12_VanillaNonSignalizedTurnEncounterStopsign_1_6_11_27_19_43_21/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_3178_rep0",
+            "save_name": "RouteScenario_3178_rep0_Town12_VanillaNonSignalizedTurn_1_0_11_27_19_40_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_12/attempt_1253969_20261127_193916_192269955/routes_RouteScenario_3178_rep0_Town12_VanillaNonSignalizedTurn_1_0_11_27_19_40_14/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 209
+        },
+        {
+            "route_id": "RouteScenario_3144_rep0",
+            "save_name": "RouteScenario_3144_rep0_Town12_VanillaSignalizedTurnEncounterRedLight_1_18_11_27_20_00_46",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_11/attempt_1253968_20261127_193711_449399735/routes_RouteScenario_3144_rep0_Town12_VanillaSignalizedTurnEncounterRedLight_1_18_11_27_20_00_46/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_3100_rep0",
+            "save_name": "RouteScenario_3100_rep0_Town12_CrossingBicycleFlow_1_0_11_27_19_55_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_11/attempt_1253968_20261127_193711_449399735/routes_RouteScenario_3100_rep0_Town12_CrossingBicycleFlow_1_0_11_27_19_55_54/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 342
+        },
+        {
+            "route_id": "RouteScenario_3099_rep0",
+            "save_name": "RouteScenario_3099_rep0_Town12_CrossingBicycleFlow_1_25_11_27_19_50_43",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_11/attempt_1253968_20261127_193711_449399735/routes_RouteScenario_3099_rep0_Town12_CrossingBicycleFlow_1_25_11_27_19_50_43/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 345
+        },
+        {
+            "route_id": "RouteScenario_3093_rep0",
+            "save_name": "RouteScenario_3093_rep0_Town12_CrossingBicycleFlow_1_19_11_27_19_44_48",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_11/attempt_1253968_20261127_193711_449399735/routes_RouteScenario_3093_rep0_Town12_CrossingBicycleFlow_1_19_11_27_19_44_48/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 363
+        },
+        {
+            "route_id": "RouteScenario_3090_rep0",
+            "save_name": "RouteScenario_3090_rep0_Town12_CrossingBicycleFlow_1_8_11_27_19_38_08",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_11/attempt_1253968_20261127_193711_449399735/routes_RouteScenario_3090_rep0_Town12_CrossingBicycleFlow_1_8_11_27_19_38_08/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 455
+        },
+        {
+            "route_id": "RouteScenario_3086_rep0",
+            "save_name": "RouteScenario_3086_rep0_Town12_CrossingBicycleFlow_1_12_11_27_20_18_15",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_10/attempt_1253967_20261127_193607_873633668/routes_RouteScenario_3086_rep0_Town12_CrossingBicycleFlow_1_12_11_27_20_18_15/metric_info.json",
+            "smoothness": 0.875,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_3080_rep0",
+            "save_name": "RouteScenario_3080_rep0_Town12_HighwayCutIn_1_6_11_27_20_12_37",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_10/attempt_1253967_20261127_193607_873633668/routes_RouteScenario_3080_rep0_Town12_HighwayCutIn_1_6_11_27_20_12_37/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 429
+        },
+        {
+            "route_id": "RouteScenario_3074_rep0",
+            "save_name": "RouteScenario_3074_rep0_Town12_HighwayCutIn_1_0_11_27_20_07_45",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_10/attempt_1253967_20261127_193607_873633668/routes_RouteScenario_3074_rep0_Town12_HighwayCutIn_1_0_11_27_20_07_45/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 393
+        },
+        {
+            "route_id": "RouteScenario_3072_rep0",
+            "save_name": "RouteScenario_3072_rep0_Town12_HighwayCutIn_1_23_11_27_19_39_36",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_10/attempt_1253967_20261127_193607_873633668/routes_RouteScenario_3072_rep0_Town12_HighwayCutIn_1_23_11_27_19_39_36/metric_info.json",
+            "smoothness": 0.7631578947368421,
+            "samples": 2292
+        },
+        {
+            "route_id": "RouteScenario_3048_rep0",
+            "save_name": "RouteScenario_3048_rep0_Town12_MergerIntoSlowTraffic_1_0_11_27_19_37_27",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_10/attempt_1253967_20261127_193607_873633668/routes_RouteScenario_3048_rep0_Town12_MergerIntoSlowTraffic_1_0_11_27_19_37_27/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 109
+        },
+        {
+            "route_id": "RouteScenario_2989_rep0",
+            "save_name": "RouteScenario_2989_rep0_Town12_BlockedIntersection_1_19_11_27_19_30_45",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_9/attempt_1253966_20261127_173326_673006895/routes_RouteScenario_2989_rep0_Town12_BlockedIntersection_1_19_11_27_19_30_45/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 199
+        },
+        {
+            "route_id": "RouteScenario_2943_rep0",
+            "save_name": "RouteScenario_2943_rep0_Town12_VehicleTurningRoute_1_25_11_27_19_24_13",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_9/attempt_1253966_20261127_173326_673006895/routes_RouteScenario_2943_rep0_Town12_VehicleTurningRoute_1_25_11_27_19_24_13/metric_info.json",
+            "smoothness": 0.17391304347826086,
+            "samples": 463
+        },
+        {
+            "route_id": "RouteScenario_2913_rep0",
+            "save_name": "RouteScenario_2913_rep0_Town12_OppositeVehicleTakingPriority_1_21_11_27_19_11_33",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_9/attempt_1253966_20261127_173326_673006895/routes_RouteScenario_2913_rep0_Town12_OppositeVehicleTakingPriority_1_21_11_27_19_11_33/metric_info.json",
+            "smoothness": 0.9076923076923077,
+            "samples": 1315
+        },
+        {
+            "route_id": "RouteScenario_2903_rep0",
+            "save_name": "RouteScenario_2903_rep0_Town12_NonSignalizedJunctionRightTurn_1_11_11_27_18_28_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_9/attempt_1253966_20261127_173326_673006895/routes_RouteScenario_2903_rep0_Town12_NonSignalizedJunctionRightTurn_1_11_11_27_18_28_54/metric_info.json",
+            "smoothness": 0.975,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2881_rep0",
+            "save_name": "RouteScenario_2881_rep0_Town12_NonSignalizedJunctionLeftTurn_1_15_11_27_17_35_04",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_9/attempt_1253966_20261127_173326_673006895/routes_RouteScenario_2881_rep0_Town12_NonSignalizedJunctionLeftTurn_1_15_11_27_17_35_04/metric_info.json",
+            "smoothness": 0.905,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2847_rep0",
+            "save_name": "RouteScenario_2847_rep0_Town12_OppositeVehicleRunningRedLight_1_7_11_27_17_29_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_8/attempt_1253959_20261127_170108_968639957/routes_RouteScenario_2847_rep0_Town12_OppositeVehicleRunningRedLight_1_7_11_27_17_29_54/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 185
+        },
+        {
+            "route_id": "RouteScenario_2844_rep0",
+            "save_name": "RouteScenario_2844_rep0_Town12_OppositeVehicleRunningRedLight_1_3_11_27_17_27_02",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_8/attempt_1253959_20261127_170108_968639957/routes_RouteScenario_2844_rep0_Town12_OppositeVehicleRunningRedLight_1_3_11_27_17_27_02/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 173
+        },
+        {
+            "route_id": "RouteScenario_28330_rep0",
+            "save_name": "RouteScenario_28330_rep0_Town12_SignalizedJunctionLeftTurnEnterFlow_1_6_12_03_11_17_53",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_43/attempt_1254852_20261203_102238_038601707/routes_RouteScenario_28330_rep0_Town12_SignalizedJunctionLeftTurnEnterFlow_1_6_12_03_11_17_53/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 269
+        },
+        {
+            "route_id": "RouteScenario_28243_rep0",
+            "save_name": "RouteScenario_28243_rep0_Town12_SignalizedJunctionLeftTurnEnterFlow_1_2_12_03_11_13_29",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_43/attempt_1254852_20261203_102238_038601707/routes_RouteScenario_28243_rep0_Town12_SignalizedJunctionLeftTurnEnterFlow_1_2_12_03_11_13_29/metric_info.json",
+            "smoothness": 0.05555555555555555,
+            "samples": 374
+        },
+        {
+            "route_id": "RouteScenario_28241_rep0",
+            "save_name": "RouteScenario_28241_rep0_Town12_SignalizedJunctionLeftTurnEnterFlow_1_0_12_03_11_09_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_43/attempt_1254852_20261203_102238_038601707/routes_RouteScenario_28241_rep0_Town12_SignalizedJunctionLeftTurnEnterFlow_1_0_12_03_11_09_14/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 337
+        },
+        {
+            "route_id": "RouteScenario_28229_rep0",
+            "save_name": "RouteScenario_28229_rep0_Town12_NonSignalizedJunctionLeftTurnEnterFlow_1_12_12_03_11_05_08",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_43/attempt_1254852_20261203_102238_038601707/routes_RouteScenario_28229_rep0_Town12_NonSignalizedJunctionLeftTurnEnterFlow_1_12_12_03_11_05_08/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 319
+        },
+        {
+            "route_id": "RouteScenario_28219_rep0",
+            "save_name": "RouteScenario_28219_rep0_Town12_NonSignalizedJunctionLeftTurnEnterFlow_1_1_12_03_10_24_01",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_43/attempt_1254852_20261203_102238_038601707/routes_RouteScenario_28219_rep0_Town12_NonSignalizedJunctionLeftTurnEnterFlow_1_1_12_03_10_24_01/metric_info.json",
+            "smoothness": 0.95,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_28210_rep0",
+            "save_name": "RouteScenario_28210_rep0_Town12_NonSignalizedJunctionLeftTurnEnterFlow_1_18_12_03_10_39_56",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_42/attempt_1254851_20261203_102209_935845502/routes_RouteScenario_28210_rep0_Town12_NonSignalizedJunctionLeftTurnEnterFlow_1_18_12_03_10_39_56/metric_info.json",
+            "smoothness": 0.945,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_28198_rep0",
+            "save_name": "RouteScenario_28198_rep0_Town15_SignalizedJunctionLeftTurnEnterFlow_1_3_12_03_10_37_25",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_42/attempt_1254851_20261203_102209_935845502/routes_RouteScenario_28198_rep0_Town15_SignalizedJunctionLeftTurnEnterFlow_1_3_12_03_10_37_25/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 240
+        },
+        {
+            "route_id": "RouteScenario_28154_rep0",
+            "save_name": "RouteScenario_28154_rep0_Town10HD_T_Junction_1_6_12_03_10_30_29",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_42/attempt_1254851_20261203_102209_935845502/routes_RouteScenario_28154_rep0_Town10HD_T_Junction_1_6_12_03_10_30_29/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 722
+        },
+        {
+            "route_id": "RouteScenario_28111_rep0",
+            "save_name": "RouteScenario_28111_rep0_Town04_T_Junction_1_9_12_03_10_27_09",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_42/attempt_1254851_20261203_102209_935845502/routes_RouteScenario_28111_rep0_Town04_T_Junction_1_9_12_03_10_27_09/metric_info.json",
+            "smoothness": 0.05555555555555555,
+            "samples": 377
+        },
+        {
+            "route_id": "RouteScenario_28099_rep0",
+            "save_name": "RouteScenario_28099_rep0_Town04_SignalizedJunctionLeftTurnEnterFlow_1_22_12_03_10_23_30",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_42/attempt_1254851_20261203_102209_935845502/routes_RouteScenario_28099_rep0_Town04_SignalizedJunctionLeftTurnEnterFlow_1_22_12_03_10_23_30/metric_info.json",
+            "smoothness": 0.0625,
+            "samples": 334
+        },
+        {
+            "route_id": "RouteScenario_28093_rep0",
+            "save_name": "RouteScenario_28093_rep0_Town04_NonSignalizedJunctionLeftTurnEnterFlow_1_14_12_03_11_15_40",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_41/attempt_1254850_20261203_102125_670825473/routes_RouteScenario_28093_rep0_Town04_NonSignalizedJunctionLeftTurnEnterFlow_1_14_12_03_11_15_40/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 451
+        },
+        {
+            "route_id": "RouteScenario_28087_rep0",
+            "save_name": "RouteScenario_28087_rep0_Town04_NonSignalizedJunctionLeftTurnEnterFlow_1_8_12_03_10_35_19",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_41/attempt_1254850_20261203_102125_670825473/routes_RouteScenario_28087_rep0_Town04_NonSignalizedJunctionLeftTurnEnterFlow_1_8_12_03_10_35_19/metric_info.json",
+            "smoothness": 0.96,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_28048_rep0",
+            "save_name": "RouteScenario_28048_rep0_Town02_T_Junction_1_15_12_03_10_32_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_41/attempt_1254850_20261203_102125_670825473/routes_RouteScenario_28048_rep0_Town02_T_Junction_1_15_12_03_10_32_14/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 300
+        },
+        {
+            "route_id": "RouteScenario_28035_rep0",
+            "save_name": "RouteScenario_28035_rep0_Town01_T_Junction_1_1_12_03_10_28_12",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_41/attempt_1254850_20261203_102125_670825473/routes_RouteScenario_28035_rep0_Town01_T_Junction_1_1_12_03_10_28_12/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 382
+        },
+        {
+            "route_id": "RouteScenario_2802_rep0",
+            "save_name": "RouteScenario_2802_rep0_Town12_InvadingTurn_1_14_11_27_17_17_01",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_8/attempt_1253959_20261127_170108_968639957/routes_RouteScenario_2802_rep0_Town12_InvadingTurn_1_14_11_27_17_17_01/metric_info.json",
+            "smoothness": 0.0975609756097561,
+            "samples": 826
+        },
+        {
+            "route_id": "RouteScenario_2790_rep0",
+            "save_name": "RouteScenario_2790_rep0_Town12_InvadingTurn_1_2_11_27_17_12_31",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_8/attempt_1253959_20261127_170108_968639957/routes_RouteScenario_2790_rep0_Town12_InvadingTurn_1_2_11_27_17_12_31/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 310
+        },
+        {
+            "route_id": "RouteScenario_27582_rep0",
+            "save_name": "RouteScenario_27582_rep0_Town11_PedestrianCrossing_1_5_12_03_10_23_20",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_41/attempt_1254850_20261203_102125_670825473/routes_RouteScenario_27582_rep0_Town11_PedestrianCrossing_1_5_12_03_10_23_20/metric_info.json",
+            "smoothness": 0.15,
+            "samples": 417
+        },
+        {
+            "route_id": "RouteScenario_27532_rep0",
+            "save_name": "RouteScenario_27532_rep0_Town11_BlockedIntersection_1_0_11_28_05_38_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_40/attempt_1254067_20261128_052735_807842081/routes_RouteScenario_27532_rep0_Town11_BlockedIntersection_1_0_11_28_05_38_22/metric_info.json",
+            "smoothness": 0.96,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_27529_rep0",
+            "save_name": "RouteScenario_27529_rep0_Town04_PedestrianCrossing_1_23_11_28_05_33_25",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_40/attempt_1254067_20261128_052735_807842081/routes_RouteScenario_27529_rep0_Town04_PedestrianCrossing_1_23_11_28_05_33_25/metric_info.json",
+            "smoothness": 0.19230769230769232,
+            "samples": 527
+        },
+        {
+            "route_id": "RouteScenario_27515_rep0",
+            "save_name": "RouteScenario_27515_rep0_Town03_PedestrianCrossing_1_7_11_28_05_31_21",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_40/attempt_1254067_20261128_052735_807842081/routes_RouteScenario_27515_rep0_Town03_PedestrianCrossing_1_7_11_28_05_31_21/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 201
+        },
+        {
+            "route_id": "RouteScenario_27506_rep0",
+            "save_name": "RouteScenario_27506_rep0_Town05_EnterActorFlow_1_23_11_28_05_29_35",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_40/attempt_1254067_20261128_052735_807842081/routes_RouteScenario_27506_rep0_Town05_EnterActorFlow_1_23_11_28_05_29_35/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 167
+        },
+        {
+            "route_id": "RouteScenario_27494_rep0",
+            "save_name": "RouteScenario_27494_rep0_Town04_BlockedIntersection_1_9_11_28_05_28_33",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_40/attempt_1254067_20261128_052735_807842081/routes_RouteScenario_27494_rep0_Town04_BlockedIntersection_1_9_11_28_05_28_33/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 84
+        },
+        {
+            "route_id": "RouteScenario_2715_rep0",
+            "save_name": "RouteScenario_2715_rep0_Town12_StaticCutIn_1_5_11_27_17_02_38",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_8/attempt_1253959_20261127_170108_968639957/routes_RouteScenario_2715_rep0_Town12_StaticCutIn_1_5_11_27_17_02_38/metric_info.json",
+            "smoothness": 0.5227272727272727,
+            "samples": 887
+        },
+        {
+            "route_id": "RouteScenario_2709_rep0",
+            "save_name": "RouteScenario_2709_rep0_Town12_StaticCutIn_1_25_11_27_19_12_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_7/attempt_1253958_20261127_162945_382072350/routes_RouteScenario_2709_rep0_Town12_StaticCutIn_1_25_11_27_19_12_14/metric_info.json",
+            "smoothness": 0.7866666666666666,
+            "samples": 1516
+        },
+        {
+            "route_id": "RouteScenario_27018_rep0",
+            "save_name": "RouteScenario_27018_rep0_Town15_SignalizedJunctionRightTurn_1_18_11_28_06_02_44",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_39/attempt_1254066_20261128_051646_275727950/routes_RouteScenario_27018_rep0_Town15_SignalizedJunctionRightTurn_1_18_11_28_06_02_44/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 192
+        },
+        {
+            "route_id": "RouteScenario_26990_rep0",
+            "save_name": "RouteScenario_26990_rep0_Town03_NonSignalizedJunctionLeftTurn_1_11_11_28_05_27_27",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_39/attempt_1254066_20261128_051646_275727950/routes_RouteScenario_26990_rep0_Town03_NonSignalizedJunctionLeftTurn_1_11_11_28_05_27_27/metric_info.json",
+            "smoothness": 0.955,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_26966_rep0",
+            "save_name": "RouteScenario_26966_rep0_Town05_SignalizedJunctionRightTurn_1_10_11_28_05_25_08",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_39/attempt_1254066_20261128_051646_275727950/routes_RouteScenario_26966_rep0_Town05_SignalizedJunctionRightTurn_1_10_11_28_05_25_08/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 226
+        },
+        {
+            "route_id": "RouteScenario_26956_rep0",
+            "save_name": "RouteScenario_26956_rep0_Town05_SignalizedJunctionRightTurn_1_26_11_28_05_21_20",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_39/attempt_1254066_20261128_051646_275727950/routes_RouteScenario_26956_rep0_Town05_SignalizedJunctionRightTurn_1_26_11_28_05_21_20/metric_info.json",
+            "smoothness": 0.14285714285714285,
+            "samples": 434
+        },
+        {
+            "route_id": "RouteScenario_26950_rep0",
+            "save_name": "RouteScenario_26950_rep0_Town03_OppositeVehicleRunningRedLight_1_19_11_28_05_17_42",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_39/attempt_1254066_20261128_051646_275727950/routes_RouteScenario_26950_rep0_Town03_OppositeVehicleRunningRedLight_1_19_11_28_05_17_42/metric_info.json",
+            "smoothness": 0.058823529411764705,
+            "samples": 357
+        },
+        {
+            "route_id": "RouteScenario_26944_rep0",
+            "save_name": "RouteScenario_26944_rep0_Town04_OppositeVehicleRunningRedLight_1_11_11_28_05_14_24",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_38/attempt_1254065_20261128_050226_817101280/routes_RouteScenario_26944_rep0_Town04_OppositeVehicleRunningRedLight_1_11_11_28_05_14_24/metric_info.json",
+            "smoothness": 0.921875,
+            "samples": 1283
+        },
+        {
+            "route_id": "RouteScenario_2668_rep0",
+            "save_name": "RouteScenario_2668_rep0_Town12_ParkedObstacleTwoWays_1_10_11_27_18_30_55",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_7/attempt_1253958_20261127_162945_382072350/routes_RouteScenario_2668_rep0_Town12_ParkedObstacleTwoWays_1_10_11_27_18_30_55/metric_info.json",
+            "smoothness": 0.94,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2664_rep0",
+            "save_name": "RouteScenario_2664_rep0_Town12_ParkedObstacleTwoWays_1_6_11_27_17_54_47",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_7/attempt_1253958_20261127_162945_382072350/routes_RouteScenario_2664_rep0_Town12_ParkedObstacleTwoWays_1_6_11_27_17_54_47/metric_info.json",
+            "smoothness": 0.935,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_26458_rep0",
+            "save_name": "RouteScenario_26458_rep0_Town07_T_Junction_1_8_11_28_05_10_48",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_38/attempt_1254065_20261128_050226_817101280/routes_RouteScenario_26458_rep0_Town07_T_Junction_1_8_11_28_05_10_48/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 363
+        },
+        {
+            "route_id": "RouteScenario_26456_rep0",
+            "save_name": "RouteScenario_26456_rep0_Town03_HardBreakRoute_1_6_11_28_05_09_00",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_38/attempt_1254065_20261128_050226_817101280/routes_RouteScenario_26456_rep0_Town03_HardBreakRoute_1_6_11_28_05_09_00/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 154
+        },
+        {
+            "route_id": "RouteScenario_2643_rep0",
+            "save_name": "RouteScenario_2643_rep0_Town12_AccidentTwoWays_1_11_11_27_17_14_16",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_7/attempt_1253958_20261127_162945_382072350/routes_RouteScenario_2643_rep0_Town12_AccidentTwoWays_1_11_11_27_17_14_16/metric_info.json",
+            "smoothness": 0.905,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_26435_rep0",
+            "save_name": "RouteScenario_26435_rep0_Town03_ParkingExit_1_8_11_28_05_08_17",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_38/attempt_1254065_20261128_050226_817101280/routes_RouteScenario_26435_rep0_Town03_ParkingExit_1_8_11_28_05_08_17/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 39
+        },
+        {
+            "route_id": "RouteScenario_26418_rep0",
+            "save_name": "RouteScenario_26418_rep0_Town11_ControlLoss_1_14_11_28_05_03_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_38/attempt_1254065_20261128_050226_817101280/routes_RouteScenario_26418_rep0_Town11_ControlLoss_1_14_11_28_05_03_22/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 453
+        },
+        {
+            "route_id": "RouteScenario_26408_rep0",
+            "save_name": "RouteScenario_26408_rep0_Town06_MergerIntoSlowTrafficV2_1_3_11_28_05_14_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_37/attempt_1254064_20261128_045519_939129847/routes_RouteScenario_26408_rep0_Town06_MergerIntoSlowTrafficV2_1_3_11_28_05_14_18/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 157
+        },
+        {
+            "route_id": "RouteScenario_26406_rep0",
+            "save_name": "RouteScenario_26406_rep0_Town04_HardBreakRoute_1_1_11_28_05_06_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_37/attempt_1254064_20261128_045519_939129847/routes_RouteScenario_26406_rep0_Town04_HardBreakRoute_1_1_11_28_05_06_54/metric_info.json",
+            "smoothness": 0.1590909090909091,
+            "samples": 893
+        },
+        {
+            "route_id": "RouteScenario_26405_rep0",
+            "save_name": "RouteScenario_26405_rep0_Town15_StaticCutIn_1_0_11_28_05_02_16",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_37/attempt_1254064_20261128_045519_939129847/routes_RouteScenario_26405_rep0_Town15_StaticCutIn_1_0_11_28_05_02_16/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 527
+        },
+        {
+            "route_id": "RouteScenario_26401_rep0",
+            "save_name": "RouteScenario_26401_rep0_Town06_MergerIntoSlowTrafficV2_1_22_11_28_05_00_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_37/attempt_1254064_20261128_045519_939129847/routes_RouteScenario_26401_rep0_Town06_MergerIntoSlowTrafficV2_1_22_11_28_05_00_54/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 110
+        },
+        {
+            "route_id": "RouteScenario_26396_rep0",
+            "save_name": "RouteScenario_26396_rep0_Town05_StaticCutIn_1_15_11_28_04_56_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_37/attempt_1254064_20261128_045519_939129847/routes_RouteScenario_26396_rep0_Town05_StaticCutIn_1_15_11_28_04_56_22/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 445
+        },
+        {
+            "route_id": "RouteScenario_26394_rep0",
+            "save_name": "RouteScenario_26394_rep0_Town06_MergerIntoSlowTrafficV2_1_13_11_28_04_51_32",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_36/attempt_1254063_20261128_042139_826807430/routes_RouteScenario_26394_rep0_Town06_MergerIntoSlowTrafficV2_1_13_11_28_04_51_32/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 271
+        },
+        {
+            "route_id": "RouteScenario_26393_rep0",
+            "save_name": "RouteScenario_26393_rep0_Town03_ParkingExit_1_12_11_28_04_50_21",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_36/attempt_1254063_20261128_042139_826807430/routes_RouteScenario_26393_rep0_Town03_ParkingExit_1_12_11_28_04_50_21/metric_info.json",
+            "smoothness": 0.6,
+            "samples": 112
+        },
+        {
+            "route_id": "RouteScenario_2606_rep0",
+            "save_name": "RouteScenario_2606_rep0_Town12_ConstructionObstacleTwoWays_1_0_11_27_16_30_46",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_7/attempt_1253958_20261127_162945_382072350/routes_RouteScenario_2606_rep0_Town12_ConstructionObstacleTwoWays_1_0_11_27_16_30_46/metric_info.json",
+            "smoothness": 0.945,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_25975_rep0",
+            "save_name": "RouteScenario_25975_rep0_Town07_VanillaSignalizedTurnEncounterGreenLight_1_8_11_28_04_39_56",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_36/attempt_1254063_20261128_042139_826807430/routes_RouteScenario_25975_rep0_Town07_VanillaSignalizedTurnEncounterGreenLight_1_8_11_28_04_39_56/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_25968_rep0",
+            "save_name": "RouteScenario_25968_rep0_Town07_VanillaSignalizedTurnEncounterGreenLight_1_0_11_28_04_29_37",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_36/attempt_1254063_20261128_042139_826807430/routes_RouteScenario_25968_rep0_Town07_VanillaSignalizedTurnEncounterGreenLight_1_0_11_28_04_29_37/metric_info.json",
+            "smoothness": 0.8787878787878788,
+            "samples": 1324
+        },
+        {
+            "route_id": "RouteScenario_25955_rep0",
+            "save_name": "RouteScenario_25955_rep0_Town05_HazardAtSideLaneTwoWays_1_11_11_28_04_22_35",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_36/attempt_1254063_20261128_042139_826807430/routes_RouteScenario_25955_rep0_Town05_HazardAtSideLaneTwoWays_1_11_11_28_04_22_35/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 761
+        },
+        {
+            "route_id": "RouteScenario_25951_rep0",
+            "save_name": "RouteScenario_25951_rep0_Town04_HazardAtSideLaneTwoWays_1_7_11_28_04_52_08",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_35/attempt_1254062_20261128_035750_295190431/routes_RouteScenario_25951_rep0_Town04_HazardAtSideLaneTwoWays_1_7_11_28_04_52_08/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 971
+        },
+        {
+            "route_id": "RouteScenario_25928_rep0",
+            "save_name": "RouteScenario_25928_rep0_Town11_VehicleOpensDoorTwoWays_1_7_11_28_04_46_28",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_35/attempt_1254062_20261128_035750_295190431/routes_RouteScenario_25928_rep0_Town11_VehicleOpensDoorTwoWays_1_7_11_28_04_46_28/metric_info.json",
+            "smoothness": 0.07692307692307693,
+            "samples": 534
+        },
+        {
+            "route_id": "RouteScenario_25896_rep0",
+            "save_name": "RouteScenario_25896_rep0_Town03_ParkedObstacleTwoWays_1_23_11_28_04_44_55",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_35/attempt_1254062_20261128_035750_295190431/routes_RouteScenario_25896_rep0_Town03_ParkedObstacleTwoWays_1_23_11_28_04_44_55/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 130
+        },
+        {
+            "route_id": "RouteScenario_25865_rep0",
+            "save_name": "RouteScenario_25865_rep0_Town11_ParkedObstacleTwoWays_1_13_11_28_04_12_40",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_35/attempt_1254062_20261128_035750_295190431/routes_RouteScenario_25865_rep0_Town11_ParkedObstacleTwoWays_1_13_11_28_04_12_40/metric_info.json",
+            "smoothness": 0.935,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_25863_rep0",
+            "save_name": "RouteScenario_25863_rep0_Town07_PedestrianCrossing_1_11_11_28_03_58_45",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_35/attempt_1254062_20261128_035750_295190431/routes_RouteScenario_25863_rep0_Town07_PedestrianCrossing_1_11_11_28_03_58_45/metric_info.json",
+            "smoothness": 0.821917808219178,
+            "samples": 1478
+        },
+        {
+            "route_id": "RouteScenario_25857_rep0",
+            "save_name": "RouteScenario_25857_rep0_Town05_AccidentTwoWays_1_5_11_28_04_59_00",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_34/attempt_1254061_20261128_033901_420311455/routes_RouteScenario_25857_rep0_Town05_AccidentTwoWays_1_5_11_28_04_59_00/metric_info.json",
+            "smoothness": 0.93,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_25854_rep0",
+            "save_name": "RouteScenario_25854_rep0_Town03_HazardAtSideLaneTwoWays_1_1_11_28_04_56_51",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_34/attempt_1254061_20261128_033901_420311455/routes_RouteScenario_25854_rep0_Town03_HazardAtSideLaneTwoWays_1_1_11_28_04_56_51/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 214
+        },
+        {
+            "route_id": "RouteScenario_25845_rep0",
+            "save_name": "RouteScenario_25845_rep0_Town15_AccidentTwoWays_1_18_11_28_04_22_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_34/attempt_1254061_20261128_033901_420311455/routes_RouteScenario_25845_rep0_Town15_AccidentTwoWays_1_18_11_28_04_22_14/metric_info.json",
+            "smoothness": 0.93,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2554_rep0",
+            "save_name": "RouteScenario_2554_rep0_Town12_ParkedObstacle_1_0_11_27_18_52_47",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_6/attempt_1253957_20261127_162608_071456430/routes_RouteScenario_2554_rep0_Town12_ParkedObstacle_1_0_11_27_18_52_47/metric_info.json",
+            "smoothness": 0.865,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_25439_rep0",
+            "save_name": "RouteScenario_25439_rep0_Town15_HazardAtSideLane_1_0_11_28_04_18_57",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_34/attempt_1254061_20261128_033901_420311455/routes_RouteScenario_25439_rep0_Town15_HazardAtSideLane_1_0_11_28_04_18_57/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 350
+        },
+        {
+            "route_id": "RouteScenario_25424_rep0",
+            "save_name": "RouteScenario_25424_rep0_Town11_ConstructionObstacleTwoWays_1_9_11_28_03_39_55",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_34/attempt_1254061_20261128_033901_420311455/routes_RouteScenario_25424_rep0_Town11_ConstructionObstacleTwoWays_1_9_11_28_03_39_55/metric_info.json",
+            "smoothness": 0.93,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2539_rep0",
+            "save_name": "RouteScenario_2539_rep0_Town12_Accident_1_11_11_27_17_58_21",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_6/attempt_1253957_20261127_162608_071456430/routes_RouteScenario_2539_rep0_Town12_Accident_1_11_11_27_17_58_21/metric_info.json",
+            "smoothness": 0.865,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_25383_rep0",
+            "save_name": "RouteScenario_25383_rep0_Town15_ParkedObstacle_1_14_11_28_03_54_15",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_33/attempt_1254060_20261128_033042_478282865/routes_RouteScenario_25383_rep0_Town15_ParkedObstacle_1_14_11_28_03_54_15/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 295
+        },
+        {
+            "route_id": "RouteScenario_25381_rep0",
+            "save_name": "RouteScenario_25381_rep0_Town05_HazardAtSideLane_1_12_11_28_03_46_41",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_33/attempt_1254060_20261128_033042_478282865/routes_RouteScenario_25381_rep0_Town05_HazardAtSideLane_1_12_11_28_03_46_41/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 825
+        },
+        {
+            "route_id": "RouteScenario_25378_rep0",
+            "save_name": "RouteScenario_25378_rep0_Town03_YieldToEmergencyVehicle_1_9_11_28_03_43_21",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_33/attempt_1254060_20261128_033042_478282865/routes_RouteScenario_25378_rep0_Town03_YieldToEmergencyVehicle_1_9_11_28_03_43_21/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 347
+        },
+        {
+            "route_id": "RouteScenario_25358_rep0",
+            "save_name": "RouteScenario_25358_rep0_Town06_StaticCutIn_1_12_11_28_03_39_25",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_33/attempt_1254060_20261128_033042_478282865/routes_RouteScenario_25358_rep0_Town06_StaticCutIn_1_12_11_28_03_39_25/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 421
+        },
+        {
+            "route_id": "RouteScenario_2534_rep0",
+            "save_name": "RouteScenario_2534_rep0_Town12_Accident_1_6_11_27_17_17_13",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_6/attempt_1253957_20261127_162608_071456430/routes_RouteScenario_2534_rep0_Town12_Accident_1_6_11_27_17_17_13/metric_info.json",
+            "smoothness": 0.875,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_25318_rep0",
+            "save_name": "RouteScenario_25318_rep0_Town05_ParkedObstacle_1_20_11_28_03_31_38",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_33/attempt_1254060_20261128_033042_478282865/routes_RouteScenario_25318_rep0_Town05_ParkedObstacle_1_20_11_28_03_31_38/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 795
+        },
+        {
+            "route_id": "RouteScenario_25300_rep0",
+            "save_name": "RouteScenario_25300_rep0_Town04_HazardAtSideLane_1_26_11_28_04_12_52",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_32/attempt_1254059_20261128_030438_729714832/routes_RouteScenario_25300_rep0_Town04_HazardAtSideLane_1_26_11_28_04_12_52/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 751
+        },
+        {
+            "route_id": "RouteScenario_2513_rep0",
+            "save_name": "RouteScenario_2513_rep0_Town12_ConstructionObstacle_1_11_11_27_17_09_42",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_6/attempt_1253957_20261127_162608_071456430/routes_RouteScenario_2513_rep0_Town12_ConstructionObstacle_1_11_11_27_17_09_42/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 638
+        },
+        {
+            "route_id": "RouteScenario_2509_rep0",
+            "save_name": "RouteScenario_2509_rep0_Town12_ConstructionObstacle_1_7_11_27_16_27_11",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_6/attempt_1253957_20261127_162608_071456430/routes_RouteScenario_2509_rep0_Town12_ConstructionObstacle_1_7_11_27_16_27_11/metric_info.json",
+            "smoothness": 0.7,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_24841_rep0",
+            "save_name": "RouteScenario_24841_rep0_Town01_ControlLoss_1_0_11_28_04_09_49",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_32/attempt_1254059_20261128_030438_729714832/routes_RouteScenario_24841_rep0_Town01_ControlLoss_1_0_11_28_04_09_49/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 354
+        },
+        {
+            "route_id": "RouteScenario_24816_rep0",
+            "save_name": "RouteScenario_24816_rep0_Town03_Accident_1_25_11_28_03_34_02",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_32/attempt_1254059_20261128_030438_729714832/routes_RouteScenario_24816_rep0_Town03_Accident_1_25_11_28_03_34_02/metric_info.json",
+            "smoothness": 0.89,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_24795_rep0",
+            "save_name": "RouteScenario_24795_rep0_Town04_ConstructionObstacle_1_0_11_28_03_13_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_32/attempt_1254059_20261128_030438_729714832/routes_RouteScenario_24795_rep0_Town04_ConstructionObstacle_1_0_11_28_03_13_14/metric_info.json",
+            "smoothness": 0.5669291338582677,
+            "samples": 2559
+        },
+        {
+            "route_id": "RouteScenario_24785_rep0",
+            "save_name": "RouteScenario_24785_rep0_Town04_ConstructionObstacle_1_14_11_28_03_05_40",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_32/attempt_1254059_20261128_030438_729714832/routes_RouteScenario_24785_rep0_Town04_ConstructionObstacle_1_14_11_28_03_05_40/metric_info.json",
+            "smoothness": 0.18421052631578946,
+            "samples": 763
+        },
+        {
+            "route_id": "RouteScenario_24784_rep0",
+            "save_name": "RouteScenario_24784_rep0_Town02_ControlLoss_1_13_11_28_03_27_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_31/attempt_1254058_20261128_025238_816022997/routes_RouteScenario_24784_rep0_Town02_ControlLoss_1_13_11_28_03_27_18/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 311
+        },
+        {
+            "route_id": "RouteScenario_24781_rep0",
+            "save_name": "RouteScenario_24781_rep0_Town01_HardBreakRoute_1_10_11_28_03_17_52",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_31/attempt_1254058_20261128_025238_816022997/routes_RouteScenario_24781_rep0_Town01_HardBreakRoute_1_10_11_28_03_17_52/metric_info.json",
+            "smoothness": 0.1320754716981132,
+            "samples": 1079
+        },
+        {
+            "route_id": "RouteScenario_24759_rep0",
+            "save_name": "RouteScenario_24759_rep0_Town05_ParkingCutIn_1_11_11_28_03_13_09",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_31/attempt_1254058_20261128_025238_816022997/routes_RouteScenario_24759_rep0_Town05_ParkingCutIn_1_11_11_28_03_13_09/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 537
+        },
+        {
+            "route_id": "RouteScenario_24757_rep0",
+            "save_name": "RouteScenario_24757_rep0_Town06_ParkedObstacle_1_9_11_28_03_03_32",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_31/attempt_1254058_20261128_025238_816022997/routes_RouteScenario_24757_rep0_Town06_ParkedObstacle_1_9_11_28_03_03_32/metric_info.json",
+            "smoothness": 0.2962962962962963,
+            "samples": 1095
+        },
+        {
+            "route_id": "RouteScenario_24367_rep0",
+            "save_name": "RouteScenario_24367_rep0_Town06_ConstructionObstacle_1_10_11_28_02_53_38",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_31/attempt_1254058_20261128_025238_816022997/routes_RouteScenario_24367_rep0_Town06_ConstructionObstacle_1_10_11_28_02_53_38/metric_info.json",
+            "smoothness": 0.42,
+            "samples": 1007
+        },
+        {
+            "route_id": "RouteScenario_24340_rep0",
+            "save_name": "RouteScenario_24340_rep0_Town10HD_ControlLoss_1_6_11_28_03_01_31",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_30/attempt_1254057_20261128_024704_284547134/routes_RouteScenario_24340_rep0_Town10HD_ControlLoss_1_6_11_28_03_01_31/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 276
+        },
+        {
+            "route_id": "RouteScenario_24333_rep0",
+            "save_name": "RouteScenario_24333_rep0_Town15_DynamicObjectCrossing_1_25_11_28_02_58_01",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_30/attempt_1254057_20261128_024704_284547134/routes_RouteScenario_24333_rep0_Town15_DynamicObjectCrossing_1_25_11_28_02_58_01/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 328
+        },
+        {
+            "route_id": "RouteScenario_24330_rep0",
+            "save_name": "RouteScenario_24330_rep0_Town10HD_HardBreakRoute_1_21_11_28_02_53_14",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_30/attempt_1254057_20261128_024704_284547134/routes_RouteScenario_24330_rep0_Town10HD_HardBreakRoute_1_21_11_28_02_53_14/metric_info.json",
+            "smoothness": 0.4090909090909091,
+            "samples": 447
+        },
+        {
+            "route_id": "RouteScenario_24294_rep0",
+            "save_name": "RouteScenario_24294_rep0_Town02_ParkingCrossingPedestrian_1_6_11_28_02_49_46",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_30/attempt_1254057_20261128_024704_284547134/routes_RouteScenario_24294_rep0_Town02_ParkingCrossingPedestrian_1_6_11_28_02_49_46/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 408
+        },
+        {
+            "route_id": "RouteScenario_24258_rep0",
+            "save_name": "RouteScenario_24258_rep0_Town07_HazardAtSideLaneTwoWays_1_18_11_28_02_48_19",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_30/attempt_1254057_20261128_024704_284547134/routes_RouteScenario_24258_rep0_Town07_HazardAtSideLaneTwoWays_1_18_11_28_02_48_19/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 138
+        },
+        {
+            "route_id": "RouteScenario_24252_rep0",
+            "save_name": "RouteScenario_24252_rep0_Town11_DynamicObjectCrossing_1_10_11_28_02_47_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_29/attempt_1254056_20261128_023352_509058684/routes_RouteScenario_24252_rep0_Town11_DynamicObjectCrossing_1_10_11_28_02_47_54/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 435
+        },
+        {
+            "route_id": "RouteScenario_24240_rep0",
+            "save_name": "RouteScenario_24240_rep0_Town10HD_Accident_1_23_11_28_02_45_30",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_29/attempt_1254056_20261128_023352_509058684/routes_RouteScenario_24240_rep0_Town10HD_Accident_1_23_11_28_02_45_30/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 201
+        },
+        {
+            "route_id": "RouteScenario_24224_rep0",
+            "save_name": "RouteScenario_24224_rep0_Town02_DynamicObjectCrossing_1_5_11_28_02_41_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_29/attempt_1254056_20261128_023352_509058684/routes_RouteScenario_24224_rep0_Town02_DynamicObjectCrossing_1_5_11_28_02_41_54/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 413
+        },
+        {
+            "route_id": "RouteScenario_24211_rep0",
+            "save_name": "RouteScenario_24211_rep0_Town01_DynamicObjectCrossing_1_15_11_28_02_38_07",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_29/attempt_1254056_20261128_023352_509058684/routes_RouteScenario_24211_rep0_Town01_DynamicObjectCrossing_1_15_11_28_02_38_07/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 433
+        },
+        {
+            "route_id": "RouteScenario_24206_rep0",
+            "save_name": "RouteScenario_24206_rep0_Town03_ParkingCrossingPedestrian_1_10_11_28_02_34_48",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_29/attempt_1254056_20261128_023352_509058684/routes_RouteScenario_24206_rep0_Town03_ParkingCrossingPedestrian_1_10_11_28_02_34_48/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 318
+        },
+        {
+            "route_id": "RouteScenario_2416_rep0",
+            "save_name": "RouteScenario_2416_rep0_Town12_VanillaNonSignalizedTurnEncounterStopsign_1_18_11_27_16_13_31",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_5/attempt_1253955_20261127_154819_360971136/routes_RouteScenario_2416_rep0_Town12_VanillaNonSignalizedTurnEncounterStopsign_1_18_11_27_16_13_31/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_24098_rep0",
+            "save_name": "RouteScenario_24098_rep0_Town12_InterurbanActorFlow_1_6_11_28_02_44_36",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_28/attempt_1254055_20261128_022850_440004594/routes_RouteScenario_24098_rep0_Town12_InterurbanActorFlow_1_6_11_28_02_44_36/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 105
+        },
+        {
+            "route_id": "RouteScenario_24092_rep0",
+            "save_name": "RouteScenario_24092_rep0_Town13_MergerIntoSlowTrafficV2_1_26_11_28_02_41_09",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_28/attempt_1254055_20261128_022850_440004594/routes_RouteScenario_24092_rep0_Town13_MergerIntoSlowTrafficV2_1_26_11_28_02_41_09/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 213
+        },
+        {
+            "route_id": "RouteScenario_24078_rep0",
+            "save_name": "RouteScenario_24078_rep0_Town12_InterurbanAdvancedActorFlow_1_9_11_28_02_37_16",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_28/attempt_1254055_20261128_022850_440004594/routes_RouteScenario_24078_rep0_Town12_InterurbanAdvancedActorFlow_1_9_11_28_02_37_16/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 245
+        },
+        {
+            "route_id": "RouteScenario_24071_rep0",
+            "save_name": "RouteScenario_24071_rep0_Town13_InterurbanAdvancedActorFlow_1_1_11_28_02_32_53",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_28/attempt_1254055_20261128_022850_440004594/routes_RouteScenario_24071_rep0_Town13_InterurbanAdvancedActorFlow_1_1_11_28_02_32_53/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 275
+        },
+        {
+            "route_id": "RouteScenario_24041_rep0",
+            "save_name": "RouteScenario_24041_rep0_Town13_HighwayExit_1_20_11_28_02_29_58",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_28/attempt_1254055_20261128_022850_440004594/routes_RouteScenario_24041_rep0_Town13_HighwayExit_1_20_11_28_02_29_58/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 141
+        },
+        {
+            "route_id": "RouteScenario_2403_rep0",
+            "save_name": "RouteScenario_2403_rep0_Town12_VanillaNonSignalizedTurn_1_5_11_27_16_10_19",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_5/attempt_1253955_20261127_154819_360971136/routes_RouteScenario_2403_rep0_Town12_VanillaNonSignalizedTurn_1_5_11_27_16_10_19/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 241
+        },
+        {
+            "route_id": "RouteScenario_2397_rep0",
+            "save_name": "RouteScenario_2397_rep0_Town12_VanillaNonSignalizedTurn_1_25_11_27_16_07_36",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_5/attempt_1253955_20261127_154819_360971136/routes_RouteScenario_2397_rep0_Town12_VanillaNonSignalizedTurn_1_25_11_27_16_07_36/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 175
+        },
+        {
+            "route_id": "RouteScenario_23930_rep0",
+            "save_name": "RouteScenario_23930_rep0_Town12_InterurbanActorFlow_1_25_11_28_02_31_15",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_27/attempt_1254054_20261128_021703_322085011/routes_RouteScenario_23930_rep0_Town12_InterurbanActorFlow_1_25_11_28_02_31_15/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 115
+        },
+        {
+            "route_id": "RouteScenario_23918_rep0",
+            "save_name": "RouteScenario_23918_rep0_Town13_InterurbanActorFlow_1_10_11_28_02_28_15",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_27/attempt_1254054_20261128_021703_322085011/routes_RouteScenario_23918_rep0_Town13_InterurbanActorFlow_1_10_11_28_02_28_15/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 146
+        },
+        {
+            "route_id": "RouteScenario_23910_rep0",
+            "save_name": "RouteScenario_23910_rep0_Town12_InterurbanActorFlow_1_1_11_28_02_26_01",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_27/attempt_1254054_20261128_021703_322085011/routes_RouteScenario_23910_rep0_Town12_InterurbanActorFlow_1_1_11_28_02_26_01/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 106
+        },
+        {
+            "route_id": "RouteScenario_2390_rep0",
+            "save_name": "RouteScenario_2390_rep0_Town12_VanillaNonSignalizedTurn_1_18_11_27_15_53_12",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_5/attempt_1253955_20261127_154819_360971136/routes_RouteScenario_2390_rep0_Town12_VanillaNonSignalizedTurn_1_18_11_27_15_53_12/metric_info.json",
+            "smoothness": 0.9365079365079365,
+            "samples": 1260
+        },
+        {
+            "route_id": "RouteScenario_23901_rep0",
+            "save_name": "RouteScenario_23901_rep0_Town13_InterurbanActorFlow_1_18_11_28_02_20_25",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_27/attempt_1254054_20261128_021703_322085011/routes_RouteScenario_23901_rep0_Town13_InterurbanActorFlow_1_18_11_28_02_20_25/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 379
+        },
+        {
+            "route_id": "RouteScenario_23771_rep0",
+            "save_name": "RouteScenario_23771_rep0_Town12_MergerIntoSlowTrafficV2_1_0_11_28_02_17_58",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_27/attempt_1254054_20261128_021703_322085011/routes_RouteScenario_23771_rep0_Town12_MergerIntoSlowTrafficV2_1_0_11_28_02_17_58/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 162
+        },
+        {
+            "route_id": "RouteScenario_2373_rep0",
+            "save_name": "RouteScenario_2373_rep0_Town12_VanillaSignalizedTurnEncounterRedLight_1_1_11_27_15_49_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_5/attempt_1253955_20261127_154819_360971136/routes_RouteScenario_2373_rep0_Town12_VanillaSignalizedTurnEncounterRedLight_1_1_11_27_15_49_22/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 235
+        },
+        {
+            "route_id": "RouteScenario_23708_rep0",
+            "save_name": "RouteScenario_23708_rep0_Town12_InterurbanAdvancedActorFlow_1_7_11_28_02_13_12",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_26/attempt_1254053_20261128_014935_699377697/routes_RouteScenario_23708_rep0_Town12_InterurbanAdvancedActorFlow_1_7_11_28_02_13_12/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 298
+        },
+        {
+            "route_id": "RouteScenario_23700_rep0",
+            "save_name": "RouteScenario_23700_rep0_Town12_InterurbanAdvancedActorFlow_1_25_11_28_02_09_41",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_26/attempt_1254053_20261128_014935_699377697/routes_RouteScenario_23700_rep0_Town12_InterurbanAdvancedActorFlow_1_25_11_28_02_09_41/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 233
+        },
+        {
+            "route_id": "RouteScenario_23695_rep0",
+            "save_name": "RouteScenario_23695_rep0_Town13_InterurbanAdvancedActorFlow_1_19_11_28_02_04_58",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_26/attempt_1254053_20261128_014935_699377697/routes_RouteScenario_23695_rep0_Town13_InterurbanAdvancedActorFlow_1_19_11_28_02_04_58/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 356
+        },
+        {
+            "route_id": "RouteScenario_23687_rep0",
+            "save_name": "RouteScenario_23687_rep0_Town12_HighwayExit_1_9_11_28_01_57_35",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_26/attempt_1254053_20261128_014935_699377697/routes_RouteScenario_23687_rep0_Town12_HighwayExit_1_9_11_28_01_57_35/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 403
+        },
+        {
+            "route_id": "RouteScenario_23670_rep0",
+            "save_name": "RouteScenario_23670_rep0_Town13_HighwayExit_1_15_11_28_01_50_30",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_26/attempt_1254053_20261128_014935_699377697/routes_RouteScenario_23670_rep0_Town13_HighwayExit_1_15_11_28_01_50_30/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 468
+        },
+        {
+            "route_id": "RouteScenario_23659_rep0",
+            "save_name": "RouteScenario_23659_rep0_Town12_HighwayExit_1_3_11_28_01_46_05",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_25/attempt_1254052_20261128_005229_971084964/routes_RouteScenario_23659_rep0_Town12_HighwayExit_1_3_11_28_01_46_05/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 122
+        },
+        {
+            "route_id": "RouteScenario_23658_rep0",
+            "save_name": "RouteScenario_23658_rep0_Town12_HighwayExit_1_2_11_28_01_41_30",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_25/attempt_1254052_20261128_005229_971084964/routes_RouteScenario_23658_rep0_Town12_HighwayExit_1_2_11_28_01_41_30/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 399
+        },
+        {
+            "route_id": "RouteScenario_2286_rep0",
+            "save_name": "RouteScenario_2286_rep0_Town12_HighwayCutIn_1_18_11_27_16_55_39",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_4/attempt_1253954_20261127_151850_586403005/routes_RouteScenario_2286_rep0_Town12_HighwayCutIn_1_18_11_27_16_55_39/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 260
+        },
+        {
+            "route_id": "RouteScenario_2283_rep0",
+            "save_name": "RouteScenario_2283_rep0_Town12_MergerIntoSlowTraffic_1_15_11_27_16_52_28",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_4/attempt_1253954_20261127_151850_586403005/routes_RouteScenario_2283_rep0_Town12_MergerIntoSlowTraffic_1_15_11_27_16_52_28/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 195
+        },
+        {
+            "route_id": "RouteScenario_2273_rep0",
+            "save_name": "RouteScenario_2273_rep0_Town12_MergerIntoSlowTraffic_1_5_11_27_16_48_11",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_4/attempt_1253954_20261127_151850_586403005/routes_RouteScenario_2273_rep0_Town12_MergerIntoSlowTraffic_1_5_11_27_16_48_11/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 360
+        },
+        {
+            "route_id": "RouteScenario_2215_rep0",
+            "save_name": "RouteScenario_2215_rep0_Town12_BlockedIntersection_1_25_11_27_16_02_46",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_4/attempt_1253954_20261127_151850_586403005/routes_RouteScenario_2215_rep0_Town12_BlockedIntersection_1_25_11_27_16_02_46/metric_info.json",
+            "smoothness": 0.965,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2204_rep0",
+            "save_name": "RouteScenario_2204_rep0_Town12_BlockedIntersection_1_14_11_27_15_20_17",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_4/attempt_1253954_20261127_151850_586403005/routes_RouteScenario_2204_rep0_Town12_BlockedIntersection_1_14_11_27_15_20_17/metric_info.json",
+            "smoothness": 0.975,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2201_rep0",
+            "save_name": "RouteScenario_2201_rep0_Town12_EnterActorFlow_1_11_11_27_15_42_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_3/attempt_1253953_20261127_145958_996125569/routes_RouteScenario_2201_rep0_Town12_EnterActorFlow_1_11_11_27_15_42_18/metric_info.json",
+            "smoothness": 0.945,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2164_rep0",
+            "save_name": "RouteScenario_2164_rep0_Town12_VehicleTurningRoutePedestrian_1_0_11_27_15_38_57",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_3/attempt_1253953_20261127_145958_996125569/routes_RouteScenario_2164_rep0_Town12_VehicleTurningRoutePedestrian_1_0_11_27_15_38_57/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 278
+        },
+        {
+            "route_id": "RouteScenario_2144_rep0",
+            "save_name": "RouteScenario_2144_rep0_Town12_VehicleTurningRoute_1_6_11_27_15_32_53",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_3/attempt_1253953_20261127_145958_996125569/routes_RouteScenario_2144_rep0_Town12_VehicleTurningRoute_1_6_11_27_15_32_53/metric_info.json",
+            "smoothness": 0.2608695652173913,
+            "samples": 465
+        },
+        {
+            "route_id": "RouteScenario_2143_rep0",
+            "save_name": "RouteScenario_2143_rep0_Town12_OppositeVehicleTakingPriority_1_5_11_27_15_16_25",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_3/attempt_1253953_20261127_145958_996125569/routes_RouteScenario_2143_rep0_Town12_OppositeVehicleTakingPriority_1_5_11_27_15_16_25/metric_info.json",
+            "smoothness": 0.8676470588235294,
+            "samples": 1368
+        },
+        {
+            "route_id": "RouteScenario_2129_rep0",
+            "save_name": "RouteScenario_2129_rep0_Town12_OppositeVehicleTakingPriority_1_9_11_27_15_01_07",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_3/attempt_1253953_20261127_145958_996125569/routes_RouteScenario_2129_rep0_Town12_OppositeVehicleTakingPriority_1_9_11_27_15_01_07/metric_info.json",
+            "smoothness": 0.8676470588235294,
+            "samples": 1364
+        },
+        {
+            "route_id": "RouteScenario_2127_rep0",
+            "save_name": "RouteScenario_2127_rep0_Town12_OppositeVehicleTakingPriority_1_15_11_27_15_30_10",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_2/attempt_1253949_20261127_123145_870655069/routes_RouteScenario_2127_rep0_Town12_OppositeVehicleTakingPriority_1_15_11_27_15_30_10/metric_info.json",
+            "smoothness": 0.9076923076923077,
+            "samples": 1315
+        },
+        {
+            "route_id": "RouteScenario_2115_rep0",
+            "save_name": "RouteScenario_2115_rep0_Town12_NonSignalizedJunctionRightTurn_1_3_11_27_14_53_16",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_2/attempt_1253949_20261127_123145_870655069/routes_RouteScenario_2115_rep0_Town12_NonSignalizedJunctionRightTurn_1_3_11_27_14_53_16/metric_info.json",
+            "smoothness": 0.97,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_20920_rep0",
+            "save_name": "RouteScenario_20920_rep0_Town12_ConstructionObstacleTwoWays_1_15_11_28_01_05_02",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_25/attempt_1254052_20261128_005229_971084964/routes_RouteScenario_20920_rep0_Town12_ConstructionObstacleTwoWays_1_15_11_28_01_05_02/metric_info.json",
+            "smoothness": 0.96,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2091_rep0",
+            "save_name": "RouteScenario_2091_rep0_Town12_NonSignalizedJunctionLeftTurn_1_5_11_27_14_17_55",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_2/attempt_1253949_20261127_123145_870655069/routes_RouteScenario_2091_rep0_Town12_NonSignalizedJunctionLeftTurn_1_5_11_27_14_17_55/metric_info.json",
+            "smoothness": 0.955,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2086_rep0",
+            "save_name": "RouteScenario_2086_rep0_Town12_NonSignalizedJunctionLeftTurn_1_0_11_27_13_39_03",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_2/attempt_1253949_20261127_123145_870655069/routes_RouteScenario_2086_rep0_Town12_NonSignalizedJunctionLeftTurn_1_0_11_27_13_39_03/metric_info.json",
+            "smoothness": 0.945,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2084_rep0",
+            "save_name": "RouteScenario_2084_rep0_Town12_NonSignalizedJunctionLeftTurn_1_23_11_27_12_43_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_2/attempt_1253949_20261127_123145_870655069/routes_RouteScenario_2084_rep0_Town12_NonSignalizedJunctionLeftTurn_1_23_11_27_12_43_22/metric_info.json",
+            "smoothness": 0.945,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_2082_rep0",
+            "save_name": "RouteScenario_2082_rep0_Town12_OppositeVehicleRunningRedLight_1_22_11_27_14_51_00",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_1/attempt_1253948_20261127_123145_870465860/routes_RouteScenario_2082_rep0_Town12_OppositeVehicleRunningRedLight_1_22_11_27_14_51_00/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 372
+        },
+        {
+            "route_id": "RouteScenario_2050_rep0",
+            "save_name": "RouteScenario_2050_rep0_Town12_SignalizedJunctionRightTurn_1_8_11_27_14_09_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_1/attempt_1253948_20261127_123145_870465860/routes_RouteScenario_2050_rep0_Town12_SignalizedJunctionRightTurn_1_8_11_27_14_09_18/metric_info.json",
+            "smoothness": 0.94,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_1956_rep0",
+            "save_name": "RouteScenario_1956_rep0_Town12_ParkingExit_1_0_11_27_14_06_29",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_1/attempt_1253948_20261127_123145_870465860/routes_RouteScenario_1956_rep0_Town12_ParkingExit_1_0_11_27_14_06_29/metric_info.json",
+            "smoothness": 0.2,
+            "samples": 108
+        },
+        {
+            "route_id": "RouteScenario_1852_rep0",
+            "save_name": "RouteScenario_1852_rep0_Town12_AccidentTwoWays_1_0_11_27_13_27_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_1/attempt_1253948_20261127_123145_870465860/routes_RouteScenario_1852_rep0_Town12_AccidentTwoWays_1_0_11_27_13_27_18/metric_info.json",
+            "smoothness": 0.945,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_18356_rep0",
+            "save_name": "RouteScenario_18356_rep0_Town12_ParkingCutIn_1_25_11_28_00_59_09",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_25/attempt_1254052_20261128_005229_971084964/routes_RouteScenario_18356_rep0_Town12_ParkingCutIn_1_25_11_28_00_59_09/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 456
+        },
+        {
+            "route_id": "RouteScenario_1833_rep0",
+            "save_name": "RouteScenario_1833_rep0_Town12_ConstructionObstacleTwoWays_1_7_11_27_12_43_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_1/attempt_1253948_20261127_123145_870465860/routes_RouteScenario_1833_rep0_Town12_ConstructionObstacleTwoWays_1_7_11_27_12_43_22/metric_info.json",
+            "smoothness": 0.955,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_18311_rep0",
+            "save_name": "RouteScenario_18311_rep0_Town12_ParkingCutIn_1_6_11_28_00_53_24",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_25/attempt_1254052_20261128_005229_971084964/routes_RouteScenario_18311_rep0_Town12_ParkingCutIn_1_6_11_28_00_53_24/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 451
+        },
+        {
+            "route_id": "RouteScenario_18305_rep0",
+            "save_name": "RouteScenario_18305_rep0_Town12_ParkingCutIn_1_0_11_28_00_49_15",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_24/attempt_1254051_20261128_003135_150712443/routes_RouteScenario_18305_rep0_Town12_ParkingCutIn_1_0_11_28_00_49_15/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 188
+        },
+        {
+            "route_id": "RouteScenario_1825_rep0",
+            "save_name": "RouteScenario_1825_rep0_Town12_ConstructionObstacleTwoWays_1_25_11_27_14_36_54",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_0/attempt_1253947_20261127_123145_870633989/routes_RouteScenario_1825_rep0_Town12_ConstructionObstacleTwoWays_1_25_11_27_14_36_54/metric_info.json",
+            "smoothness": 0.94,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_18252_rep0",
+            "save_name": "RouteScenario_18252_rep0_Town12_ParkingCrossingPedestrian_1_25_11_28_00_45_40",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_24/attempt_1254051_20261128_003135_150712443/routes_RouteScenario_18252_rep0_Town12_ParkingCrossingPedestrian_1_25_11_28_00_45_40/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 252
+        },
+        {
+            "route_id": "RouteScenario_1792_rep0",
+            "save_name": "RouteScenario_1792_rep0_Town12_HazardAtSideLane_1_18_11_27_14_28_08",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_0/attempt_1253947_20261127_123145_870633989/routes_RouteScenario_1792_rep0_Town12_HazardAtSideLane_1_18_11_27_14_28_08/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 827
+        },
+        {
+            "route_id": "RouteScenario_1790_rep0",
+            "save_name": "RouteScenario_1790_rep0_Town12_HazardAtSideLane_1_8_11_27_13_42_20",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_0/attempt_1253947_20261127_123145_870633989/routes_RouteScenario_1790_rep0_Town12_HazardAtSideLane_1_8_11_27_13_42_20/metric_info.json",
+            "smoothness": 0.755,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_17752_rep0",
+            "save_name": "RouteScenario_17752_rep0_Town12_DynamicObjectCrossing_1_19_11_28_00_39_17",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_24/attempt_1254051_20261128_003135_150712443/routes_RouteScenario_17752_rep0_Town12_DynamicObjectCrossing_1_19_11_28_00_39_17/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 463
+        },
+        {
+            "route_id": "RouteScenario_1773_rep0",
+            "save_name": "RouteScenario_1773_rep0_Town12_ParkedObstacle_1_25_11_27_12_50_48",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_0/attempt_1253947_20261127_123145_870633989/routes_RouteScenario_1773_rep0_Town12_ParkedObstacle_1_25_11_27_12_50_48/metric_info.json",
+            "smoothness": 0.86,
+            "samples": 4000
+        },
+        {
+            "route_id": "RouteScenario_17655_rep0",
+            "save_name": "RouteScenario_17655_rep0_Town12_SequentialLaneChange_1_0_11_28_00_35_20",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_24/attempt_1254051_20261128_003135_150712443/routes_RouteScenario_17655_rep0_Town12_SequentialLaneChange_1_0_11_28_00_35_20/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 271
+        },
+        {
+            "route_id": "RouteScenario_17635_rep0",
+            "save_name": "RouteScenario_17635_rep0_Town12_SequentialLaneChange_1_6_11_28_00_32_40",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_24/attempt_1254051_20261128_003135_150712443/routes_RouteScenario_17635_rep0_Town12_SequentialLaneChange_1_6_11_28_00_32_40/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 175
+        },
+        {
+            "route_id": "RouteScenario_17598_rep0",
+            "save_name": "RouteScenario_17598_rep0_Town12_SequentialLaneChange_1_21_11_28_00_25_27",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_23/attempt_1254050_20261127_235014_639563170/routes_RouteScenario_17598_rep0_Town12_SequentialLaneChange_1_21_11_28_00_25_27/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 362
+        },
+        {
+            "route_id": "RouteScenario_17569_rep0",
+            "save_name": "RouteScenario_17569_rep0_Town12_SequentialLaneChange_1_18_11_28_00_22_44",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_23/attempt_1254050_20261127_235014_639563170/routes_RouteScenario_17569_rep0_Town12_SequentialLaneChange_1_18_11_28_00_22_44/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 172
+        },
+        {
+            "route_id": "RouteScenario_17563_rep0",
+            "save_name": "RouteScenario_17563_rep0_Town12_SequentialLaneChange_1_12_11_28_00_20_11",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_23/attempt_1254050_20261127_235014_639563170/routes_RouteScenario_17563_rep0_Town12_SequentialLaneChange_1_12_11_28_00_20_11/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 156
+        },
+        {
+            "route_id": "RouteScenario_1711_rep0",
+            "save_name": "RouteScenario_1711_rep0_Town12_ParkingCutIn_1_15_11_27_12_43_22",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_0/attempt_1253947_20261127_123145_870633989/routes_RouteScenario_1711_rep0_Town12_ParkingCutIn_1_15_11_27_12_43_22/metric_info.json",
+            "smoothness": 0.0,
+            "samples": 485
+        },
+        {
+            "route_id": "RouteScenario_14909_rep0",
+            "save_name": "RouteScenario_14909_rep0_Town12_VanillaSignalizedTurnEncounterGreenLight_1_14_11_28_00_05_46",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_23/attempt_1254050_20261127_235014_639563170/routes_RouteScenario_14909_rep0_Town12_VanillaSignalizedTurnEncounterGreenLight_1_14_11_28_00_05_46/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_14862_rep0",
+            "save_name": "RouteScenario_14862_rep0_Town12_VanillaSignalizedTurnEncounterGreenLight_1_19_11_27_23_51_08",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_23/attempt_1254050_20261127_235014_639563170/routes_RouteScenario_14862_rep0_Town12_VanillaSignalizedTurnEncounterGreenLight_1_19_11_27_23_51_08/metric_info.json",
+            "smoothness": 1.0,
+            "samples": 1201
+        },
+        {
+            "route_id": "RouteScenario_14842_rep0",
+            "save_name": "RouteScenario_14842_rep0_Town12_VanillaSignalizedTurnEncounterGreenLight_1_25_12_04_14_09_32",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_22/attempt_1255083_20261204_133318_866132109/routes_RouteScenario_14842_rep0_Town12_VanillaSignalizedTurnEncounterGreenLight_1_25_12_04_14_09_32/metric_info.json",
+            "smoothness": 0.09090909090909091,
+            "samples": 222
+        },
+        {
+            "route_id": "RouteScenario_14194_rep0",
+            "save_name": "RouteScenario_14194_rep0_Town12_PedestrianCrossing_1_1_12_04_13_59_55",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_22/attempt_1255083_20261204_133318_866132109/routes_RouteScenario_14194_rep0_Town12_PedestrianCrossing_1_1_12_04_13_59_55/metric_info.json",
+            "smoothness": 0.6585365853658537,
+            "samples": 837
+        },
+        {
+            "route_id": "RouteScenario_11381_rep0",
+            "save_name": "RouteScenario_11381_rep0_Town12_VehicleTurningRoutePedestrian_1_22_12_04_13_45_18",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_22/attempt_1255083_20261204_133318_866132109/routes_RouteScenario_11381_rep0_Town12_VehicleTurningRoutePedestrian_1_22_12_04_13_45_18/metric_info.json",
+            "smoothness": 0.4727272727272727,
+            "samples": 1118
+        },
+        {
+            "route_id": "RouteScenario_10857_rep0",
+            "save_name": "RouteScenario_10857_rep0_Town12_VehicleTurningRoutePedestrian_1_18_11_28_02_09_07",
+            "metric_file": "/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/batch_21/attempt_1254044_20261127_232031_497092574/routes_RouteScenario_10857_rep0_Town12_VehicleTurningRoutePedestrian_1_18_11_28_02_09_07/metric_info.json",
+            "smoothness": 0.8676470588235294,
+            "samples": 1362
+        }
+    ]
+}

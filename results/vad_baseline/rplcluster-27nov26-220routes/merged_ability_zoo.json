@@ -1,0 +1,279 @@
+{
+    "route_configuration": "leaderboard/data/bench2drive220.xml",
+    "expected_routes": 220,
+    "matched_routes": 218,
+    "successful_routes": 39,
+    "complete_route_matching": false,
+    "valid_ability_metrics": false,
+    "driving_score": 43.716840690909066,
+    "observed_driving_score": 44.11791262385319,
+    "success_rate": 0.17727272727272728,
+    "ability": {
+        "Overtaking": 0.17777777777777778,
+        "Merging": 0.08974358974358974,
+        "Emergency_Brake": 0.3333333333333333,
+        "Give_Way": 0.2,
+        "Traffic_Signs": 0.34408602150537637
+    },
+    "mean_ability": 0.22898814447201543,
+    "ability_statistics": {
+        "Overtaking": {
+            "success_count": 8,
+            "evaluated_count": 45,
+            "expected_count": 45
+        },
+        "Merging": {
+            "success_count": 7,
+            "evaluated_count": 78,
+            "expected_count": 80
+        },
+        "Emergency_Brake": {
+            "success_count": 20,
+            "evaluated_count": 60,
+            "expected_count": 60
+        },
+        "Give_Way": {
+            "success_count": 2,
+            "evaluated_count": 10,
+            "expected_count": 10
+        },
+        "Traffic_Signs": {
+            "success_count": 32,
+            "evaluated_count": 93,
+            "expected_count": 95
+        }
+    },
+    "scenario_statistics": {
+        "DynamicObjectCrossing": {
+            "success_count": 4,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "HardBreakRoute": {
+            "success_count": 2,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ControlLoss": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "T_Junction": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ParkingCrossingPedestrian": {
+            "success_count": 3,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "Accident": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "YieldToEmergencyVehicle": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "HazardAtSideLaneTwoWays": {
+            "success_count": 3,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ParkedObstacleTwoWays": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ParkingExit": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "OppositeVehicleRunningRedLight": {
+            "success_count": 2,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "NonSignalizedJunctionLeftTurn": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "PedestrianCrossing": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ConstructionObstacle": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "HazardAtSideLane": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "BlockedIntersection": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "NonSignalizedJunctionLeftTurnEnterFlow": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "SignalizedJunctionLeftTurnEnterFlow": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ParkingCutIn": {
+            "success_count": 4,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ParkedObstacle": {
+            "success_count": 2,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "AccidentTwoWays": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "StaticCutIn": {
+            "success_count": 3,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "SignalizedJunctionRightTurn": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "EnterActorFlow": {
+            "success_count": 0,
+            "evaluated_count": 3,
+            "expected_count": 5
+        },
+        "MergerIntoSlowTrafficV2": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VanillaSignalizedTurnEncounterGreenLight": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "ConstructionObstacleTwoWays": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VehicleOpensDoorTwoWays": {
+            "success_count": 2,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "NonSignalizedJunctionRightTurn": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "OppositeVehicleTakingPriority": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VehicleTurningRoute": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VehicleTurningRoutePedestrian": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "MergerIntoSlowTraffic": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "HighwayCutIn": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VanillaSignalizedTurnEncounterRedLight": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VanillaNonSignalizedTurn": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "VanillaNonSignalizedTurnEncounterStopsign": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "InvadingTurn": {
+            "success_count": 2,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "CrossingBicycleFlow": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "SignalizedJunctionLeftTurn": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "SequentialLaneChange": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "HighwayExit": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "InterurbanAdvancedActorFlow": {
+            "success_count": 1,
+            "evaluated_count": 5,
+            "expected_count": 5
+        },
+        "InterurbanActorFlow": {
+            "success_count": 0,
+            "evaluated_count": 5,
+            "expected_count": 5
+        }
+    },
+    "missing_routes": [
+        [
+            "EnterActorFlow",
+            "11715"
+        ],
+        [
+            "EnterActorFlow",
+            "11755"
+        ]
+    ],
+    "traffic_sign_errors": []
+}

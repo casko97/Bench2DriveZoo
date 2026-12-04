@@ -1,0 +1,57 @@
+(b2d_zoo.venv) casko@moria:~/Bench2Drive$ python tools/ability-benchmark-zoo.py -r ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/merged.json -f leaderboard/data/bench2drive220.xml --allow-partial
+[debug] map_root = /Midgard/home/casko/carla/CarlaUE4/Content/Carla/Maps
+
+========== ROUTE VALIDATION ==========
+Routes in XML:        220
+Records in JSON:      218
+Unique XML IDs:       220
+Unique JSON IDs:      218
+Matching IDs:         218
+Missing XML routes:   2
+Extra JSON routes:    0
+Duplicate XML IDs:    0
+Duplicate JSON IDs:   0
+Invalid JSON IDs:     0
+
+Missing routes:
+  11715
+  11755
+
+Complete evaluation: False
+======================================
+
+
+========== EXPECTED ABILITY ROUTES ==========
+Overtaking          : 45
+Merging             : 80
+Emergency_Brake     : 60
+Give_Way            : 10
+Traffic_Signs       : 95
+============================================
+
+
+========== ABILITY STATISTICS ==========
+Overtaking           success=  8 evaluated= 45 expected= 45 score=17.78%
+Merging              success=  7 evaluated= 78 expected= 80 score=8.97%
+Emergency_Brake      success= 20 evaluated= 60 expected= 60 score=33.33%
+Give_Way             success=  2 evaluated= 10 expected= 10 score=20.00%
+Traffic_Signs        success= 32 evaluated= 93 expected= 95 score=34.41%
+========================================
+
+
+========== FINAL RESULTS ==========
+Expected routes:    220
+Matched routes:     218
+Successful routes:  39
+Driving Score:      43.7168
+Success Rate:       17.73%
+Observed-route DS:  44.1179
+Mean Ability:       22.90%
+Complete routes:    False
+Valid ability:      False
+Traffic sign errors:0
+
+WARNING: Ability results are diagnostic only and should not be reported as complete benchmark metrics.
+===================================
+
+Results saved to: ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/merged_ability_zoo.json

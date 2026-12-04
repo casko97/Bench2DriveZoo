@@ -1,0 +1,53 @@
+(b2d_zoo.venv) casko@moria:~/Bench2Drive$ python tools/efficiency_smoothness_benchmark_batched.py -f ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/merged.json -m ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/
+
+============================================================
+BENCH2DRIVE EFFICIENCY & SMOOTHNESS
+============================================================
+Evaluation records: 218
+
+========== METRIC DISCOVERY ==========
+Metric root:        /Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes
+Metric files found: 218
+Unique names:       218
+======================================
+
+========== METRIC MATCHING ==========
+Expected records:       218
+Metric files found:     218
+Matched records:        218
+Missing files:          0
+Ambiguous matches:      0
+Duplicate record names: 0
+Invalid save names:     0
+=====================================
+
+Processing route telemetry...
+Processed 25/218 routes
+Processed 50/218 routes
+Processed 75/218 routes
+Processed 100/218 routes
+Processed 125/218 routes
+Processed 150/218 routes
+Processed 175/218 routes
+Processed 200/218 routes
+Processed 218/218 routes
+
+============================================================
+FINAL BENCH2DRIVE RESULTS
+============================================================
+Total evaluation routes:  218
+Matched metric files:     218
+Smoothness routes scored: 218
+Telemetry errors:         0
+Efficiency observations:  203
+No efficiency percentage: 15
+
+Driving Efficiency: 158.7314
+Driving Smoothness: 0.3349
+
+Valid smoothness: True
+Valid efficiency: True
+============================================================
+
+Results saved to: /Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/merged_efficiency_smoothness.json
+Finished!

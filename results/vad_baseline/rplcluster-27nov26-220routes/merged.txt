@@ -1,0 +1,118 @@
+(b2d_zoo.venv) casko@moria:~/Bench2Drive$ python tools/merge_batched_route_jsons.py -f ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/
+
+Searching for evaluation JSON files in: ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes
+Found 44 candidate JSON files.
+
+Processing: batch_0/attempt_1253947_20261127_123145_870633989/eval_vad_v0.0.4_all_20261127_123153_803095697.json
+  Routes found: 5
+Processing: batch_1/attempt_1253948_20261127_123145_870465860/eval_vad_v0.0.4_all_20261127_123153_832941402.json
+  Routes found: 5
+Processing: batch_10/attempt_1253967_20261127_193607_873633668/eval_vad_v0.0.4_all_20261127_193612_155125055.json
+  Routes found: 5
+Processing: batch_11/attempt_1253968_20261127_193711_449399735/eval_vad_v0.0.4_all_20261127_193715_352190635.json
+  Routes found: 5
+Processing: batch_12/attempt_1253969_20261127_193916_192269955/eval_vad_v0.0.4_all_20261127_193919_499144749.json
+  Routes found: 5
+Processing: batch_13/attempt_1253970_20261127_201607_873195301/eval_vad_v0.0.4_all_20261127_201613_059953248.json
+  Routes found: 5
+Processing: batch_14/attempt_1253975_20261127_202150_658882513/eval_vad_v0.0.4_all_20261127_202155_549900944.json
+  Routes found: 5
+Processing: batch_15/attempt_1253976_20261127_210630_305759570/eval_vad_v0.0.4_all_20261127_210635_743594927.json
+  Routes found: 5
+Processing: batch_16/attempt_1253977_20261127_212009_227293186/eval_vad_v0.0.4_all_20261127_212014_646381808.json
+  Routes found: 5
+Processing: batch_17/attempt_1253978_20261127_213454_331731980/eval_vad_v0.0.4_all_20261127_213457_304287571.json
+  Routes found: 5
+Processing: batch_18/attempt_1253995_20261127_220821_791760102/eval_vad_v0.0.4_all_20261127_220826_974135313.json
+  Routes found: 5
+Processing: batch_19/attempt_1254028_20261127_225118_127165370/eval_vad_v0.0.4_all_20261127_225123_304809757.json
+  Routes found: 5
+Processing: batch_2/attempt_1253949_20261127_123145_870655069/eval_vad_v0.0.4_all_20261127_123153_981545564.json
+  Routes found: 5
+Processing: batch_20/attempt_1254029_20261127_225732_149882042/eval_vad_v0.0.4_all_20261127_225737_034294995.json
+  Routes found: 5
+Processing: batch_21/attempt_1254044_20261127_232031_497092574/eval_vad_v0.0.4_all_20261127_232034_719518838.json
+  Routes found: 5
+Processing: batch_22/attempt_1255083_20261204_133318_866132109/eval_vad_v0.0.4_all_20261204_133324_032773673.json
+  Routes found: 3
+Processing: batch_23/attempt_1254050_20261127_235014_639563170/eval_vad_v0.0.4_all_20261127_235017_221866984.json
+  Routes found: 5
+Processing: batch_24/attempt_1254051_20261128_003135_150712443/eval_vad_v0.0.4_all_20261128_003138_516123515.json
+  Routes found: 5
+Processing: batch_25/attempt_1254052_20261128_005229_971084964/eval_vad_v0.0.4_all_20261128_005233_119443865.json
+  Routes found: 5
+Processing: batch_26/attempt_1254053_20261128_014935_699377697/eval_vad_v0.0.4_all_20261128_014938_871349907.json
+  Routes found: 5
+Processing: batch_27/attempt_1254054_20261128_021703_322085011/eval_vad_v0.0.4_all_20261128_021706_482008677.json
+  Routes found: 5
+Processing: batch_28/attempt_1254055_20261128_022850_440004594/eval_vad_v0.0.4_all_20261128_022855_942364201.json
+  Routes found: 5
+Processing: batch_29/attempt_1254056_20261128_023352_509058684/eval_vad_v0.0.4_all_20261128_023355_800012332.json
+  Routes found: 5
+Processing: batch_3/attempt_1253953_20261127_145958_996125569/eval_vad_v0.0.4_all_20261127_150002_781387347.json
+  Routes found: 5
+Processing: batch_30/attempt_1254057_20261128_024704_284547134/eval_vad_v0.0.4_all_20261128_024707_455570251.json
+  Routes found: 5
+Processing: batch_31/attempt_1254058_20261128_025238_816022997/eval_vad_v0.0.4_all_20261128_025243_086848803.json
+  Routes found: 5
+Processing: batch_32/attempt_1254059_20261128_030438_729714832/eval_vad_v0.0.4_all_20261128_030442_404337315.json
+  Routes found: 5
+Processing: batch_33/attempt_1254060_20261128_033042_478282865/eval_vad_v0.0.4_all_20261128_033045_754555046.json
+  Routes found: 5
+Processing: batch_34/attempt_1254061_20261128_033901_420311455/eval_vad_v0.0.4_all_20261128_033904_303198189.json
+  Routes found: 5
+Processing: batch_35/attempt_1254062_20261128_035750_295190431/eval_vad_v0.0.4_all_20261128_035753_385542701.json
+  Routes found: 5
+Processing: batch_36/attempt_1254063_20261128_042139_826807430/eval_vad_v0.0.4_all_20261128_042143_110039079.json
+  Routes found: 5
+Processing: batch_37/attempt_1254064_20261128_045519_939129847/eval_vad_v0.0.4_all_20261128_045523_428238160.json
+  Routes found: 5
+Processing: batch_38/attempt_1254065_20261128_050226_817101280/eval_vad_v0.0.4_all_20261128_050229_976316595.json
+  Routes found: 5
+Processing: batch_39/attempt_1254066_20261128_051646_275727950/eval_vad_v0.0.4_all_20261128_051649_519543726.json
+  Routes found: 5
+Processing: batch_4/attempt_1253954_20261127_151850_586403005/eval_vad_v0.0.4_all_20261127_151856_561783385.json
+  Routes found: 5
+Processing: batch_40/attempt_1254067_20261128_052735_807842081/eval_vad_v0.0.4_all_20261128_052739_844551871.json
+  Routes found: 5
+Processing: batch_41/attempt_1254850_20261203_102125_670825473/eval_vad_v0.0.4_all_20261203_102131_010326983.json
+  Routes found: 5
+Processing: batch_42/attempt_1254851_20261203_102209_935845502/eval_vad_v0.0.4_all_20261203_102215_942622881.json
+  Routes found: 5
+Processing: batch_43/attempt_1254852_20261203_102238_038601707/eval_vad_v0.0.4_all_20261203_102243_433485920.json
+  Routes found: 5
+Processing: batch_5/attempt_1253955_20261127_154819_360971136/eval_vad_v0.0.4_all_20261127_154823_129318763.json
+  Routes found: 5
+Processing: batch_6/attempt_1253957_20261127_162608_071456430/eval_vad_v0.0.4_all_20261127_162611_388370579.json
+  Routes found: 5
+Processing: batch_7/attempt_1253958_20261127_162945_382072350/eval_vad_v0.0.4_all_20261127_162949_303685228.json
+  Routes found: 5
+Processing: batch_8/attempt_1253959_20261127_170108_968639957/eval_vad_v0.0.4_all_20261127_170115_356787489.json
+  Routes found: 5
+Processing: batch_9/attempt_1253966_20261127_173326_673006895/eval_vad_v0.0.4_all_20261127_173332_456640004.json
+  Routes found: 5
+
+============================================================
+BENCH2DRIVE EVALUATION SUMMARY
+============================================================
+Evaluation JSON files processed: 44
+Total route records found:      218
+Unique route IDs found:         218
+Expected routes:                220
+Successful routes:              39
+
+WARNING: Found 218 route records, but expected 220.
+All metrics (Driving Score, Success Rate, Ability) may be inaccurate!
+
+WARNING: Unique route count does not match the expected benchmark size.
+
+------------------------------------------------------------
+METRICS
+------------------------------------------------------------
+Driving Score: 43.7168
+Success Rate:  0.1773
+Success Rate:  17.73%
+
+============================================================
+Merged JSON saved to: ../Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA_220routes/merged.json
+============================================================
