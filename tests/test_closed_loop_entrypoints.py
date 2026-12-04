@@ -60,3 +60,17 @@ def test_rolling_preflight_requires_startup_preflight_triggers_and_windows(overr
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     assert result.returncode == 2
     assert 'Rolling preflight requires' in result.stderr
+
+
+@pytest.mark.parametrize('overrides, message', [
+    ({'FEEDBACK_BACKGROUND_RPC_TRACE': 'invalid'}, 'FEEDBACK_BACKGROUND_RPC_TRACE must be 0 or 1'),
+    ({'FEEDBACK_BACKGROUND_RPC_TRACE': '1', 'FEEDBACK_DETERMINISM_TRACE': '0'}, 'requires determinism tracing'),
+    ({'FEEDBACK_BACKGROUND_RPC_TRACE': '1', 'FEEDBACK_DETERMINISM_TRACE': '1',
+      'FEEDBACK_BACKGROUND_MUTATION_TRACE': '1'}, 'cannot be enabled together'),
+])
+def test_background_rpc_trace_rejects_invalid_modes_before_launch(overrides, message):
+    env = dict(os.environ, **overrides)
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2
+    assert message in result.stderr

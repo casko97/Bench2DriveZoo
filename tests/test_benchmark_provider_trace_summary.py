@@ -66,3 +66,10 @@ def test_throughput_comparison_flags_parked_instrumentation_difference():
     result = compare_provider_throughput(sample, sample, {'parked_mutation_trace': False},
                                          {'parked_mutation_trace': True})
     assert result['recorded_setting_differences']['parked_mutation_trace'] == [False, True]
+
+
+def test_throughput_comparison_flags_background_rpc_instrumentation_difference():
+    sample = {'frame_timing': {'sampled_intervals_per_wall_second': 1.}}
+    result = compare_provider_throughput(sample, sample, {'background_rpc_trace': False},
+                                         {'background_rpc_trace': True})
+    assert result['recorded_setting_differences']['background_rpc_trace'] == [False, True]

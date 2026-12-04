@@ -92,7 +92,7 @@ def compare_provider_throughput(control, enabled, settings_control, settings_ena
     keys = ('scenario', 'map', 'synchronous_mode', 'fixed_delta_seconds', 'substepping',
             'max_substep_delta_time', 'max_substeps', 'deterministic_ragdolls', 'traffic_manager_seed',
             'sensor_noise_seed', 'process_seed', 'python_hash_seed', 'scenario_seed', 'scenario_scheduler',
-            'background_destruction_trace', 'parked_mutation_trace')
+            'background_destruction_trace', 'background_rpc_trace', 'parked_mutation_trace')
     diffs = {key: [settings_control.get(key), settings_enabled.get(key)] for key in keys
              if settings_control.get(key) != settings_enabled.get(key)}
     missing = [key for key in keys if settings_control.get(key) is None or settings_enabled.get(key) is None]
