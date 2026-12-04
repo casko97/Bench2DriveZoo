@@ -13,6 +13,7 @@ import carla
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from srunner.scenarios.background_activity import BackgroundBehavior
 from feedback_pipeline.background_road_speed_probe import capture_road_speed_inputs, build_road_speed_probe
+from feedback_pipeline.background_road_membership_probe import capture_road_membership, restore_road_membership
 from feedback_pipeline.benchmark_background_tm_trace import BackgroundTrafficManagerTrace
 
 
@@ -114,19 +115,43 @@ def main():
         original._scenario_junction_entry_distance = 15.
         original._ego_target_speed = ego.get_speed_limit()
         original._scenario_max_speed = 0
-        original._actors_speed_perc = {}
+        # One normal actor plus an actor whose speed is scenario-controlled.
+        original._actors_speed_perc = {ego: 17.}
+        original._road_dict = {'probe-lane': SimpleNamespace(actors=[original_actor, ego])}
+        original._scenario_stopped_actors = [ego]
+        original._scenario_stopped_back_actors = []
+        original._map = world.get_map()
+        original._lane_width_threshold = 2.25
+        original.debug = False
+        source_waypoint = original._map.get_waypoint(actor_location)
+        if source_waypoint is None or source_waypoint.lane_width < original._lane_width_threshold:
+            raise RuntimeError('probe requires the ordinary-width road branch')
         state = json.loads(json.dumps(capture_road_speed_inputs(
             original, original_actor, actor_location, 1., ego_velocity), allow_nan=False))
-        original._set_road_actor_speed(actor_location, original_actor, 1.)
+        membership = json.loads(json.dumps(capture_road_membership(original), allow_nan=False))
+        original._update_road_actors()
         reconstructed, rebuilt_location, multiplier, cached_velocity = build_road_speed_probe(
             state, BackgroundBehavior, carla, ego)
+        restore_road_membership(reconstructed, membership, {original_actor.id: target_actor, ego.id: ego})
+        reconstructed._map = world.get_map()
+        reconstructed._lane_width_threshold = original._lane_width_threshold
+        reconstructed.debug = False
         if cached_velocity != CarlaDataProvider.get_velocity(ego):
             raise RuntimeError('provider cache changed across the comparison')
-        reconstructed._set_road_actor_speed(rebuilt_location, target_actor, multiplier)
+        # The target is elsewhere in the live world. Populate its provider cache
+        # with the captured input to isolate this method's Python bookkeeping.
+        target_cached_location = CarlaDataProvider._actor_location_map[target_actor]
+        CarlaDataProvider._actor_location_map[target_actor] = rebuilt_location
+        try:
+            reconstructed._update_road_actors()
+        finally:
+            CarlaDataProvider._actor_location_map[target_actor] = target_cached_location
         source_percentage = original._actors_speed_perc[original_actor]
         target_percentage = reconstructed._actors_speed_perc[target_actor]
         if source_percentage != target_percentage:
             raise RuntimeError('road speed percentages differ')
+        if original._actors_speed_perc[ego] != 17. or reconstructed._actors_speed_perc[ego] != 17.:
+            raise RuntimeError('scenario-controlled actor was not skipped')
         if not 0 < source_percentage < 100:
             raise RuntimeError('source percentage is saturated: percentage={}, distance={}, behind={}'.format(
                 source_percentage, actor_location.distance(waypoint.transform.location),
@@ -135,6 +160,9 @@ def main():
         original._tm = tracer.proxy(tm)
         reconstructed._tm = tracer.proxy(tm)
         reconstructed._scenario_max_speed = original._scenario_max_speed
+        # Avoid applying the synthetic stopped-actor sentinel to the real ego.
+        del original._actors_speed_perc[ego]
+        del reconstructed._actors_speed_perc[ego]
         original._set_actors_speed()
         reconstructed._set_actors_speed()
         starts = [row for row in records if row['kind'] == 'background_tm_begin']
@@ -150,18 +178,23 @@ def main():
         if frame_after != frame_before:
             raise RuntimeError('world advanced during the sampled comparison')
         world.tick()
-        report = {'scope': 'one live CARLA method-boundary calculation; not simulator replay',
+        report = {'scope': 'controlled live road-actor update; not simulator replay',
                   'map': world.get_map().name, 'frame_before': frame_before, 'frame_after': frame_after,
                   'actor_ids': {'ego': ego.id, 'original': original_actor.id, 'target': target_actor.id},
                   'ego_waypoint': {'road_id': waypoint.road_id, 'section_id': waypoint.section_id,
                                    'lane_id': waypoint.lane_id, 's': waypoint.s},
-                  'captured_inputs': state, 'original_percentage': source_percentage,
+                  'captured_inputs': state, 'captured_road_membership': membership,
+                  'source_waypoint_lane_width': source_waypoint.lane_width,
+                  'scenario_controlled_actor_percentage_before_and_after': 17.,
+                  'original_percentage': source_percentage,
                   'reconstructed_percentage': target_percentage, 'tm_records': records,
                   'source_sha256': {name: hashlib.sha256(inspect.getsource(getattr(BackgroundBehavior, name)).encode()).hexdigest()
-                                    for name in ('_set_road_actor_speed', '_is_location_behind_ego', '_set_actors_speed')},
+                                    for name in ('_update_road_actors', '_set_road_actor_speed',
+                                                 '_is_location_behind_ego', '_set_actors_speed')},
                   'limitations': ['no world reset or simulator replay',
-                                  'target actor uses captured original location, not its own location',
-                                  'same live ego and provider cache, synthetic behavior objects',
+                                  'target provider location is manually set to captured original location',
+                                  'same live ego, manually assembled synthetic behavior and road sources',
+                                  'ordinary lane branch only; no lane-ending branch',
                                   'no full ScenarioRunner update, criteria or checkpoint']}
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open('x', encoding='utf-8') as stream:
