@@ -19,8 +19,13 @@ from feedback_pipeline.background_road_membership_probe import capture_road_memb
 from feedback_pipeline.background_road_speed_probe import capture_road_speed_inputs, build_road_speed_probe
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
 from feedback_pipeline.controlled_tm_settings_journal import SETTINGS, project_lifecycle_settings_speed
+from feedback_pipeline.controlled_tm_batch_prefix import project as project_with_batch
+from feedback_pipeline.benchmark_provider_batch_fix_trace import ProviderBatchFixTrace
+from feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
+from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.reactive_road_compare import summarize
+from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
 from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, configure_road, continuation,
                                                             provider_by_label, reset_provider)
 
@@ -50,11 +55,14 @@ def sync_provider_actors(before, actors):
             CarlaDataProvider.register_actor(actor)
 
 
-def sample(world, actors, catalog):
+def sample(world, actors, catalog, batch_aux=None, include_batch=False):
     frame = world.get_snapshot().frame
     result = {'boundary': prefix.boundary(world, actors, lifecycle.active_traffic(actors, catalog)),
               'provider': provider_by_label(actors),
               'vehicle_lights': {label: int(actor.get_light_state()) for label, actor in sorted(actors.items())}}
+    if include_batch:
+        result['batch_aux'] = None if batch_aux is None else {
+            'state': sample_batch_actor(batch_aux), 'provider': provider_by_label({'aux': batch_aux})['aux']}
     if world.get_snapshot().frame != frame:
         raise RuntimeError('world advanced during prefix sampling')
     return result
@@ -73,12 +81,15 @@ def main():
     parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
     parser.add_argument('--include-settings', action='store_true',
                         help='record a controlled lights, lane-offset and ignore-settings sequence')
+    parser.add_argument('--include-batch', action='store_true', help='include one traced partial provider batch')
     args = parser.parse_args()
+    if args.include_batch and not args.include_settings:
+        parser.error('--include-batch requires --include-settings')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog = {}, None, None
+    actors, tm, catalog, batch_aux = {}, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'limitations': ['only explicitly routed lifecycle, speed and control operations are recorded',
                   'provider membership is updated manually by this controlled harness',
@@ -93,6 +104,60 @@ def main():
         source_initial_ids = {name: actors[name].id for name in planned['initial']}
         source_attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
         reset_provider(world, actors)
+        batch_records = []
+        if args.include_batch:
+            class Sink:
+                def emit(self, kind, **fields):
+                    batch_records.append({'kind': kind, **fields})
+            def context():
+                snapshot = world.get_snapshot()
+                return {'frame': snapshot.frame, 'elapsed_seconds': snapshot.timestamp.elapsed_seconds}
+            provider_trace = ProviderMutationTrace(Sink(), context)
+            observer = ProviderBatchFixTrace(Sink(), context, provider_trace.current_call_id)
+            report['provider_fix_hashes'] = install_batch_fix(CarlaDataProvider, carla, observer)
+            provider_trace.install(CarlaDataProvider)
+            CarlaDataProvider.set_client(client)
+            CarlaDataProvider.set_world(world)
+            CarlaDataProvider.set_traffic_manager_port(args.tm_port)
+        def remove_batch_actor():
+            nonlocal batch_aux
+            if batch_aux is None:
+                return
+            batch_aux.set_autopilot(False, args.tm_port)
+            with CarlaDataProvider._lock:
+                CarlaDataProvider._actor_velocity_map.pop(batch_aux, None)
+                CarlaDataProvider._actor_location_map.pop(batch_aux, None)
+                CarlaDataProvider._actor_transform_map.pop(batch_aux, None)
+                CarlaDataProvider._carla_actor_pool.pop(batch_aux.id, None)
+            batch_aux.destroy()
+            batch_aux = None
+
+        def batch_call(recipe=None):
+            nonlocal batch_aux
+            if recipe is None:
+                blocked = actors['expert'].get_transform()
+                free = next(point for point in world.get_map().get_spawn_points()
+                            if all(point.location.distance(actor.get_location()) > 60 for actor in actors.values()))
+                points = [blocked, free]
+                selected = None
+            else:
+                points = [to_transform(item['transform']) for item in recipe['commands']]
+                selected = iter(recipe['commands'])
+            original = CarlaDataProvider.create_blueprint
+            if selected is not None:
+                def from_recipe(model, rolename, attribute_filter=None):
+                    return make_blueprint(world, next(selected)['blueprint'], observer)
+                CarlaDataProvider.create_blueprint = staticmethod(from_recipe)
+            try:
+                returned = CarlaDataProvider.request_new_batch_actors('vehicle.audi.tt', 2, points,
+                            autopilot=True, random_location=False, rolename='background', tick=False)
+            finally:
+                CarlaDataProvider.create_blueprint = staticmethod(original)
+            if len(returned) != 1:
+                raise RuntimeError('controlled batch did not return exactly one actor')
+            batch_aux = returned[0]
+            return None
+
         recorder = mutation.MutationRecorder(world)
         projector = project_lifecycle_settings_speed if args.include_settings else project_lifecycle_speed
         source_frames, behavior = [], None
@@ -102,6 +167,8 @@ def main():
             lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, planned['tm_config'],
                                    frame['events'], recorder.invoke)
             sync_provider_actors(before, actors)
+            if args.include_batch and index == 6:
+                recorder.invoke('provider_batch', 'batch_aux', {'call_id': 0}, batch_call)
             for label, actor in actors.items():
                 if label not in source_attributes:
                     source_attributes[label] = dict(actor.attributes)
@@ -136,10 +203,15 @@ def main():
                 behavior._set_actors_speed()
             recorder.apply_control_and_tick(client, actors['expert'])
             CarlaDataProvider.on_carla_tick()
-            source_frames.append(sample(world, actors, catalog))
+            source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch))
         trace = recorder.export()
-        journal = projector(trace, planned['actors'], planned['initial'], source_initial_ids,
-                            planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+        if args.include_batch:
+            journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
+                                         planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+            common.atomic_create(args.output_dir / 'source_batch_observations.json', batch_records)
+        else:
+            journal = projector(trace, planned['actors'], planned['initial'], source_initial_ids,
+                                planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
         if [frame['events'] for frame in journal['frames']] != [frame['events'] for frame in planned['frames']]:
             raise RuntimeError('captured lifecycle differs from controlled plan')
         common.atomic_create(args.output_dir / 'source_observations.json', trace)
@@ -153,8 +225,10 @@ def main():
                     allow_nan=False))
         behavior._tm = TrafficManagerSink(tm, survivor)
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
-                                     behavior, 80, {'throttle': .4})
+                                     behavior, 80, {'throttle': .4}, batch_aux)
+        source_batch_actor_id = batch_aux.id if batch_aux is not None else None
         fixed_props.validate_current(world, guard)
+        remove_batch_actor()
         prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog))
         actors, tm = {}, None
 
@@ -167,6 +241,12 @@ def main():
         replay_initial_ids = {name: actors[name].id for name in planned['initial']}
         replay_attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
         reset_provider(world, actors)
+        if args.include_batch:
+            CarlaDataProvider.set_client(client)
+            CarlaDataProvider.set_world(world)
+            CarlaDataProvider.set_traffic_manager_port(args.tm_port)
+            batch_records.clear()
+            provider_trace.next_id = observer.next_id = 0
         replay_recorder = mutation.MutationRecorder(world)
         replay_frames = []
         for frame in journal['frames']:
@@ -175,6 +255,10 @@ def main():
             lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, planned['tm_config'],
                                    frame['events'], replay_recorder.invoke)
             sync_provider_actors(before, actors)
+            if 'provider_batch' in frame:
+                recorder_recipe = frame['provider_batch']
+                replay_recorder.invoke('provider_batch', 'batch_aux', {'call_id': 0},
+                                       lambda: batch_call(recorder_recipe))
             for label, actor in actors.items():
                 if label not in replay_attributes:
                     replay_attributes[label] = dict(actor.attributes)
@@ -187,11 +271,17 @@ def main():
                                        lambda: tm.set_desired_speed(actor, value))
             replay_recorder.apply_control_and_tick(client, actors['expert'])
             CarlaDataProvider.on_carla_tick()
-            replay_frames.append(sample(world, actors, catalog))
+            replay_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch))
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
-        replay_projection = projector(replay_trace, planned['actors'], planned['initial'], replay_initial_ids,
-                                      planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+        if args.include_batch:
+            common.atomic_create(args.output_dir / 'replay_batch_observations.json', batch_records)
+            replay_projection = project_with_batch(replay_trace, batch_records, planned['actors'], planned['initial'],
+                                                   replay_initial_ids, planned['tm_config'], args.tm_port,
+                                                   mutation.derive_controlled_journal)
+        else:
+            replay_projection = projector(replay_trace, planned['actors'], planned['initial'], replay_initial_ids,
+                                          planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
         if replay_projection != journal or source_attributes != replay_attributes:
             raise RuntimeError('replayed operations or actor attributes differ')
         first_difference = next((i + 1 for i, (a, b) in enumerate(zip(source_frames, replay_frames)) if a != b), None)
@@ -208,12 +298,13 @@ def main():
         restored._map, restored._lane_width_threshold, restored.debug = world.get_map(), 2.25, False
         restored._tm = TrafficManagerSink(tm, actors['traffic_new'])
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
-                                     restored, 80, {'throttle': .4})
+                                     restored, 80, {'throttle': .4}, batch_aux)
         operations = trace['operations']
         report.update(source_initial_actor_ids=source_initial_ids, replay_initial_actor_ids=replay_initial_ids,
                       source_boundary_actor_ids=source_ids, replay_boundary_actor_ids=target_ids,
                       prefix_ticks=len(journal['frames']),
-                      lifecycle_operations=sum(r['operation'] != 'set_desired_speed' and r['operation'] not in SETTINGS for r in operations),
+                      lifecycle_operations=sum(r['operation'] not in ('set_desired_speed', 'provider_batch') and r['operation'] not in SETTINGS for r in operations),
+                      provider_batch_operations=sum(r['operation'] == 'provider_batch' for r in operations),
                       tm_setting_operations=sum(r['operation'] in SETTINGS for r in operations),
                       speed_operations=sum(r['operation'] == 'set_desired_speed' for r in operations),
                       lifecycle_events=[{'tick': i + 1, **event} for i, frame in enumerate(journal['frames'])
@@ -221,6 +312,12 @@ def main():
                       source_prefix=source_frames, replay_prefix=replay_frames,
                       source_suffix=source_suffix, replay_suffix=replay_suffix,
                       suffix_summary=summarize(source_suffix, replay_suffix))
+        if args.include_batch:
+            report.update(source_batch_actor_id=source_batch_actor_id, replay_batch_actor_id=batch_aux.id,
+                          batch_prefix_first_difference=next((i + 1 for i, (a, b) in enumerate(zip(source_frames, replay_frames))
+                                  if a['batch_aux'] != b['batch_aux']), None),
+                          batch_suffix_first_difference=next((i + 1 for i, (a, b) in enumerate(zip(source_suffix, replay_suffix))
+                                  if a['batch_aux'] != b['batch_aux']), None))
         print(json.dumps({key: report[key] for key in ('prefix_ticks', 'lifecycle_operations', 'tm_setting_operations', 'speed_operations',
                                                         'prefix_first_difference', 'suffix_summary')}, indent=2))
     except Exception as exc:
@@ -228,6 +325,8 @@ def main():
         raise
     finally:
         try:
+            if args.include_batch and 'remove_batch_actor' in locals():
+                remove_batch_actor()
             prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors and catalog else None)
             client.get_world().apply_settings(original_settings)
         finally:

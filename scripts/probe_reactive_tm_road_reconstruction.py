@@ -74,7 +74,7 @@ def configure_road(world, ego, traffic, tm):
     return behavior
 
 
-def continuation(client, world, actors, behavior, count, expert_control):
+def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None):
     output = []
     for _ in range(count):
         location = CarlaDataProvider.get_location(actors['traffic'])
@@ -89,10 +89,15 @@ def continuation(client, world, actors, behavior, count, expert_control):
         percentage, desired_speed = behavior._actors_speed_perc[actors['traffic']], behavior._tm.calls[0]
         sampled = record_step(client, world, actors, expert_control)
         CarlaDataProvider.on_carla_tick()
-        output.append({'states': sampled['states'], 'traffic_control': sampled['traffic_control'],
+        row = {'states': sampled['states'], 'traffic_control': sampled['traffic_control'],
                        'center_distance_m': sampled['center_distance_m'],
                        'provider': provider_by_label(actors), 'road_percentage': percentage,
-                       'desired_speed': desired_speed})
+                       'desired_speed': desired_speed}
+        if extra_actor is not None:
+            from scripts.probe_provider_batch_reconstruction import sample as sample_batch_actor
+            row['batch_aux'] = {'state': sample_batch_actor(extra_actor),
+                                'provider': provider_by_label({'aux': extra_actor})['aux']}
+        output.append(row)
     return output
 
 

@@ -36,20 +36,25 @@ def to_transform(item):
     return carla.Transform(carla.Location(x=x, y=y, z=z), carla.Rotation(pitch=pitch, yaw=yaw, roll=roll))
 
 
+def make_blueprint(world, details, observer):
+    blueprint = world.get_blueprint_library().find(details['id'])
+    for attribute in details['attributes']['items']:
+        if attribute['is_modifiable']:
+            blueprint.set_attribute(attribute['id'], attribute_text(attribute))
+    actual = observer.blueprint(blueprint, details['autopilot'], details['traffic_manager_port'])
+    # Attribute enumeration order is not a replay requirement.
+    expected = {a['id']: a for a in details['attributes']['items']}
+    observed = {a['id']: a for a in actual['attributes']['items']} if actual else None
+    if actual is None or actual['attributes']['truncated'] or observed != expected:
+        raise RuntimeError('blueprint attributes do not round-trip')
+    return blueprint
+
+
 def make_commands(world, recipe, observer):
     batch = []
     for item in recipe['commands']:
         details = item['blueprint']
-        blueprint = world.get_blueprint_library().find(details['id'])
-        for attribute in details['attributes']['items']:
-            if attribute['is_modifiable']:
-                blueprint.set_attribute(attribute['id'], attribute_text(attribute))
-        actual = observer.blueprint(blueprint, details['autopilot'], details['traffic_manager_port'])
-        # Attribute enumeration order is not a replay requirement.
-        expected = {a['id']: a for a in details['attributes']['items']}
-        observed = {a['id']: a for a in actual['attributes']['items']} if actual else None
-        if actual is None or actual['attributes']['truncated'] or observed != expected:
-            raise RuntimeError('blueprint attributes do not round-trip')
+        blueprint = make_blueprint(world, details, observer)
         batch.append(carla.command.SpawnActor(blueprint, to_transform(item['transform'])).then(
             carla.command.SetAutopilot(carla.command.FutureActor, details['autopilot'], details['traffic_manager_port'])))
     return batch
