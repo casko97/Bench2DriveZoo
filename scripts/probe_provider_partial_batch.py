@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import carla
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from feedback_pipeline.controlled_provider_batch_probe import BatchClientProbe, correlate_batch_responses
+from feedback_pipeline.provider_batch_fix import install as install_fix
 
 
 def xyz(value):
@@ -21,6 +22,7 @@ def main():
     parser.add_argument('--tm-port', type=int, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
+    parser.add_argument('--fix', action='store_true', help='install the source-guarded batch registration fix')
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
@@ -32,7 +34,7 @@ def main():
     settings.synchronous_mode, settings.fixed_delta_seconds = True, .05
     tm, blocker, spawned_ids = None, None, set()
     report = {'scope': 'controlled partial provider batch; not a replayable benchmark journal',
-              'cases': [], 'failure': None,
+              'fix_enabled': args.fix, 'cases': [], 'failure': None,
               'limitations': ['single controlled blueprint and two-command partial failures',
                   'client proxy and extra reads can change timing',
                   'provider results and same-frame reads do not prove complete simulator state',
@@ -46,9 +48,13 @@ def main():
         CarlaDataProvider.set_client(client)
         CarlaDataProvider.set_world(world)
         CarlaDataProvider.set_traffic_manager_port(args.tm_port)
+        if args.fix:
+            report['verified_source_hashes'] = install_fix(CarlaDataProvider, carla)
         points = world.get_map().get_spawn_points()
         blocked = points[0]
         free = next(point for point in points[1:] if point.location.distance(blocked.location) > 40)
+        free2 = next(point for point in points[1:] if point.location.distance(blocked.location) > 40 and
+                     point.location.distance(free.location) > 20)
         blocker = world.try_spawn_actor(world.get_blueprint_library().find('vehicle.audi.tt'), blocked)
         if blocker is None:
             raise RuntimeError('could not spawn blocking actor')
@@ -100,6 +106,8 @@ def main():
                     None if not returned else cache_after_provider_update[str(success_id)] == physical_location,
                 'cached_location_matches_successful_command':
                     None if not returned else cache_before_tick[str(success_id)] == expected})
+            if args.fix and returned and not report['cases'][-1]['cached_location_matches_successful_command']:
+                raise RuntimeError('fixed provider registered the wrong cached location')
             if not successful_actor.destroy():
                 raise RuntimeError('failed to destroy test actor')
             spawned_ids.discard(success_id)
@@ -111,6 +119,45 @@ def main():
                 CarlaDataProvider._actor_location_map.clear()
                 CarlaDataProvider._actor_transform_map.clear()
                 CarlaDataProvider._carla_actor_pool.clear()
+        if args.fix:
+            report['uniform_cases'] = []
+            for mode, requested_tick in (('all_success', False), ('all_success', True),
+                                         ('all_fail', False), ('all_fail', True)):
+                proxy = BatchClientProbe(client, lambda: world.get_snapshot().frame)
+                CarlaDataProvider.set_client(proxy)
+                returned = CarlaDataProvider.request_new_batch_actors(
+                    'vehicle.audi.tt', 2, [free, free2] if mode == 'all_success' else [blocked, blocked],
+                    autopilot=False, random_location=False, rolename='background', tick=requested_tick)
+                CarlaDataProvider.set_client(client)
+                if len(proxy.calls) != 1:
+                    raise RuntimeError('expected one uniform batch')
+                call = proxy.calls[0]
+                correlation = correlate_batch_responses(call['commands'], call['responses'], [a.id for a in returned])
+                success = [row for row in correlation if not row['error']]
+                if len(success) != (2 if mode == 'all_success' else 0):
+                    raise RuntimeError('uniform batch did not produce intended results')
+                spawned_ids.update(row['actor_id'] for row in success)
+                cached = {str(actor.id): xyz(CarlaDataProvider.get_location(actor)) for actor in returned}
+                matches = {str(row['actor_id']): cached[str(row['actor_id'])] ==
+                           call['commands'][row['command_index']]['transform']['location']
+                           for row in success if row['returned']}
+                if not all(matches.values()):
+                    raise RuntimeError('uniform batch registered wrong cached location')
+                report['uniform_cases'].append({'mode': mode, 'requested_tick': requested_tick,
+                    'batch': call, 'response_correlation': correlation, 'returned_actor_ids': [a.id for a in returned],
+                    'cached_locations': cached, 'cached_locations_match': matches})
+                world.tick()
+                for row in success:
+                    actor = world.get_actor(row['actor_id'])
+                    if actor is None or not actor.destroy():
+                        raise RuntimeError('failed to destroy uniform-batch actor')
+                    spawned_ids.discard(row['actor_id'])
+                world.tick()
+                with CarlaDataProvider._lock:
+                    CarlaDataProvider._actor_velocity_map.clear()
+                    CarlaDataProvider._actor_location_map.clear()
+                    CarlaDataProvider._actor_transform_map.clear()
+                    CarlaDataProvider._carla_actor_pool.clear()
     except Exception as exc:
         report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
         raise

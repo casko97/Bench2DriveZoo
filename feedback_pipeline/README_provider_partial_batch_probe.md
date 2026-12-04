@@ -15,4 +15,4 @@ python scripts/probe_provider_partial_batch.py --port 36000 --tm-port 8600 \
   --confirm-dedicated-server --output /path/to/new-report.json
 ```
 
-The probe reloads Town02, changes settings, deliberately causes spawn failures and attempts cleanup. The report distinguishes server response IDs, returned actor IDs, the provider's cached location and the sampled actor location; it is not a replayable lifecycle journal. A next step is to design a source-guarded or upstream fix that preserves response-index-to-actor correspondence, and validate both partial success and missing returned actors before using batch events in reconstruction.
+The probe reloads Town02, changes settings, deliberately causes spawn failures and attempts cleanup. The report distinguishes server response IDs, returned actor IDs, the provider's cached location and the sampled actor location; it is not a replayable lifecycle journal. An isolated [source-guarded fix experiment](README_provider_batch_fix.md) now preserves response-index-to-actor correspondence, but it is not yet integrated into the evaluator or a replayable batch journal.
