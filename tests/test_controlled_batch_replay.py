@@ -55,3 +55,13 @@ def test_typed_values_format_for_carla():
     assert attribute_text({'type': 'Bool', 'value': False}) == 'false'
     assert attribute_text({'type': 'RGBColor', 'value': [1, 2, 255]}) == '1,2,255'
     assert attribute_text({'type': 'Float', 'value': 1.25}) == '1.25'
+
+
+def test_autopilot_projection_requires_explicit_opt_in():
+    begin, end = observed()
+    for blueprint in begin['blueprint_details']['items']:
+        blueprint['autopilot'] = True
+    with pytest.raises(ValueError):
+        project(begin, end)
+    result = project(begin, end, allow_autopilot=True)
+    assert all(row['blueprint']['autopilot'] for row in result['commands'])

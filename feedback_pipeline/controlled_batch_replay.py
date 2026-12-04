@@ -14,7 +14,7 @@ def _items(value, name):
     return value['items']
 
 
-def project(begin, end):
+def project(begin, end, allow_autopilot=False):
     if (begin.get('kind') != 'provider_batch_fix_begin' or end.get('kind') != 'provider_batch_fix_end' or
             begin.get('call_id') != end.get('call_id') or begin.get('parent_call_id') != end.get('parent_call_id') or
             begin.get('thread_id') != end.get('thread_id') or begin.get('tick') is not False or
@@ -40,7 +40,8 @@ def project(begin, end):
                     any(type(v) not in (int, float) or not math.isfinite(v) for v in vector)):
                 raise ValueError('invalid transform')
         if (not isinstance(blueprint, dict) or not isinstance(blueprint.get('id'), str) or
-                not blueprint['id'] or blueprint.get('autopilot') is not False or
+                not blueprint['id'] or type(blueprint.get('autopilot')) is not bool or
+                (blueprint['autopilot'] and not allow_autopilot) or
                 type(blueprint.get('traffic_manager_port')) is not int):
             raise ValueError('unsupported blueprint or autopilot')
         attributes = _items(blueprint.get('attributes'), 'attributes')
@@ -75,7 +76,7 @@ def project(begin, end):
         raise ValueError('successes do not match returned actors')
     if registrations != [{'actor_id': actor_id, 'command_index': successes[actor_id]} for actor_id in ids]:
         raise ValueError('registration mapping mismatch')
-    return {'scope': 'controlled manual batch projection', 'replayable_benchmark_journal': False,
+    return {'scope': 'controlled batch projection', 'replayable_benchmark_journal': False,
             'commands': result}
 
 
