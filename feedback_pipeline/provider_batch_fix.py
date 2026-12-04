@@ -121,7 +121,7 @@ def command_pairs(batch, responses, actors):
     return pairs
 
 
-def install(provider, carla_module):
+def install(provider, carla_module, observer=None):
     """Install the corrected path only for the exact verified local provider."""
     original = provider.request_new_batch_actors
     hashes = {'request_sha256': _verify(original, _EXPECTED_REQUEST),
@@ -156,30 +156,41 @@ def install(provider, carla_module):
 
         # Equivalent to the source-verified handler, with the response list
         # retained for registration. Other provider callers remain untouched.
-        sync_mode = provider.is_sync_mode()
-        if provider._client:
-            responses = provider._client.apply_batch_sync(batch, sync_mode and tick)
-        else:
-            raise ValueError("class member 'client'' not initialized yet")
-        if not tick:
-            pass
-        elif provider.is_runtime_init_mode():
-            provider._world.wait_for_tick()
-        elif sync_mode:
-            provider._world.tick()
-        else:
-            provider._world.wait_for_tick()
-        actor_ids = [response.actor_id for response in responses if not response.error]
-        for response in responses:
-            if response.error:
-                print('WARNING: Not all actors were spawned')
-                break
-        actors = list(provider._world.get_actors(actor_ids))
-        pairs = command_pairs(batch, responses, actors)
-        for actor, command in pairs:
-            provider._carla_actor_pool[actor.id] = actor
-            provider.register_actor(actor, command.transform)
-        return actors
+        token = observer.begin(batch, tick) if observer is not None else None
+        responses, actors, pairs, error = None, None, None, None
+        completed = []
+        try:
+            sync_mode = provider.is_sync_mode()
+            if provider._client:
+                responses = provider._client.apply_batch_sync(batch, sync_mode and tick)
+            else:
+                raise ValueError("class member 'client'' not initialized yet")
+            if not tick:
+                pass
+            elif provider.is_runtime_init_mode():
+                provider._world.wait_for_tick()
+            elif sync_mode:
+                provider._world.tick()
+            else:
+                provider._world.wait_for_tick()
+            actor_ids = [response.actor_id for response in responses if not response.error]
+            for response in responses:
+                if response.error:
+                    print('WARNING: Not all actors were spawned')
+                    break
+            actors = list(provider._world.get_actors(actor_ids))
+            pairs = command_pairs(batch, responses, actors)
+            for actor, command in pairs:
+                provider._carla_actor_pool[actor.id] = actor
+                provider.register_actor(actor, command.transform)
+                completed.append((actor, command))
+            return actors
+        except BaseException as exc:
+            error = {'type': type(exc).__name__, 'message': str(exc)}
+            raise
+        finally:
+            if observer is not None:
+                observer.end(token, batch, responses, actors, completed, error)
 
     request._feedback_provider_batch_fix = True
     provider.request_new_batch_actors = staticmethod(request)

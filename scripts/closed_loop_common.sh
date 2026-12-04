@@ -11,6 +11,7 @@
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
 #   FEEDBACK_DETERMINISM_TRACE (default 0), FEEDBACK_PROVIDER_MUTATION_TRACE (default 1 when tracing),
+#   FEEDBACK_PROVIDER_BATCH_FIX (default 0; requires both tracing modes),
 #   FEEDBACK_BACKGROUND_MUTATION_TRACE (default 0), FEEDBACK_BACKGROUND_RPC_TRACE (default 0),
 #   FEEDBACK_BACKGROUND_TM_TRACE (default 0),
 #   FEEDBACK_BACKGROUND_SPEED_TRACE (default 0),
@@ -32,6 +33,14 @@ case "${launcher_mode}" in
     *) printf 'Unknown launcher mode: %s\n' "${launcher_mode}" >&2; exit 2 ;;
 esac
 if [[ "${launcher_mode}" == feedback ]]; then
+    case "${FEEDBACK_PROVIDER_BATCH_FIX:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 || "${FEEDBACK_PROVIDER_MUTATION_TRACE:-1}" != 1 ]]; then
+                printf '%s\n' 'Provider batch fix requires determinism and provider mutation tracing.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_PROVIDER_BATCH_FIX must be 0 or 1.' >&2; exit 2 ;;
+    esac
     case "${FEEDBACK_BACKGROUND_SPEED_TRACE:-0}" in
         0) ;;
         1)

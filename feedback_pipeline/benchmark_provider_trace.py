@@ -123,6 +123,10 @@ class ProviderMutationTrace:
             self._emit('trace_error', operation='provider_pool', error=str(exc))
             return None
 
+    def current_call_id(self):
+        stack = getattr(self.local, 'stack', ())
+        return stack[-1] if stack else None
+
     def install(self, provider):
         for name in self.METHODS:
             original = getattr(provider, name)

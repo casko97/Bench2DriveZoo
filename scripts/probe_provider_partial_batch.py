@@ -10,6 +10,8 @@ import carla
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from feedback_pipeline.controlled_provider_batch_probe import BatchClientProbe, correlate_batch_responses
 from feedback_pipeline.provider_batch_fix import install as install_fix
+from feedback_pipeline.benchmark_provider_batch_fix_trace import ProviderBatchFixTrace
+from feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
 
 
 def xyz(value):
@@ -23,7 +25,10 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
     parser.add_argument('--fix', action='store_true', help='install the source-guarded batch registration fix')
+    parser.add_argument('--trace-fix', action='store_true', help='exercise fix and provider tracing together')
     args = parser.parse_args()
+    if args.trace_fix and not args.fix:
+        parser.error('--trace-fix requires --fix')
     if args.output.exists():
         raise FileExistsError(args.output)
     client = carla.Client('127.0.0.1', args.port)
@@ -34,7 +39,7 @@ def main():
     settings.synchronous_mode, settings.fixed_delta_seconds = True, .05
     tm, blocker, spawned_ids = None, None, set()
     report = {'scope': 'controlled partial provider batch; not a replayable benchmark journal',
-              'fix_enabled': args.fix, 'cases': [], 'failure': None,
+              'fix_enabled': args.fix, 'trace_fix_enabled': args.trace_fix, 'cases': [], 'failure': None,
               'limitations': ['single controlled blueprint and two-command partial failures',
                   'client proxy and extra reads can change timing',
                   'provider results and same-frame reads do not prove complete simulator state',
@@ -48,8 +53,19 @@ def main():
         CarlaDataProvider.set_client(client)
         CarlaDataProvider.set_world(world)
         CarlaDataProvider.set_traffic_manager_port(args.tm_port)
+        trace_records = []
+        class Sink:
+            def emit(self, kind, **fields):
+                trace_records.append(dict(kind=kind, **fields))
+        def context():
+            snapshot = world.get_snapshot()
+            return {'frame': snapshot.frame, 'elapsed_seconds': snapshot.timestamp.elapsed_seconds}
+        provider_trace = ProviderMutationTrace(Sink(), context) if args.trace_fix else None
         if args.fix:
-            report['verified_source_hashes'] = install_fix(CarlaDataProvider, carla)
+            observer = ProviderBatchFixTrace(Sink(), context, provider_trace.current_call_id) if args.trace_fix else None
+            report['verified_source_hashes'] = install_fix(CarlaDataProvider, carla, observer)
+        if args.trace_fix:
+            provider_trace.install(CarlaDataProvider)
         points = world.get_map().get_spawn_points()
         blocked = points[0]
         free = next(point for point in points[1:] if point.location.distance(blocked.location) > 40)
@@ -158,6 +174,17 @@ def main():
                     CarlaDataProvider._actor_location_map.clear()
                     CarlaDataProvider._actor_transform_map.clear()
                     CarlaDataProvider._carla_actor_pool.clear()
+        if args.trace_fix:
+            starts = [row for row in trace_records if row['kind'] == 'provider_batch_fix_begin']
+            ends = [row for row in trace_records if row['kind'] == 'provider_batch_fix_end']
+            outer = [row for row in trace_records if row['kind'] == 'provider_mutation_begin' and
+                     row['method'] == 'request_new_batch_actors']
+            if (len(starts) != 8 or len(ends) != 8 or len(outer) != 8 or
+                    {row['call_id'] for row in starts} != {row['call_id'] for row in ends} or
+                    {row['parent_call_id'] for row in starts} != {row['call_id'] for row in outer} or
+                    any(row['kind'] == 'trace_error' or row.get('method_error') is not None for row in trace_records)):
+                raise RuntimeError('fix/provider trace records missing or failed')
+            report['trace_records'] = trace_records
     except Exception as exc:
         report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
         raise

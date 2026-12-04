@@ -32,6 +32,12 @@ provider_trace_option = os.environ.get('FEEDBACK_PROVIDER_MUTATION_TRACE', '1') 
 if provider_trace_option not in ('0', '1'):
     raise RuntimeError('FEEDBACK_PROVIDER_MUTATION_TRACE must be 0 or 1')
 provider_trace_enabled = trace_enabled and provider_trace_option == '1'
+provider_fix_option = os.environ.get('FEEDBACK_PROVIDER_BATCH_FIX', '0') if feedback_mode else '0'
+if provider_fix_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_PROVIDER_BATCH_FIX must be 0 or 1')
+if provider_fix_option == '1' and not provider_trace_enabled:
+    raise RuntimeError('Provider batch fix requires determinism and provider mutation tracing')
+provider_fix_enabled = provider_trace_enabled and provider_fix_option == '1'
 background_trace_option = os.environ.get('FEEDBACK_BACKGROUND_MUTATION_TRACE', '0') if trace_enabled else '0'
 if background_trace_option not in ('0', '1'):
     raise RuntimeError('FEEDBACK_BACKGROUND_MUTATION_TRACE must be 0 or 1')
@@ -189,6 +195,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 scenario_seed=getattr(CarlaDataProvider, '_random_seed', None),
                 scenario_scheduler='frame_handoff' if frame_scheduler_enabled else 'wall_clock',
                 provider_mutation_trace=provider_trace_enabled,
+                provider_batch_fix=provider_fix_enabled,
+                provider_batch_fix_source_hashes=(provider_batch_fix_hashes if provider_fix_enabled else None),
                 background_destruction_trace=background_trace_enabled,
                 parked_mutation_trace=parked_trace_enabled,
                 background_rpc_trace=background_rpc_enabled,
@@ -341,6 +349,13 @@ if benchmark_trace is not None:
     if provider_trace_enabled:
         from Bench2DriveZoo.feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
         provider_mutation_trace = ProviderMutationTrace(benchmark_trace, trace_context)
+        if provider_fix_enabled:
+            import carla
+            from Bench2DriveZoo.feedback_pipeline.provider_batch_fix import install as install_provider_batch_fix
+            from Bench2DriveZoo.feedback_pipeline.benchmark_provider_batch_fix_trace import ProviderBatchFixTrace
+            provider_batch_fix_trace = ProviderBatchFixTrace(benchmark_trace, trace_context,
+                                                            provider_mutation_trace.current_call_id)
+            provider_batch_fix_hashes = install_provider_batch_fix(CarlaDataProvider, carla, provider_batch_fix_trace)
         provider_mutation_trace.install(CarlaDataProvider)
     if parked_trace_enabled:
         from Bench2DriveZoo.feedback_pipeline.benchmark_parked_trace import ParkedVehicleTrace
