@@ -10,6 +10,7 @@
 #   FEEDBACK_TRIGGERS (default 1; 0 disables collision/route-lane logging),
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
+#   FEEDBACK_DETERMINISM_TRACE (default 0), FEEDBACK_PROVIDER_MUTATION_TRACE (default 1 when tracing),
 #   FEEDBACK_CHECKPOINT_PREFLIGHT (default 0), CARLA_CHECKPOINT_CAPABILITY_PATH (optional),
 #   FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT (default 0),
 #   FEEDBACK_PREFLIGHT_INTERVAL_FRAMES (default 20), FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS (default 1),

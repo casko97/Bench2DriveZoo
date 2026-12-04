@@ -28,6 +28,10 @@ if feedback_mode:
     from srunner.scenariomanager.timer import GameTime
 
 trace_enabled = feedback_mode and os.environ.get('FEEDBACK_DETERMINISM_TRACE', '0') == '1'
+provider_trace_option = os.environ.get('FEEDBACK_PROVIDER_MUTATION_TRACE', '1') if trace_enabled else '0'
+if provider_trace_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_PROVIDER_MUTATION_TRACE must be 0 or 1')
+provider_trace_enabled = trace_enabled and provider_trace_option == '1'
 frame_scheduler_enabled = feedback_mode and os.environ.get('FEEDBACK_FRAME_SCENARIO_SCHEDULER', '0') == '1'
 preflight_option = os.environ.get('FEEDBACK_CHECKPOINT_PREFLIGHT', '0') if feedback_mode else '0'
 if preflight_option not in ('0', '1'):
@@ -155,7 +159,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 process_seed=os.environ.get('FEEDBACK_RANDOM_SEED'),
                 python_hash_seed=os.environ.get('PYTHONHASHSEED'),
                 scenario_seed=getattr(CarlaDataProvider, '_random_seed', None),
-                scenario_scheduler='frame_handoff' if frame_scheduler_enabled else 'wall_clock')
+                scenario_scheduler='frame_handoff' if frame_scheduler_enabled else 'wall_clock',
+                provider_mutation_trace=provider_trace_enabled)
         if window_config is not None or benchmark_trace is not None:
             agent = self._agent_wrapper._agent
             if not hasattr(agent, 'pid_metadata') and agent.__class__.__name__ != 'VadAgent':
@@ -298,9 +303,10 @@ if benchmark_trace is not None:
                                  actor_type=actor.type_id if actor is not None else None, error=failure)
     CarlaDataProvider.request_new_actor = staticmethod(trace_request_actor)
 
-    from Bench2DriveZoo.feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
-    provider_mutation_trace = ProviderMutationTrace(benchmark_trace, trace_context)
-    provider_mutation_trace.install(CarlaDataProvider)
+    if provider_trace_enabled:
+        from Bench2DriveZoo.feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
+        provider_mutation_trace = ProviderMutationTrace(benchmark_trace, trace_context)
+        provider_mutation_trace.install(CarlaDataProvider)
 
 instrument(AgentWrapper, '__call__', 'agent_total')
 instrument(SensorInterface, 'get_data', 'sensor_wait')
