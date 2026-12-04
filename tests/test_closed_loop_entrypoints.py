@@ -74,3 +74,15 @@ def test_background_rpc_trace_rejects_invalid_modes_before_launch(overrides, mes
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     assert result.returncode == 2
     assert message in result.stderr
+
+
+@pytest.mark.parametrize('overrides, message', [
+    ({'FEEDBACK_BACKGROUND_TM_TRACE': 'invalid'}, 'FEEDBACK_BACKGROUND_TM_TRACE must be 0 or 1'),
+    ({'FEEDBACK_BACKGROUND_TM_TRACE': '1', 'FEEDBACK_DETERMINISM_TRACE': '0'}, 'requires determinism tracing'),
+])
+def test_background_tm_trace_rejects_invalid_modes_before_launch(overrides, message):
+    env = dict(os.environ, **overrides)
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2
+    assert message in result.stderr

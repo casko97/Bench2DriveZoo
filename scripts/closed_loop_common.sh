@@ -12,6 +12,7 @@
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
 #   FEEDBACK_DETERMINISM_TRACE (default 0), FEEDBACK_PROVIDER_MUTATION_TRACE (default 1 when tracing),
 #   FEEDBACK_BACKGROUND_MUTATION_TRACE (default 0), FEEDBACK_BACKGROUND_RPC_TRACE (default 0),
+#   FEEDBACK_BACKGROUND_TM_TRACE (default 0),
 #   FEEDBACK_PARKED_MUTATION_TRACE (default 0),
 #   FEEDBACK_CHECKPOINT_PREFLIGHT (default 0), CARLA_CHECKPOINT_CAPABILITY_PATH (optional),
 #   FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT (default 0),
@@ -30,6 +31,14 @@ case "${launcher_mode}" in
     *) printf 'Unknown launcher mode: %s\n' "${launcher_mode}" >&2; exit 2 ;;
 esac
 if [[ "${launcher_mode}" == feedback ]]; then
+    case "${FEEDBACK_BACKGROUND_TM_TRACE:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 ]]; then
+                printf '%s\n' 'Background TM tracing requires determinism tracing.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_BACKGROUND_TM_TRACE must be 0 or 1.' >&2; exit 2 ;;
+    esac
     case "${FEEDBACK_BACKGROUND_RPC_TRACE:-0}" in
         0) ;;
         1)
