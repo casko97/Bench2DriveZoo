@@ -14,6 +14,7 @@ from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from srunner.scenarios.background_activity import BackgroundBehavior
 from feedback_pipeline.background_road_speed_probe import capture_road_speed_inputs, build_road_speed_probe
 from feedback_pipeline.background_road_membership_probe import capture_road_membership, restore_road_membership
+from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.benchmark_background_tm_trace import BackgroundTrafficManagerTrace
 
 
@@ -138,14 +139,17 @@ def main():
         reconstructed.debug = False
         if cached_velocity != CarlaDataProvider.get_velocity(ego):
             raise RuntimeError('provider cache changed across the comparison')
-        # The target is elsewhere in the live world. Populate its provider cache
-        # with the captured input to isolate this method's Python bookkeeping.
-        target_cached_location = CarlaDataProvider._actor_location_map[target_actor]
-        CarlaDataProvider._actor_location_map[target_actor] = rebuilt_location
-        try:
-            reconstructed._update_road_actors()
-        finally:
-            CarlaDataProvider._actor_location_map[target_actor] = target_cached_location
+        # The target is elsewhere in the live world. Restore the selected source
+        # cache fields onto it to isolate this method's Python bookkeeping.
+        source_cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, [original_actor.id]),
+                                             allow_nan=False))
+        target_cache_before = capture_provider_cache(CarlaDataProvider, [target_actor.id])
+        restore_provider_cache(CarlaDataProvider, source_cache, {original_actor.id: target_actor}, carla)
+        target_cache_restored = capture_provider_cache(CarlaDataProvider, [target_actor.id])
+        if any(source_cache['actors'][0][key] != target_cache_restored['actors'][0][key]
+               for key in ('velocity', 'location', 'transform')):
+            raise RuntimeError('restored provider cache fields differ from source')
+        reconstructed._update_road_actors()
         source_percentage = original._actors_speed_perc[original_actor]
         target_percentage = reconstructed._actors_speed_perc[target_actor]
         if source_percentage != target_percentage:
@@ -178,12 +182,19 @@ def main():
         if frame_after != frame_before:
             raise RuntimeError('world advanced during the sampled comparison')
         world.tick()
+        CarlaDataProvider.on_carla_tick()
+        target_cache_after_tick = capture_provider_cache(CarlaDataProvider, [target_actor.id])
+        if target_cache_after_tick['actors'][0]['location'] == target_cache_restored['actors'][0]['location']:
+            raise RuntimeError('target cache unexpectedly retained source location after provider tick')
         report = {'scope': 'controlled live road-actor update; not simulator replay',
                   'map': world.get_map().name, 'frame_before': frame_before, 'frame_after': frame_after,
                   'actor_ids': {'ego': ego.id, 'original': original_actor.id, 'target': target_actor.id},
                   'ego_waypoint': {'road_id': waypoint.road_id, 'section_id': waypoint.section_id,
                                    'lane_id': waypoint.lane_id, 's': waypoint.s},
                   'captured_inputs': state, 'captured_road_membership': membership,
+                  'source_provider_cache': source_cache, 'target_provider_cache_before': target_cache_before,
+                  'target_provider_cache_restored': target_cache_restored,
+                  'target_provider_cache_after_tick': target_cache_after_tick,
                   'source_waypoint_lane_width': source_waypoint.lane_width,
                   'scenario_controlled_actor_percentage_before_and_after': 17.,
                   'original_percentage': source_percentage,
@@ -192,7 +203,7 @@ def main():
                                     for name in ('_update_road_actors', '_set_road_actor_speed',
                                                  '_is_location_behind_ego', '_set_actors_speed')},
                   'limitations': ['no world reset or simulator replay',
-                                  'target provider location is manually set to captured original location',
+                                  'target provider cache is temporarily restored from the source actor',
                                   'same live ego, manually assembled synthetic behavior and road sources',
                                   'ordinary lane branch only; no lane-ending branch',
                                   'no full ScenarioRunner update, criteria or checkpoint']}
