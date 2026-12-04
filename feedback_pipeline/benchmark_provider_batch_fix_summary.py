@@ -39,7 +39,29 @@ def summarize_provider_batch_fix(records):
         row = {'call_id': ident, 'parent_call_id': parent, 'frame_before': begin.get('frame'),
                'frame_after': end.get('frame'), 'tick': begin.get('tick'),
                'complete_observation': complete, 'method_error': end.get('method_error'),
-               'mapping_valid': None, 'successful_ids_not_returned': None}
+               'mapping_valid': None, 'successful_ids_not_returned': None,
+               'blueprint_details_complete': None}
+        details = begin.get('blueprint_details')
+        if details is not None:
+            command_count = begin.get('commands', {}).get('count') if isinstance(begin.get('commands'), dict) else None
+            items = details.get('items') if isinstance(details, dict) else None
+            detail_complete = (isinstance(items, list) and details.get('count') == command_count and
+                               details.get('count') == len(items) and details.get('truncated') is False)
+            if detail_complete:
+                for item in items:
+                    attrs = item.get('attributes') if isinstance(item, dict) else None
+                    if (not isinstance(item, dict) or not isinstance(item.get('id'), str) or
+                            type(item.get('autopilot')) is not bool or type(item.get('traffic_manager_port')) is not int or
+                            not isinstance(attrs, dict) or not isinstance(attrs.get('items'), list) or
+                            attrs.get('truncated') is not False or attrs.get('count') != len(attrs['items']) or
+                            any(not isinstance(a, dict) or not isinstance(a.get('id'), str) or
+                                a.get('type') not in ('Bool', 'Int', 'Float', 'String', 'RGBColor') or
+                                'value' not in a or type(a.get('is_modifiable')) is not bool
+                                for a in attrs['items'])):
+                        detail_complete = False
+                        break
+            row['blueprint_details_complete'] = detail_complete
+            counts['incomplete_blueprint_details'] += not detail_complete
         if complete:
             commands, responses, actors, registered = [value['items'] for value in columns]
             if len(commands) != len(responses):
@@ -73,5 +95,5 @@ def summarize_provider_batch_fix(records):
             'counts': dict(counts), 'unmatched_begin_ids': sorted(begins.keys() - ends.keys()),
             'unmatched_end_ids': sorted(ends.keys() - begins.keys()), 'calls': calls,
             'limitations': ['Python-visible responses and registration are not a complete lifecycle journal',
-                'selected blueprints and chained command details are not fully captured',
+                'blueprints and autopilot settings cover only the corrected provider batch path',
                 'frame reads are not atomic and instrumentation may affect timing']}

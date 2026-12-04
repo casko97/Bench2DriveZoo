@@ -175,6 +175,7 @@ def main():
                     CarlaDataProvider._actor_transform_map.clear()
                     CarlaDataProvider._carla_actor_pool.clear()
         if args.trace_fix:
+            report['trace_records'] = trace_records
             starts = [row for row in trace_records if row['kind'] == 'provider_batch_fix_begin']
             ends = [row for row in trace_records if row['kind'] == 'provider_batch_fix_end']
             outer = [row for row in trace_records if row['kind'] == 'provider_mutation_begin' and
@@ -184,7 +185,6 @@ def main():
                     {row['parent_call_id'] for row in starts} != {row['call_id'] for row in outer} or
                     any(row['kind'] == 'trace_error' or row.get('method_error') is not None for row in trace_records)):
                 raise RuntimeError('fix/provider trace records missing or failed')
-            report['trace_records'] = trace_records
     except Exception as exc:
         report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
         raise

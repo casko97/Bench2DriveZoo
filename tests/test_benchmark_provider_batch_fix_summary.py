@@ -48,3 +48,16 @@ def test_summary_rejects_bad_parent_or_duplicate_call():
     events.append(deepcopy(events[1]))
     with pytest.raises(ValueError, match='duplicate'):
         summarize_provider_batch_fix(events)
+
+
+def test_summary_distinguishes_complete_missing_and_truncated_blueprints():
+    events = records()
+    assert summarize_provider_batch_fix(events)['calls'][0]['blueprint_details_complete'] is None
+    detail = {'id': 'vehicle.test', 'attributes': limited([{'id': 'role_name', 'type': 'String', 'value': 'background',
+              'is_modifiable': True}]), 'autopilot': True, 'traffic_manager_port': 8000}
+    events[1]['blueprint_details'] = limited([detail, deepcopy(detail)])
+    assert summarize_provider_batch_fix(events)['calls'][0]['blueprint_details_complete'] is True
+    events[1]['blueprint_details']['items'][1]['attributes']['truncated'] = True
+    result = summarize_provider_batch_fix(events)
+    assert result['calls'][0]['blueprint_details_complete'] is False
+    assert result['counts']['incomplete_blueprint_details'] == 1

@@ -4,6 +4,24 @@ import threading
 from .benchmark_provider_trace import _actor, _command, _limited
 
 
+def _attribute(attribute):
+    kind = str(attribute.type).split('.')[-1]
+    if kind == 'Bool':
+        value = attribute.as_bool()
+    elif kind == 'Int':
+        value = attribute.as_int()
+    elif kind == 'Float':
+        value = attribute.as_float()
+    elif kind == 'String':
+        value = attribute.as_str()
+    elif kind == 'RGBColor':
+        color = attribute.as_color()
+        value = [color.r, color.g, color.b]
+    else:
+        raise ValueError('unsupported blueprint attribute type: ' + kind)
+    return {'id': attribute.id, 'type': kind, 'value': value, 'is_modifiable': attribute.is_modifiable}
+
+
 class ProviderBatchFixTrace:
     def __init__(self, trace, context, parent_context=None):
         self.trace, self.context, self.parent_context = trace, context, parent_context
@@ -25,7 +43,17 @@ class ProviderBatchFixTrace:
             self._emit('trace_error', operation='provider_batch_fix_context', error=str(exc))
             return {'frame': None, 'elapsed_seconds': None}
 
-    def begin(self, batch, tick):
+    def blueprint(self, blueprint, autopilot, tm_port):
+        """Copy values immediately: subsequent selections can mutate a blueprint."""
+        try:
+            attributes = list(blueprint)
+            return {'id': blueprint.id, 'attributes': _limited(attributes, _attribute),
+                'autopilot': autopilot, 'traffic_manager_port': tm_port}
+        except Exception as exc:
+            self._emit('trace_error', operation='provider_batch_fix_blueprint', error=str(exc))
+            return None
+
+    def begin(self, batch, tick, blueprint_details=None):
         with self.lock:
             ident = self.next_id
             self.next_id += 1
@@ -42,7 +70,7 @@ class ProviderBatchFixTrace:
             parent = None
             self._emit('trace_error', operation='provider_batch_fix_parent', error=str(exc))
         self._emit('provider_batch_fix_begin', call_id=ident, parent_call_id=parent, thread_id=threading.get_ident(),
-                   tick=tick, commands=commands, **self._context())
+                   tick=tick, commands=commands, blueprint_details=blueprint_details, **self._context())
         return ident, parent
 
     def end(self, token, batch, responses, actors, pairs, error):

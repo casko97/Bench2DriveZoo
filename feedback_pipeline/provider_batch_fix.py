@@ -1,13 +1,14 @@
 """Opt-in, source-guarded correction of provider batch registration.
 
-This substitutes the verified batch request path. It is not installed by the
-benchmark launcher and does not make actor spawning or checkpoints atomic.
+This substitutes the verified batch request path when explicitly enabled. It
+does not make actor spawning or checkpoints atomic.
 """
 import ast
 import functools
 import hashlib
 import inspect
 import textwrap
+from .benchmark_provider_trace import MAX_ITEMS
 
 _EXPECTED_HANDLE = '''
 def handle_actor_batch(batch, tick=True):
@@ -134,7 +135,7 @@ def install(provider, carla_module, observer=None):
         set_autopilot = carla_module.command.SetAutopilot
         future_actor = carla_module.command.FutureActor
         provider.generate_spawn_points()
-        batch = []
+        batch, blueprint_details = [], []
         for i in range(amount):
             blueprint = provider.create_blueprint(model, rolename, attribute_filter=attribute_filter)
             if random_location:
@@ -153,10 +154,13 @@ def install(provider, carla_module, observer=None):
             if spawn_point:
                 batch.append(spawn_actor(blueprint, spawn_point).then(
                     set_autopilot(future_actor, autopilot, provider._traffic_manager_port)))
+                if observer is not None and len(blueprint_details) < MAX_ITEMS:
+                    blueprint_details.append(observer.blueprint(blueprint, autopilot, provider._traffic_manager_port))
 
         # Equivalent to the source-verified handler, with the response list
         # retained for registration. Other provider callers remain untouched.
-        token = observer.begin(batch, tick) if observer is not None else None
+        details = {'items': blueprint_details, 'count': len(batch), 'truncated': len(batch) > len(blueprint_details)}
+        token = observer.begin(batch, tick, details) if observer is not None else None
         responses, actors, pairs, error = None, None, None, None
         completed = []
         try:
