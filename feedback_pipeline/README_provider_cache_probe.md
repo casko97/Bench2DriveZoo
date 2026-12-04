@@ -16,3 +16,18 @@ python scripts/probe_live_background_road_speed.py --port 36000 --tm-port 8600 \
 ```
 
 The script reloads Town02, changes world settings and creates actors; it attempts cleanup. Unit tests cover missing and ambiguous registrations, invalid values, one-to-one mapping and validation before writes.
+
+## Physics slot and provider cache together
+
+`probe_provider_physics_restore.py` exercises a restricted same-episode restore using the local CARLA build's vehicle physics checkpoint API. In a dedicated synchronous Town02 world it drives one manual vehicle, saves that actor's physics slot and provider cache without advancing the frame, records a suffix with fixed controls, restores both the same actor's slot and cache, and reapplies the same controls. It compares sampled transform, linear and angular velocity, acceleration, controls and provider entries after each tick. The restore uses the same actor ID; it does not exercise fresh-world actor mapping. It checks that the frame did not advance during capture or restore, but cannot provide a server-wide barrier against another client.
+
+On 2026-12-04, a 20-frame controlled run using `-CheckpointFixedNoSleep` matched all these sampled fields and controls exactly after restore. The provider cache also matched immediately after restore and on each sampled suffix frame. The report is `outputs/feedback_closed_loop/provider_physics_restore_probe_20261204/report.json`. This result covers one manual actor and one same-episode suffix. The world clock, traffic lights, map props, sensors, Traffic Manager, ScenarioRunner behavior trees, other actors and contact/solver state were not restored or validated, so it is not evidence that an actual Bench2Drive event can be reconstructed.
+
+Run with the local ScenarioRunner, matching checkpoint-enabled CARLA egg and CARLA Python agents on `PYTHONPATH`, against an exclusively controlled disposable server:
+
+```sh
+python scripts/probe_provider_physics_restore.py --port 36000 --suffix-frames 20 \
+  --confirm-dedicated-server --output /path/to/new-report.json
+```
+
+The probe reloads Town02, changes settings, creates and drives an actor, and attempts cleanup. The next extension is to include a controlled road-actor update and a second vehicle while preserving explicit capture and tick ordering; autonomous Traffic Manager and complete ScenarioRunner state remain separate gaps.
