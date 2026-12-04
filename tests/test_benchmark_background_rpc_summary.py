@@ -22,6 +22,8 @@ def test_distinguishes_rpc_return_values_and_correlates_same_id():
     assert result['counts']['destroy_returned_true'] == result['counts']['destroy_returned_false'] == 1
     assert result['counts']['destroy_not_issued'] == 1
     assert result['counts']['same_id_has_disappearance_observation'] == 1
+    assert result['counts']['same_id_has_later_disappearance'] == 1
+    assert result['calls'][0]['actor_before']['id'] == 1
     assert result['calls'][0]['matching_disappearance_observations'] == [{'frame': 11, 'offset': 1}]
     assert result['replayable_journal'] is False
 

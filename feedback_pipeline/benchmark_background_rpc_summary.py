@@ -29,8 +29,11 @@ def summarize_background_rpc(records):
             raise ValueError('background RPC actor ID changed')
         actor_id = before_id if type(before_id) is int else after_id if type(after_id) is int else None
         source = begin.get('source_sha256')
-        if isinstance(source, str):
+        if (isinstance(source, str) and len(source) == 64 and
+                all(char in '0123456789abcdef' for char in source)):
             sources.add(source)
+        else:
+            counts['missing_or_invalid_source_digest'] += 1
         autopilot, destroy = end.get('autopilot') or {}, end.get('destroy') or {}
         response = destroy.get('response') or {}
         if destroy.get('issued') is not True:
@@ -44,17 +47,22 @@ def summarize_background_rpc(records):
         swallowed = end.get('swallowed_runtime_error')
         frame_a, frame_b = begin.get('frame'), end.get('frame')
         span = frame_b - frame_a if type(frame_a) is int and type(frame_b) is int else None
+        same_id = disappearances.get(actor_id, [])
+        later = [item for item in same_id if type(item.get('frame')) is int and
+                 type(frame_a) is int and item['frame'] >= frame_a]
         item = {'call_id': ident, 'actor_id': actor_id, 'actor_type': actor_a.get('type') or actor_b.get('type'),
+                'actor_before': actor_a, 'actor_after': actor_b,
                 'frame_before': frame_a, 'frame_after': frame_b, 'frame_span': span,
                 'autopilot': autopilot, 'destroy': destroy, 'destroy_outcome': outcome,
                 'swallowed_runtime_error': swallowed, 'method_error': end.get('method_error'),
-                'matching_disappearance_observations': disappearances.get(actor_id, [])}
+                'matching_disappearance_observations': same_id, 'matching_later_disappearances': later}
         entries.append(item)
         counts['calls'] += 1
         counts['destroy_' + outcome] += 1
         counts['swallowed_runtime_errors'] += swallowed is not None
         counts['method_errors'] += end.get('method_error') is not None
-        counts['same_id_has_disappearance_observation'] += bool(disappearances.get(actor_id))
+        counts['same_id_has_disappearance_observation'] += bool(same_id)
+        counts['same_id_has_later_disappearance'] += bool(later)
         counts['spanned_frames'] += span is not None and span > 0
         counts['unknown_or_negative_frame_spans'] += span is None or span < 0
     return {'scope': 'source-guarded background RPC observation summary', 'replayable_journal': False,
