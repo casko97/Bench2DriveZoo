@@ -52,3 +52,10 @@ def test_existing_single_spawn_counts_do_not_assume_failure_cause():
     result = summarize_provider_trace(rows, [frame(1, 1)], {})
     assert result['existing_single_spawn_trace'] == {'attempt_records': 2, 'result_records': 2,
         'results_with_actor_id': 1, 'results_without_actor_id': 1, 'exception_results': 0}
+
+
+def test_throughput_comparison_flags_background_instrumentation_difference():
+    a = {'frame_timing': {'sampled_intervals_per_wall_second': 1.}}
+    result = compare_provider_throughput(a, a, {'background_destruction_trace': False},
+                                         {'background_destruction_trace': True})
+    assert result['recorded_setting_differences']['background_destruction_trace'] == [False, True]
