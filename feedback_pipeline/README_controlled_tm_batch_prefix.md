@@ -56,3 +56,40 @@ python scripts/probe_recorded_tm_lifecycle_speed_prefix.py \
   --port 36000 --tm-port 8600 --include-settings --include-batch \
   --confirm-dedicated-server --output-dir /path/to/new-output
 ```
+
+## Batch actor in the synthetic road and its lifecycle
+
+Adding `--batch-road-lifecycle` places the successful batch actor at a
+waypoint approximately 15 m ahead of the expert. The controlled source adds it
+to the synthetic `probe-lane` membership and passes it through the real
+`_update_road_actors` and `_set_actors_speed` methods along with the other
+traffic. At a scripted later prefix tick, the harness records autopilot disable
+and a successful actor destruction, removes provider bookkeeping, and removes
+the actor from road membership. This is a controlled harness operation; it is
+not interception or replay of the benchmark's `_destroy_actor` method.
+
+The extended projector validates the auxiliary actor ID from the batch
+response, rejects speed calls outside its lifetime and duplicate auxiliary
+speed calls in the same tick, and requires a same-frame successful disable then
+destruction. Replay issues the recorded speed and lifecycle calls in their
+restricted order. It reconstructs the limited road membership for observation;
+it does not rerun the road worker during replay. The remaining road/provider
+state is restored after the auxiliary actor has been destroyed.
+
+The 2026-12-04 headless run at
+`outputs/feedback_closed_loop/batch_road_lifecycle_20261204/` included the
+batch-created actor in road membership for 11 sampled frames and recorded 11
+speed requests for it. It disabled and destroyed the actor at prefix tick 18.
+The 21-tick prefix and subsequent 80-tick continuation matched the sampled
+source state exactly; actor IDs differed between episodes. The smallest sampled
+expert-to-auxiliary center distance was about 15.01 m, and the auxiliary actor
+moved only about 0.19 m during its 11 sampled frames. Proximity does not prove
+an interaction, a collision outcome or reactive behavior. No sensors, real
+benchmark worker concurrency, full behavior-tree state or hidden TM state were
+validated.
+
+```sh
+python scripts/probe_recorded_tm_lifecycle_speed_prefix.py \
+  --port 36000 --tm-port 8600 --include-settings --include-batch \
+  --batch-road-lifecycle --confirm-dedicated-server --output-dir /path/to/new-output
+```

@@ -55,7 +55,7 @@ def sync_provider_actors(before, actors):
             CarlaDataProvider.register_actor(actor)
 
 
-def sample(world, actors, catalog, batch_aux=None, include_batch=False):
+def sample(world, actors, catalog, batch_aux=None, include_batch=False, road=None):
     frame = world.get_snapshot().frame
     result = {'boundary': prefix.boundary(world, actors, lifecycle.active_traffic(actors, catalog)),
               'provider': provider_by_label(actors),
@@ -63,6 +63,9 @@ def sample(world, actors, catalog, batch_aux=None, include_batch=False):
     if include_batch:
         result['batch_aux'] = None if batch_aux is None else {
             'state': sample_batch_actor(batch_aux), 'provider': provider_by_label({'aux': batch_aux})['aux']}
+    if road is not None:
+        result['batch_aux_road_member'] = batch_aux is not None and batch_aux in road._road_dict['probe-lane'].actors
+        result['batch_aux_expert_center_distance'] = None if batch_aux is None else batch_aux.get_location().distance(actors['expert'].get_location())
     if world.get_snapshot().frame != frame:
         raise RuntimeError('world advanced during prefix sampling')
     return result
@@ -82,9 +85,12 @@ def main():
     parser.add_argument('--include-settings', action='store_true',
                         help='record a controlled lights, lane-offset and ignore-settings sequence')
     parser.add_argument('--include-batch', action='store_true', help='include one traced partial provider batch')
+    parser.add_argument('--batch-road-lifecycle', action='store_true', help='place batch actor on road, update speed, then destroy it')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
+    if args.batch_road_lifecycle and not args.include_batch:
+        parser.error('--batch-road-lifecycle requires --include-batch')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
@@ -119,25 +125,41 @@ def main():
             CarlaDataProvider.set_client(client)
             CarlaDataProvider.set_world(world)
             CarlaDataProvider.set_traffic_manager_port(args.tm_port)
-        def remove_batch_actor():
+        def remove_batch_actor(record=None):
             nonlocal batch_aux
             if batch_aux is None:
                 return
-            batch_aux.set_autopilot(False, args.tm_port)
+            if record is None:
+                batch_aux.set_autopilot(False, args.tm_port)
+                destroyed = batch_aux.destroy()
+            else:
+                record.invoke('batch_aux_disable', 'batch_aux',
+                              {'actor_id': batch_aux.id, 'enabled': False, 'tm_port': args.tm_port},
+                              lambda: batch_aux.set_autopilot(False, args.tm_port))
+                destroyed = record.invoke('batch_aux_destroy', 'batch_aux', {'actor_id': batch_aux.id}, batch_aux.destroy)
+            if not destroyed:
+                raise RuntimeError('failed to destroy controlled batch actor')
             with CarlaDataProvider._lock:
                 CarlaDataProvider._actor_velocity_map.pop(batch_aux, None)
                 CarlaDataProvider._actor_location_map.pop(batch_aux, None)
                 CarlaDataProvider._actor_transform_map.pop(batch_aux, None)
                 CarlaDataProvider._carla_actor_pool.pop(batch_aux.id, None)
-            batch_aux.destroy()
             batch_aux = None
 
         def batch_call(recipe=None):
             nonlocal batch_aux
             if recipe is None:
                 blocked = actors['expert'].get_transform()
-                free = next(point for point in world.get_map().get_spawn_points()
-                            if all(point.location.distance(actor.get_location()) > 60 for actor in actors.values()))
+                if args.batch_road_lifecycle:
+                    waypoint = world.get_map().get_waypoint(actors['expert'].get_location())
+                    candidates = waypoint.next(15.)
+                    if not candidates:
+                        raise RuntimeError('missing forward waypoint for controlled batch actor')
+                    free = candidates[0].transform
+                    free.location.z = blocked.location.z + .2
+                else:
+                    free = next(point for point in world.get_map().get_spawn_points()
+                                if all(point.location.distance(actor.get_location()) > 60 for actor in actors.values()))
                 points = [blocked, free]
                 selected = None
             else:
@@ -169,6 +191,8 @@ def main():
             sync_provider_actors(before, actors)
             if args.include_batch and index == 6:
                 recorder.invoke('provider_batch', 'batch_aux', {'call_id': 0}, batch_call)
+            if args.batch_road_lifecycle and index == 17:
+                remove_batch_actor(recorder)
             for label, actor in actors.items():
                 if label not in source_attributes:
                     source_attributes[label] = dict(actor.attributes)
@@ -188,6 +212,9 @@ def main():
                     behavior = configure_road(world, actors['expert'], actors['traffic'], tm)
                     behavior._tm = RecordedTrafficManager(recorder, tm, actors)
                 active = [actors[label] for label in lifecycle.active_traffic(actors, catalog)]
+                if args.batch_road_lifecycle and batch_aux is not None:
+                    active.append(batch_aux)
+                behavior._tm.actors = {**actors, **({'batch_aux': batch_aux} if batch_aux is not None else {})}
                 behavior._road_dict['probe-lane'].actors = active
                 for actor in list(behavior._actors_speed_perc):
                     if actor not in active:
@@ -203,7 +230,8 @@ def main():
                 behavior._set_actors_speed()
             recorder.apply_control_and_tick(client, actors['expert'])
             CarlaDataProvider.on_carla_tick()
-            source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch))
+            source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
+                                        behavior if args.batch_road_lifecycle and behavior is not None else None))
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -226,7 +254,8 @@ def main():
         behavior._tm = TrafficManagerSink(tm, survivor)
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
                                      behavior, 80, {'throttle': .4}, batch_aux)
-        source_batch_actor_id = batch_aux.id if batch_aux is not None else None
+        source_batch_actor_id = next((r['responses']['items'][1]['actor_id'] for r in batch_records
+                                      if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
         fixed_props.validate_current(world, guard)
         remove_batch_actor()
         prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog))
@@ -249,7 +278,7 @@ def main():
             provider_trace.next_id = observer.next_id = 0
         replay_recorder = mutation.MutationRecorder(world)
         replay_frames = []
-        for frame in journal['frames']:
+        for index, frame in enumerate(journal['frames']):
             replay_recorder.begin_tick(frame['control'])
             before = dict(actors)
             lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, planned['tm_config'],
@@ -259,6 +288,8 @@ def main():
                 recorder_recipe = frame['provider_batch']
                 replay_recorder.invoke('provider_batch', 'batch_aux', {'call_id': 0},
                                        lambda: batch_call(recorder_recipe))
+            if frame.get('batch_aux_destroy'):
+                remove_batch_actor(replay_recorder)
             for label, actor in actors.items():
                 if label not in replay_attributes:
                     replay_attributes[label] = dict(actor.attributes)
@@ -269,9 +300,23 @@ def main():
                 actor, value = actors[update['label']], update['speed']
                 replay_recorder.invoke('set_desired_speed', update['label'], {'actor_id': actor.id, 'speed': value},
                                        lambda: tm.set_desired_speed(actor, value))
+            if 'batch_aux_speed' in frame:
+                value = frame['batch_aux_speed']
+                replay_recorder.invoke('set_desired_speed', 'batch_aux', {'actor_id': batch_aux.id, 'speed': value},
+                                       lambda: tm.set_desired_speed(batch_aux, value))
             replay_recorder.apply_control_and_tick(client, actors['expert'])
             CarlaDataProvider.on_carla_tick()
-            replay_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch))
+            # The replay uses recorded speed calls rather than rerunning the road
+            # worker; reconstruct its limited membership for observation only.
+            if args.batch_road_lifecycle:
+                if behavior is None:
+                    raise RuntimeError('source road behavior unavailable')
+                road_active = [actors[label] for label in lifecycle.active_traffic(actors, catalog)]
+                if batch_aux is not None:
+                    road_active.append(batch_aux)
+                behavior._road_dict['probe-lane'].actors = road_active
+            replay_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
+                                        behavior if args.batch_road_lifecycle and index > 0 else None))
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         if args.include_batch:
@@ -313,11 +358,22 @@ def main():
                       source_suffix=source_suffix, replay_suffix=replay_suffix,
                       suffix_summary=summarize(source_suffix, replay_suffix))
         if args.include_batch:
-            report.update(source_batch_actor_id=source_batch_actor_id, replay_batch_actor_id=batch_aux.id,
+            replay_batch_actor_id = next(r['responses']['items'][1]['actor_id'] for r in batch_records
+                                         if r['kind'] == 'provider_batch_fix_end')
+            report.update(source_batch_actor_id=source_batch_actor_id, replay_batch_actor_id=replay_batch_actor_id,
                           batch_prefix_first_difference=next((i + 1 for i, (a, b) in enumerate(zip(source_frames, replay_frames))
                                   if a['batch_aux'] != b['batch_aux']), None),
                           batch_suffix_first_difference=next((i + 1 for i, (a, b) in enumerate(zip(source_suffix, replay_suffix))
-                                  if a['batch_aux'] != b['batch_aux']), None))
+                                  if a.get('batch_aux') != b.get('batch_aux')), None))
+            if args.batch_road_lifecycle:
+                distances = [frame['batch_aux_expert_center_distance'] for frame in source_frames
+                             if frame.get('batch_aux_expert_center_distance') is not None]
+                report.update(batch_aux_road_frames=sum(frame.get('batch_aux_road_member', False) for frame in source_frames),
+                              batch_aux_speed_operations=sum(row['operation'] == 'set_desired_speed' and row['label'] == 'batch_aux'
+                                                             for row in operations),
+                              batch_aux_destroy_tick=next((i + 1 for i, frame in enumerate(journal['frames'])
+                                                           if frame.get('batch_aux_destroy')), None),
+                              batch_aux_expert_min_center_distance=min(distances))
         print(json.dumps({key: report[key] for key in ('prefix_ticks', 'lifecycle_operations', 'tm_setting_operations', 'speed_operations',
                                                         'prefix_first_difference', 'suffix_summary')}, indent=2))
     except Exception as exc:

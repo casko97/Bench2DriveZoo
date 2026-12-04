@@ -1,5 +1,6 @@
 """Combine one explicitly recorded batch with a restricted controlled TM prefix."""
 import copy
+import math
 
 from .controlled_batch_replay import project as project_batch
 from .controlled_tm_settings_journal import SETTINGS, project_lifecycle_settings_speed
@@ -12,7 +13,7 @@ def project(capture, batch_records, actors, initial, initial_ids, tm_config, tm_
     ops, ticks = capture['operations'], capture['ticks']
     filtered = copy.deepcopy(capture)
     filtered['operations'], filtered['ticks'] = [], []
-    cursor, marker = 0, None
+    cursor, marker, auxiliary = 0, None, []
     for index, tick in enumerate(ticks):
         if not isinstance(tick, dict):
             raise ValueError('invalid tick')
@@ -21,7 +22,7 @@ def project(capture, batch_records, actors, initial, initial_ids, tm_config, tm_
             raise ValueError('invalid tick boundaries')
         adjusted = copy.deepcopy(tick)
         adjusted['operation_start'] = len(filtered['operations'])
-        phase = 'lifecycle'
+        phase, aux_speed_seen = 'lifecycle', False
         for sequence in range(start, end):
             row = ops[sequence]
             if not isinstance(row, dict) or row.get('sequence') != sequence:
@@ -36,8 +37,23 @@ def project(capture, batch_records, actors, initial, initial_ids, tm_config, tm_
                     raise ValueError('invalid batch marker')
                 marker = (index, row)
                 phase = 'batch'
+            elif (name in ('batch_aux_disable', 'batch_aux_destroy') or
+                  (name == 'set_desired_speed' and row.get('label') == 'batch_aux')):
+                if (row.get('label') != 'batch_aux' or row.get('error') is not None or
+                        row.get('frame_before') != tick.get('frame_before') or
+                        row.get('frame_after') != tick.get('frame_before')):
+                    raise ValueError('invalid auxiliary operation boundary')
+                if name == 'set_desired_speed':
+                    if aux_speed_seen:
+                        raise ValueError('duplicate auxiliary speed')
+                    phase, aux_speed_seen = 'speed', True
+                elif phase != 'lifecycle':
+                    raise ValueError('auxiliary lifecycle after settings or speed')
+                auxiliary.append((index, row))
             else:
                 if name == 'set_desired_speed':
+                    if aux_speed_seen:
+                        raise ValueError('other speed after auxiliary speed')
                     phase = 'speed'
                 elif name in SETTINGS:
                     if phase == 'speed':
@@ -69,6 +85,34 @@ def project(capture, batch_records, actors, initial, initial_ids, tm_config, tm_
     if len(base['frames']) != len(ticks):
         raise ValueError('invalid prefix projection')
     base['frames'][marker[0]]['provider_batch'] = recipe
-    base['schema'] = 'controlled-tm-settings-batch-prefix-v1'
+    aux_id = ends[0]['responses']['items'][1]['actor_id'] if auxiliary else None
+    disabled, destroyed, disable_sequence = False, False, None
+    by_tick = {}
+    for index, row in auxiliary:
+        if index < marker[0] or row['sequence'] <= marker[1]['sequence'] or destroyed:
+            raise ValueError('auxiliary operation outside actor lifetime')
+        name, arguments, response = row['operation'], row.get('arguments'), row.get('response')
+        if name == 'batch_aux_disable':
+            if disabled or arguments != {'actor_id': aux_id, 'enabled': False, 'tm_port': tm_port} or response != {'returned_none': True}:
+                raise ValueError('invalid auxiliary disable')
+            disabled = True
+            disable_sequence = row['sequence']
+            by_tick[index] = 'disabled'
+        elif name == 'batch_aux_destroy':
+            if (not disabled or by_tick.get(index) != 'disabled' or row['sequence'] != disable_sequence + 1 or
+                    arguments != {'actor_id': aux_id} or response != {'returned_bool': True}):
+                raise ValueError('invalid auxiliary destruction')
+            base['frames'][index]['batch_aux_destroy'] = True
+            destroyed = True
+        else:
+            if disabled or not isinstance(arguments, dict) or set(arguments) != {'actor_id', 'speed'} or arguments['actor_id'] != aux_id or response != {'returned_none': True}:
+                raise ValueError('invalid auxiliary speed')
+            speed = arguments['speed']
+            if type(speed) not in (int, float) or not math.isfinite(speed) or not 0 <= speed <= 90:
+                raise ValueError('invalid auxiliary speed value')
+            base['frames'][index]['batch_aux_speed'] = speed
+    if disabled and not destroyed:
+        raise ValueError('missing auxiliary destruction')
+    base['schema'] = 'controlled-tm-settings-batch-prefix-v2' if auxiliary else 'controlled-tm-settings-batch-prefix-v1'
     base['replayable_benchmark_journal'] = False
     return base

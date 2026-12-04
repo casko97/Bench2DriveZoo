@@ -52,3 +52,29 @@ def test_rejects_unlinked_or_wrong_order(monkeypatch, bad):
         records.append({'kind': 'trace_error'})
     with pytest.raises(ValueError):
         run(capture, records)
+
+
+def test_projects_auxiliary_speed_and_destroy_in_lifetime_order(monkeypatch):
+    capture, records, recipe = fixture()
+    records[1]['responses'] = {'items': [{'actor_id': 0}, {'actor_id': 42}]}
+    capture['operations'].append({'sequence': 2, 'operation': 'set_desired_speed', 'label': 'batch_aux',
+        'arguments': {'actor_id': 42, 'speed': 15.}, 'response': {'returned_none': True},
+        'frame_before': 10, 'frame_after': 10})
+    capture['operations'].extend([
+        {'sequence': 3, 'operation': 'batch_aux_disable', 'label': 'batch_aux',
+         'arguments': {'actor_id': 42, 'enabled': False, 'tm_port': 8600}, 'response': {'returned_none': True},
+         'frame_before': 11, 'frame_after': 11},
+        {'sequence': 4, 'operation': 'batch_aux_destroy', 'label': 'batch_aux',
+         'arguments': {'actor_id': 42}, 'response': {'returned_bool': True}, 'frame_before': 11, 'frame_after': 11}])
+    capture['ticks'][0]['operation_end'] = 3
+    capture['ticks'].append({'frame_before': 11, 'operation_start': 3, 'operation_end': 5})
+    monkeypatch.setattr(subject, 'project_batch', lambda *args, **kwargs: copy.deepcopy(recipe))
+    monkeypatch.setattr(subject, 'project_lifecycle_settings_speed', lambda filtered, *args:
+                        {'frames': [{}, {}]})
+    result = run(capture, records)
+    assert result['frames'][0]['batch_aux_speed'] == 15.
+    assert result['frames'][1]['batch_aux_destroy'] is True
+    assert result['schema'].endswith('-v2')
+    capture['operations'][4]['response'] = {'returned_bool': False}
+    with pytest.raises(ValueError, match='destruction'):
+        run(capture, records)
