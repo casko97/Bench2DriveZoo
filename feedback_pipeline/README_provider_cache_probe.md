@@ -30,4 +30,19 @@ python scripts/probe_provider_physics_restore.py --port 36000 --suffix-frames 20
   --confirm-dedicated-server --output /path/to/new-report.json
 ```
 
-The probe reloads Town02, changes settings, creates and drives an actor, and attempts cleanup. The next extension is to include a controlled road-actor update and a second vehicle while preserving explicit capture and tick ordering; autonomous Traffic Manager and complete ScenarioRunner state remain separate gaps.
+The probe reloads Town02, changes settings, creates and drives an actor, and attempts cleanup.
+
+## Two vehicles and a restricted road update
+
+`probe_road_update_physics_restore.py` extends the same-episode experiment to two manual vehicles. At a controlled boundary it saves both physics slots, both provider-cache entries and the restricted road membership. Each suffix step runs the actual ScenarioRunner `_update_road_actors` and `_set_actors_speed` methods, records desired-speed requests through a fake Traffic Manager sink, applies fixed manual controls to both vehicles, ticks and samples their state and provider entries. It restores the same actors, the provider entries and the road membership, then repeats the suffix. The route waypoint and remaining road-behavior parameters are manually supplied and held fixed, not reconstructed from a full behavior tree. The fake sink records desired speeds but does not control either vehicle.
+
+On 2026-12-04 a 20-frame Town02 run with `-CheckpointFixedNoSleep` matched all sampled fields, controls, provider entries, road percentages and desired-speed requests exactly for both vehicles. Both vehicles moved; the minimum sampled center-to-center distance was approximately 34.43 m. The generated report is stored as `outputs/feedback_closed_loop/road_update_physics_restore_probe_20261204/report.json`. This single isolated case does not cover interaction, collisions, live Traffic Manager behavior, sensors, world time, traffic lights, actor lifecycle, dynamic route updates or the rest of ScenarioRunner.
+
+Run with the same environment and dedicated server requirements as the single-vehicle probe:
+
+```sh
+python scripts/probe_road_update_physics_restore.py --port 36000 --suffix-frames 20 \
+  --confirm-dedicated-server --output /path/to/new-report.json
+```
+
+The next step is to test how a real Traffic Manager continuation interacts with this restored boundary; that requires the separately supported TM reconstruction approach and should not be inferred from the fake-sink result.
