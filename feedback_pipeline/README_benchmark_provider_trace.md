@@ -47,3 +47,5 @@ The machine-readable `provider_trace_comparison_28048_20261203.json` and per-run
 The benchmark evaluator's two generated checkpoint JSON files were moved from the temporary feedback worktree's `outputs/feedback_closed_loop/` to the main workspace's ignored `outputs/feedback_closed_loop/` after the runs. The launcher logs retain their original temporary paths. Both files report completed checkpoint progress.
 
 A separate opt-in wrapper now observes the direct `BackgroundBehavior._destroy_actor` method. See [the background trace notes](README_benchmark_background_trace.md); it does not retroactively identify callers in the earlier route trace or capture raw destruction responses.
+
+A later [controlled partial-batch probe](README_provider_partial_batch_probe.md) found that a failed command preceding a successful spawn can make the local provider cache the failed command's location for the returned actor until the next provider update. The earlier benchmark trace did not record raw batch responses, so it cannot establish whether a partial success occurred in that run.
