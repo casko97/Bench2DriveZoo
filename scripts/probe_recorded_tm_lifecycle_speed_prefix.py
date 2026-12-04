@@ -26,7 +26,7 @@ from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.reactive_road_compare import summarize
 from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
-from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, configure_road, continuation,
+from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, MultiTrafficManagerSink, configure_road, continuation,
                                                             provider_by_label, reset_provider)
 
 
@@ -86,17 +86,28 @@ def main():
                         help='record a controlled lights, lane-offset and ignore-settings sequence')
     parser.add_argument('--include-batch', action='store_true', help='include one traced partial provider batch')
     parser.add_argument('--batch-road-lifecycle', action='store_true', help='place batch actor on road, update speed, then destroy it')
+    parser.add_argument('--batch-road-reactive', action='store_true', help='keep the batch actor on the road for the continuation')
+    parser.add_argument('--stationary-expert', action='store_true', help='hold the expert stationary during the continuation')
+    parser.add_argument('--suffix-frames', type=int, default=80)
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
     if args.batch_road_lifecycle and not args.include_batch:
         parser.error('--batch-road-lifecycle requires --include-batch')
+    if args.batch_road_reactive and not args.batch_road_lifecycle:
+        parser.error('--batch-road-reactive requires --batch-road-lifecycle')
+    if args.stationary_expert and not args.batch_road_reactive:
+        parser.error('--stationary-expert requires --batch-road-reactive')
+    if not 1 <= args.suffix_frames <= 200:
+        parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
     actors, tm, catalog, batch_aux = {}, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
+              'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
+              'batch_road_reactive': args.batch_road_reactive,
               'limitations': ['only explicitly routed lifecycle, speed and control operations are recorded',
                   'provider membership is updated manually by this controlled harness',
                   'ScenarioRunner concurrency and external mutations are not intercepted',
@@ -152,7 +163,7 @@ def main():
                 blocked = actors['expert'].get_transform()
                 if args.batch_road_lifecycle:
                     waypoint = world.get_map().get_waypoint(actors['expert'].get_location())
-                    candidates = waypoint.next(15.)
+                    candidates = waypoint.previous(5.25) if args.batch_road_reactive else waypoint.next(15.)
                     if not candidates:
                         raise RuntimeError('missing forward waypoint for controlled batch actor')
                     free = candidates[0].transform
@@ -191,7 +202,7 @@ def main():
             sync_provider_actors(before, actors)
             if args.include_batch and index == 6:
                 recorder.invoke('provider_batch', 'batch_aux', {'call_id': 0}, batch_call)
-            if args.batch_road_lifecycle and index == 17:
+            if args.batch_road_lifecycle and not args.batch_road_reactive and index == 17:
                 remove_batch_actor(recorder)
             for label, actor in actors.items():
                 if label not in source_attributes:
@@ -245,15 +256,18 @@ def main():
         common.atomic_create(args.output_dir / 'source_observations.json', trace)
         common.atomic_create(args.output_dir / 'projected_journal.json', journal)
         source_ids = {name: actor.id for name, actor in actors.items()}
-        cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
+        cache_ids = list(source_ids.values()) + ([batch_aux.id] if args.batch_road_reactive else [])
+        cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, cache_ids), allow_nan=False))
         road = json.loads(json.dumps(capture_road_membership(behavior), allow_nan=False))
         survivor = actors['traffic_new']
         inputs = json.loads(json.dumps(capture_road_speed_inputs(behavior, survivor,
                     CarlaDataProvider.get_location(survivor), 1., CarlaDataProvider.get_velocity(actors['expert'])),
                     allow_nan=False))
-        behavior._tm = TrafficManagerSink(tm, survivor)
+        behavior._tm = (MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
+                        else TrafficManagerSink(tm, survivor))
+        expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
-                                     behavior, 80, {'throttle': .4}, batch_aux)
+                                     behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive)
         source_batch_actor_id = next((r['responses']['items'][1]['actor_id'] for r in batch_records
                                       if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
         fixed_props.validate_current(world, guard)
@@ -337,13 +351,16 @@ def main():
             raise RuntimeError('recorded prefix observations differ')
         target_ids = {name: actor.id for name, actor in actors.items()}
         mapping = {source_ids[name]: actors[name] for name in source_ids}
+        if args.batch_road_reactive:
+            mapping[source_batch_actor_id] = batch_aux
         restore_provider_cache(CarlaDataProvider, cache, mapping, carla)
         restored, _, _, _ = build_road_speed_probe(inputs, BackgroundBehavior, carla, actors['expert'])
         restore_road_membership(restored, road, mapping)
         restored._map, restored._lane_width_threshold, restored.debug = world.get_map(), 2.25, False
-        restored._tm = TrafficManagerSink(tm, actors['traffic_new'])
+        restored._tm = (MultiTrafficManagerSink(tm, actors['traffic_new'], batch_aux) if args.batch_road_reactive
+                        else TrafficManagerSink(tm, actors['traffic_new']))
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
-                                     restored, 80, {'throttle': .4}, batch_aux)
+                                     restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive)
         operations = trace['operations']
         report.update(source_initial_actor_ids=source_initial_ids, replay_initial_actor_ids=replay_initial_ids,
                       source_boundary_actor_ids=source_ids, replay_boundary_actor_ids=target_ids,

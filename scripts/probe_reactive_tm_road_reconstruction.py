@@ -34,6 +34,20 @@ class TrafficManagerSink:
         return self.tm.set_desired_speed(actor, speed)
 
 
+class MultiTrafficManagerSink:
+    """Record desired-speed calls for two explicitly identified road actors."""
+    def __init__(self, tm, traffic, auxiliary):
+        self.tm, self.actor_ids, self.calls = tm, {traffic.id, auxiliary.id}, []
+        if len(self.actor_ids) != 2:
+            raise ValueError('road actors must be distinct')
+
+    def set_desired_speed(self, actor, speed):
+        if actor.id not in self.actor_ids:
+            raise RuntimeError('unexpected traffic actor')
+        self.calls.append((actor.id, speed))
+        return self.tm.set_desired_speed(actor, speed)
+
+
 def reset_provider(world, actors):
     # This is a private process with no other provider users. No pool entries
     # are installed; actor creation and lifetime belong to the CARLA backend.
@@ -74,7 +88,7 @@ def configure_road(world, ego, traffic, tm):
     return behavior
 
 
-def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None):
+def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False):
     output = []
     for _ in range(count):
         location = CarlaDataProvider.get_location(actors['traffic'])
@@ -84,9 +98,19 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
         behavior._tm.calls.clear()
         behavior._update_road_actors()
         behavior._set_actors_speed()
-        if len(behavior._tm.calls) != 1:
-            raise RuntimeError('unexpected desired-speed commands')
-        percentage, desired_speed = behavior._actors_speed_perc[actors['traffic']], behavior._tm.calls[0]
+        if extra_road_actor:
+            if extra_actor is None:
+                raise RuntimeError('missing auxiliary road actor')
+            calls = behavior._tm.calls
+            if len(calls) != 2 or {item[0] for item in calls} != {actors['traffic'].id, extra_actor.id}:
+                raise RuntimeError('unexpected desired-speed commands')
+            speeds = dict(calls)
+            desired_speed = speeds[actors['traffic'].id]
+        else:
+            if len(behavior._tm.calls) != 1:
+                raise RuntimeError('unexpected desired-speed commands')
+            desired_speed = behavior._tm.calls[0]
+        percentage = behavior._actors_speed_perc[actors['traffic']]
         sampled = record_step(client, world, actors, expert_control)
         CarlaDataProvider.on_carla_tick()
         row = {'states': sampled['states'], 'traffic_control': sampled['traffic_control'],
@@ -97,6 +121,10 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
             from scripts.probe_provider_batch_reconstruction import sample as sample_batch_actor
             row['batch_aux'] = {'state': sample_batch_actor(extra_actor),
                                 'provider': provider_by_label({'aux': extra_actor})['aux']}
+            if extra_road_actor:
+                row['batch_aux'].update(road_percentage=behavior._actors_speed_perc[extra_actor],
+                                        desired_speed=speeds[extra_actor.id],
+                                        ego_center_distance_m=extra_actor.get_location().distance(actors['expert'].get_location()))
         output.append(row)
     return output
 

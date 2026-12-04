@@ -93,3 +93,42 @@ python scripts/probe_recorded_tm_lifecycle_speed_prefix.py \
   --port 36000 --tm-port 8600 --include-settings --include-batch \
   --batch-road-lifecycle --confirm-dedicated-server --output-dir /path/to/new-output
 ```
+
+## Longer reactive-road continuation
+
+`--batch-road-reactive` (with the batch and road-lifecycle options) keeps the
+batch-created actor alive at the prefix boundary. The actor is placed about
+5.25 m behind the expert, in the same synthetic road membership as the other
+traffic. The boundary captures its provider-cache entry and membership; a
+fresh-world replay remaps its new actor ID and restores those restricted fields.
+The continuation calls the real road-speed methods for both road actors and
+samples the batch actor's controls, physics, desired-speed request and cached
+provider values. `--suffix-frames` selects up to 200 ticks. `--stationary-expert`
+holds the expert's brake throughout the continuation; without it the expert
+uses throttle 0.4. The batch actor remains alive through the continuation and
+is cleaned up afterward.
+
+On 2026-12-04 the moving- and stationary-expert experiments at
+`outputs/feedback_closed_loop/batch_road_reactive_moving_20261204/` and
+`outputs/feedback_closed_loop/batch_road_reactive_stationary_20261204/`
+each reproduced their 21-tick prefix and 160-tick continuation exactly in the
+sampled fields. Their projected prefix journals and sampled source prefixes
+also matched each other. In the generated comparison
+`outputs/feedback_closed_loop/batch_road_reactive_stationary_20261204/expert_comparison.json`,
+the batch actor's controls first differed at continuation tick 50: throttle
+0.85 with the moving expert versus brake 1.0 with the stationary expert. The
+batch actor traveled approximately 10.99 m in the moving case and 0.001 m in
+the stationary case. This is evidence of a response in this controlled scene;
+the sampled minimum center distance of 5.25 m does not establish a collision
+outcome, and equal sampled prefixes do not prove equal hidden simulator state.
+The runs use fresh episodes, a manually controlled expert and a synthetic road
+membership, not a restored Bench2Drive event or a policy rollout.
+
+```sh
+python scripts/probe_recorded_tm_lifecycle_speed_prefix.py --port 36000 --tm-port 8600 \
+  --include-settings --include-batch --batch-road-lifecycle --batch-road-reactive \
+  --suffix-frames 160 --confirm-dedicated-server --output-dir /path/to/moving
+# Repeat with --stationary-expert and a different output directory.
+python scripts/compare_batch_road_responses.py --moving /path/to/moving \
+  --stationary /path/to/stationary --output /tmp/response-comparison.json
+```
