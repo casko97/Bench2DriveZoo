@@ -12,4 +12,21 @@ Run the probe with the local ScenarioRunner, matching CARLA egg and CARLA Python
 python scripts/probe_background_speed_state.py --output /path/to/new-report.json
 ```
 
-The next meaningful extension is to test restoration at an actual behavior update boundary in a controlled scene, including the state that can change these percentages before the speed method executes. That requires an explicit boundary and verified actor correspondence, and should remain separate from any claim of full benchmark reconstruction.
+## Recording real method-boundary inputs
+
+For an experimental benchmark run, `FEEDBACK_DETERMINISM_TRACE=1`, `FEEDBACK_BACKGROUND_TM_TRACE=1` and `FEEDBACK_BACKGROUND_SPEED_TRACE=1` wrap the real `_set_actors_speed` method. The wrapper captures its speed-state inputs immediately before the method, along with a thread ID, observed frame and source hash, then emits an end record. The TM proxy also records thread IDs. Invalid snapshots and context reads produce trace errors. The wrapper adds observations and may change timing; it does not freeze other threads or provide an atomic simulator snapshot.
+
+After the run, `compare_benchmark_background_speed_trace.py` requires a complete trace with both modes recorded as enabled and a matching current method source hash. It restores each captured subset into an otherwise uninitialized behavior with synthetic remapped actors and a fake TM, runs the actual method offline and compares its commands in order to the same-thread TM calls observed inside that method boundary. It reports unmatched or malformed calls, method errors and command mismatches. Configure `PYTHONPATH` with local ScenarioRunner, the matching CARLA egg and CARLA Python agents, then run:
+
+```sh
+python scripts/compare_benchmark_background_speed_trace.py /path/to/determinism_trace.jsonl \
+  --output /path/to/new-comparison.json
+```
+
+Even if all commands match, this is not CARLA replay: it does not reconstruct the state before `update()`, prove the commands were applied, or restore TM, simulator or other ScenarioRunner state. A later controlled experiment must capture the state needed before the preceding update steps and validate actor correspondence and an explicit tick boundary.
+
+## Town02 boundary experiment
+
+On 2026-12-04 a seeded VAD run of route 28048 completed with both experimental tracers enabled. Its complete trace had no dropped records or recorded trace errors. The recorded and current `_set_actors_speed` source hashes matched. The offline comparison matched all 599 observed desired-speed commands across 320 paired method calls; 136 calls contained actors and 184 had empty actor lists. No compared method or TM call reported an error, and all sampled begin/end frame numbers were equal. Equal frame samples are not proof that the reads were atomic.
+
+The result uses the actual ScenarioRunner method but synthetic target actors and a fake TM. It establishes command reproduction for these captured inputs, not recreation of the preceding behavior update or simulator state. This run produced no accepted feedback trigger, event window or simulator checkpoint. The trace, `speed_comparison.json`, `tm_summary.json` and sampled original-rollout video are under `outputs/feedback_closed_loop/background_speed_trace_28048_20261204/`. The video repeats source images saved every ten 0.05-second frames at 20 fps. The benchmark checkpoint JSON was moved into that directory after completion; the launcher log retains the original path.

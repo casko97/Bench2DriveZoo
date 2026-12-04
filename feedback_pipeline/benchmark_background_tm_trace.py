@@ -70,6 +70,7 @@ class BackgroundTrafficManagerTrace:
                         call_id = tracer.next_id
                         tracer.next_id += 1
                     tracer._emit('background_tm_begin', call_id=call_id, method=name,
+                                 thread_id=threading.get_ident(),
                                  args=tracer._serialize(args),
                                  kwargs={key: tracer._serialize(value) for key, value in kwargs.items()},
                                  **tracer._context())
@@ -83,6 +84,7 @@ class BackgroundTrafficManagerTrace:
                         raise
                     finally:
                         tracer._emit('background_tm_end', call_id=call_id, method=name,
+                                     thread_id=threading.get_ident(),
                                      result=tracer._serialize(result), method_error=error,
                                      **tracer._context())
                 return call

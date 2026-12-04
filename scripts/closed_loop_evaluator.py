@@ -48,6 +48,12 @@ if background_tm_option not in ('0', '1'):
 if background_tm_option == '1' and not trace_enabled:
     raise RuntimeError('Background TM tracing requires determinism tracing')
 background_tm_enabled = trace_enabled and background_tm_option == '1'
+background_speed_option = os.environ.get('FEEDBACK_BACKGROUND_SPEED_TRACE', '0') if feedback_mode else '0'
+if background_speed_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_BACKGROUND_SPEED_TRACE must be 0 or 1')
+if background_speed_option == '1' and not background_tm_enabled:
+    raise RuntimeError('Background speed tracing requires determinism and background TM tracing')
+background_speed_enabled = background_tm_enabled and background_speed_option == '1'
 if background_trace_enabled and background_rpc_enabled:
     raise RuntimeError('Background boundary and RPC tracing cannot be enabled together')
 parked_trace_option = os.environ.get('FEEDBACK_PARKED_MUTATION_TRACE', '0') if trace_enabled else '0'
@@ -187,6 +193,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 parked_mutation_trace=parked_trace_enabled,
                 background_rpc_trace=background_rpc_enabled,
                 background_tm_trace=background_tm_enabled,
+                background_speed_trace=background_speed_enabled,
+                background_speed_source_sha256=(background_speed_trace.source_sha256 if background_speed_enabled else None),
                 background_rpc_source_sha256=(background_rpc_trace.source_sha256 if background_rpc_enabled else None))
         if window_config is not None or benchmark_trace is not None:
             agent = self._agent_wrapper._agent
@@ -353,6 +361,11 @@ if benchmark_trace is not None:
         from Bench2DriveZoo.feedback_pipeline.benchmark_background_tm_trace import BackgroundTrafficManagerTrace
         background_tm_trace = BackgroundTrafficManagerTrace(benchmark_trace, trace_context)
         background_tm_trace.install(BackgroundBehavior)
+    if background_speed_enabled:
+        from srunner.scenarios.background_activity import BackgroundBehavior
+        from Bench2DriveZoo.feedback_pipeline.benchmark_background_speed_trace import BackgroundSpeedTrace
+        background_speed_trace = BackgroundSpeedTrace(benchmark_trace, trace_context)
+        background_speed_trace.install(BackgroundBehavior)
 
 instrument(AgentWrapper, '__call__', 'agent_total')
 instrument(SensorInterface, 'get_data', 'sensor_wait')
