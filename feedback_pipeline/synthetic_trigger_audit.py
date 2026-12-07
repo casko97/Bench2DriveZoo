@@ -1,7 +1,21 @@
 """Validate the controlled synthetic callback against captured source frames."""
 import math
+import re
 
 from .controlled_reactive_boundary import SCHEMA, digest, validate_boundary
+
+
+def candidate_filenames(report):
+    """Accept only known local candidate names, with no duplicates or path traversal."""
+    entries = report.get('trigger_candidates')
+    if not isinstance(entries, list) or not entries or any(not isinstance(item, dict) for item in entries):
+        raise ValueError('invalid controlled candidate file list')
+    names = [entry.get('file') for entry in entries]
+    if (any(not isinstance(name, str) or not (name in ('controlled_boundary.json', 'earlier_controlled_boundary.json')
+            or re.fullmatch(r'controlled_boundary_offset_[1-7]\.json', name)) for name in names)
+            or len(set(names)) != len(names)):
+        raise ValueError('invalid controlled candidate file list')
+    return names
 
 
 def audit_synthetic_trigger(report, event, boundary, source_rows, prefix_count, candidate_records=None):

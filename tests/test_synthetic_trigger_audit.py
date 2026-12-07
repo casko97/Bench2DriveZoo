@@ -2,7 +2,7 @@ import pytest
 from copy import deepcopy
 
 from feedback_pipeline.controlled_reactive_boundary import digest, make_boundary
-from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
+from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger, candidate_filenames
 
 
 def sample():
@@ -79,3 +79,35 @@ def test_audits_selected_earlier_candidate():
     records = {'earlier_controlled_boundary.json': earlier, 'controlled_boundary.json': later}
     result = audit_synthetic_trigger(report, event, earlier, rows, 1, records)
     assert result['boundary_frame'] == 9 and result['candidate_count'] == 2
+
+
+def test_selects_middle_of_three_candidates_and_checks_all_digests():
+    report, event, latest, rows = sample()
+    middle, first = deepcopy(latest), deepcopy(latest)
+    middle['frame'], middle['elapsed_seconds'] = 9, .45
+    first['frame'], first['elapsed_seconds'] = 8, .4
+    rows[:0] = [{'frame': 8, 'elapsed_seconds': .4}, {'frame': 9, 'elapsed_seconds': .45}]
+    event['_checkpoint'].update(frame=9, sha256=digest(middle), simulation_time_seconds=.45,
+                                actual_before_seconds=.15)
+    report.update(trigger_scope='synthetic callback with explicitly captured controlled candidates',
+                  trigger_selected_frame=9, trigger_requested_before_seconds=.12,
+                  trigger_actual_before_seconds=.15, selected_boundary_sha256=digest(middle))
+    records = {'controlled_boundary_offset_2.json': first, 'controlled_boundary_offset_1.json': middle,
+               'controlled_boundary.json': latest}
+    report['trigger_candidates'] = [dict(frame=value['frame'], elapsed_seconds=value['elapsed_seconds'],
+                                         sha256=digest(value), file=name) for name, value in records.items()]
+    assert len(candidate_filenames(report)) == 3
+    assert audit_synthetic_trigger(report, event, middle, rows, 2, records)['boundary_frame'] == 9
+    report['trigger_requested_before_seconds'] = .1
+    with pytest.raises(ValueError, match='latest eligible'):
+        audit_synthetic_trigger(report, event, middle, rows, 2, records)
+    report['trigger_requested_before_seconds'] = .18
+    with pytest.raises(ValueError, match='timing'):
+        audit_synthetic_trigger(report, event, middle, rows, 2, records)
+
+
+@pytest.mark.parametrize('name', ['../controlled_boundary.json', 'controlled_boundary_offset_8.json',
+                                  'controlled_boundary_offset_01.json', None])
+def test_candidate_filenames_rejects_unexpected_paths(name):
+    with pytest.raises(ValueError, match='candidate file list'):
+        candidate_filenames({'trigger_candidates': [{'file': name}]})

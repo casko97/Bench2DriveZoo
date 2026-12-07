@@ -125,6 +125,8 @@ def main():
                         help='minimum pre-trigger lookback for the controlled boundary candidate')
     parser.add_argument('--earlier-candidate-ticks', type=int, default=0,
                         help='also capture one candidate 1–7 prefix ticks before the replayable boundary')
+    parser.add_argument('--additional-candidate-ticks', type=int, action='append', default=[],
+                        help='capture an additional candidate 1–7 ticks before the final boundary; repeatable')
     parser.add_argument('--prefix-extra-ticks', type=int, default=0,
                         help='extend the controlled prefix by up to 20 event-free ticks')
     args = parser.parse_args()
@@ -154,6 +156,10 @@ def main():
         parser.error('--trigger-lookback-seconds must be finite and nonnegative')
     if not 0 <= args.earlier_candidate_ticks <= 7 or (args.earlier_candidate_ticks and args.synthetic_trigger_after_ticks is None):
         parser.error('--earlier-candidate-ticks requires a synthetic trigger and must be between 0 and 7')
+    offsets = args.additional_candidate_ticks
+    if (any(not 1 <= offset <= 7 for offset in offsets) or len(set(offsets)) != len(offsets) or
+            args.earlier_candidate_ticks in offsets or (offsets and args.synthetic_trigger_after_ticks is None)):
+        parser.error('additional candidate offsets must be distinct, between 1 and 7, and require a synthetic trigger')
     if not 0 <= args.prefix_extra_ticks <= 20:
         parser.error('--prefix-extra-ticks must be between 0 and 20')
     if args.vad_prefix_control and not args.vad_checkpoint:
@@ -410,7 +416,8 @@ def main():
                 if not args.vad_prefix_control and index + 1 < len(planned['frames']):
                     # The policy proposed an action, but the next scripted action is applied.
                     agent.prev_control_cache[-1] = carla.VehicleControl(**planned['frames'][index + 1]['control'])
-            if args.earlier_candidate_ticks and index == len(planned['frames']) - 1 - args.earlier_candidate_ticks:
+            offset = len(planned['frames']) - 1 - index
+            if offset and (offset == args.earlier_candidate_ticks or offset in args.additional_candidate_ticks):
                 partial = project_with_batch(recorder.export(), batch_records, planned['actors'], planned['initial'],
                     source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
                 snapshot = world.get_snapshot()
@@ -428,9 +435,11 @@ def main():
                 if world.get_snapshot().frame != snapshot.frame:
                     raise RuntimeError('world advanced during earlier candidate capture')
                 candidate = backend.add(earlier)
-                common.atomic_create(args.output_dir / 'earlier_controlled_boundary.json', earlier)
+                candidate_file = ('earlier_controlled_boundary.json' if offset == args.earlier_candidate_ticks
+                                  else 'controlled_boundary_offset_{}.json'.format(offset))
+                common.atomic_create(args.output_dir / candidate_file, earlier)
                 trigger_candidates.append({'frame': candidate.frame, 'elapsed_seconds': candidate.elapsed_seconds,
-                                           'sha256': candidate.sha256, 'file': 'earlier_controlled_boundary.json'})
+                                           'sha256': candidate.sha256, 'file': candidate_file})
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -557,7 +566,11 @@ def main():
             if boundary_digest(durable) != expected_digest:
                 raise RuntimeError('controlled boundary changed after capture')
             if earlier_selected:
-                earlier_stored = validate_boundary(json.loads((args.output_dir / 'earlier_controlled_boundary.json').read_text()))
+                selected_files = [entry['file'] for entry in trigger_candidates
+                                  if entry['frame'] == selected['frame'] and entry['sha256'] == expected_digest]
+                if len(selected_files) != 1:
+                    raise RuntimeError('selected boundary has no unique candidate file')
+                earlier_stored = validate_boundary(json.loads((args.output_dir / selected_files[0]).read_text()))
                 if boundary_digest(earlier_stored) != expected_digest:
                     raise RuntimeError('earlier boundary file differs from selected candidate')
                 bridge = prepare_bridge(durable, stored)

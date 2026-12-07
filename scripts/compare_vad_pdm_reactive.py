@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, validate_vad_prefix_decisions
 from feedback_pipeline.policy_control_comparison import compare_policy_controls
 from feedback_pipeline.controlled_control_observation import summarize_control_observations
-from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
+from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger, candidate_filenames
 from feedback_pipeline.earlier_policy_alignment import selected_source_rows
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
@@ -74,14 +74,18 @@ def compare(run_dir, video):
     if 'trigger_scope' in report:
         candidates = None
         if 'trigger_candidates' in report:
-            allowed = {'controlled_boundary.json', 'earlier_controlled_boundary.json'}
-            names = [entry.get('file') for entry in report['trigger_candidates']]
-            if not names or len(set(names)) != len(names) or any(name not in allowed for name in names):
-                raise ValueError('invalid controlled candidate file list')
+            names = candidate_filenames(report)
             candidates = {name: load(name) for name in names}
-        selected_file = 'earlier_controlled_boundary.json' if earlier else 'controlled_boundary.json'
+        selected_file = ('earlier_controlled_boundary.json' if earlier else 'controlled_boundary.json')
+        if candidates is not None:
+            matches = [value for value in candidates.values() if value.get('frame') == report.get('trigger_selected_frame')]
+            if len(matches) != 1:
+                raise ValueError('selected controlled candidate is missing or ambiguous')
+            selected_boundary = matches[0]
+        else:
+            selected_boundary = load(selected_file)
         trigger = audit_synthetic_trigger(report, load('synthetic_trigger_selection.json'),
-                                          load(selected_file), all_source, prefix, candidates)
+                                          selected_boundary, all_source, prefix, candidates)
     observed_control_summary = None
     if 'ego_control_observations' in report:
         observed_control_summary = {}

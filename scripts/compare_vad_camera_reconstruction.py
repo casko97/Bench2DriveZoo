@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.camera_marker_check import rotation_axes
 from feedback_pipeline.vad_camera_marker import NAMES
-from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
+from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger, candidate_filenames
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
 
@@ -63,10 +63,7 @@ def compare(run_dir, video_path):
         raise ValueError('camera frame counts do not match run report')
     trigger = None
     if 'trigger_scope' in run:
-        names = [entry.get('file') for entry in run.get('trigger_candidates', [])]
-        allowed = {'controlled_boundary.json', 'earlier_controlled_boundary.json'}
-        if not names or len(set(names)) != len(names) or any(name not in allowed for name in names):
-            raise ValueError('invalid controlled candidate file list')
+        names = candidate_filenames(run)
         candidates = {name: json.loads((run_dir / name).read_text()) for name in names}
         chosen = next((value for value in candidates.values() if value['frame'] == run.get('trigger_selected_frame')), None)
         source_navigation = json.loads((run_dir / 'source_navigation.json').read_text())

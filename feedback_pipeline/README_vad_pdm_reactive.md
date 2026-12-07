@@ -161,3 +161,30 @@ and final separation was 2.11 m. The video marks the synthetic callback.
 These are not safety or preference scores. Initial settling and the first
 prefix tick are scripted; this remains a synthetic route and trigger, not a
 full benchmark event or complete simulator checkpoint.
+
+## Several controlled candidates
+
+The probe also accepts repeatable `--additional-candidate-ticks N` options,
+where each distinct offset is 1–7 ticks before the final controlled boundary.
+They can be combined with `--earlier-candidate-ticks`, provided the offsets
+are distinct, and require a synthetic trigger. For example, offsets 7, 5 and
+3 plus the final boundary give four candidates; the existing trigger buffer
+selects the most recent candidate at least the requested lookback before the
+callback. The audit checks the timing, source frame and digest of every
+candidate, including unselected ones, and the reconstruction reloads the
+selected candidate rather than assuming a particular filename.
+
+These are explicit captures within the controlled prefix, not automatic
+rolling capture throughout a Bench2Drive run. The same partial journal and
+scenario-state limitations apply; they do not enable benchmark checkpointing.
+
+In `outputs/feedback_closed_loop/vad_pdm_multi_candidate_20261207/`, the
+controlled run captured four candidates at offsets 7, 5, 3 and 0 ticks. A
+synthetic callback selected the offset-5 candidate, 1.25 seconds before the
+callback. The audit verified all candidate digests and selected the latest
+eligible frame. The reconstructed sampled prefix and boundary navigation
+matched; the video covers 1.00 second of VAD history and 3.00 seconds of VAD
+and PDM continuation. It decoded and checked 972 camera images, and the 60
+requested controls per branch matched the next-frame CARLA readings. The video
+is `vad_pdm_multi_candidate.mp4`. The two policies produced different
+trajectories, as expected; this is not a safety or preference evaluation.
