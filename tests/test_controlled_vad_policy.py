@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions
+from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions, validate_boundary_navigation
 
 
 def captures(tmp_path):
@@ -49,3 +49,13 @@ def test_continuation_controls_come_from_preceding_observations():
         validate_applied_decisions(decisions, list(reversed(actions)), rows)
     with pytest.raises(ValueError, match='observation frames'):
         validate_applied_decisions(decisions[:-1] + [{'frame': 4, 'action': actions[-1]}], actions, rows)
+
+
+def test_boundary_navigation_rejects_mismatch():
+    source = {'frame': 5, 'phase': 'prefix', 'GPS': {'values': [1, 2, 3]},
+              'IMU': {'values': [0] * 7}, 'speed_mps': 1.5}
+    replay = {**source, 'frame': 99}
+    validate_boundary_navigation(source, replay, 99)
+    replay['speed_mps'] = 1.6
+    with pytest.raises(ValueError, match='boundary navigation'):
+        validate_boundary_navigation(source, replay, 99)

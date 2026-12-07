@@ -1,0 +1,66 @@
+# Controlled VAD and PDM-Lite with reactive traffic
+
+`probe_recorded_tm_lifecycle_speed_prefix.py` accepts `--pdm-python` in
+addition to `--vad-checkpoint`. The source uses VAD for its continuation after
+a scripted warm-up prefix. The reconstruction then checks that the recorded
+prefix mutations, sampled state and actor attributes match, restores the
+controlled road membership and provider cache, and uses PDM-Lite for the
+continuation. The same synthetic route, six camera configurations and seeded
+navigation sensors are used on both branches. The live traffic manager and the
+restricted road-speed behavior continue to react independently to each ego.
+
+PDM runs in an isolated Garage environment because its ScenarioRunner provider
+differs from Bench2Drive's. Its client subscribes to the fresh CARLA episode
+before replayed prefix ticks so its local streamed snapshot is populated. At
+the boundary the worker registers the selected controlled actors, initializes
+the expert with the saved route and an explicitly empty scenario list, and
+checks the world frame. A private socket carries one frame-tagged IMU sample
+and one PDM control at a time; the reconstruction process owns world ticks.
+The worker checks its world frame before and after each policy call. Its
+provider is independent of, and is not a serialization of, the source provider.
+
+This is a controlled synthetic experiment, not a restored Bench2Drive event,
+full scenario state, native simulator checkpoint, collision validation, or
+training data. The prefix is scripted; PDM does not run before the boundary.
+Navigation uses synchronously sampled speed, not the leaderboard's threaded
+speedometer. The source and PDM continuations are expected to diverge.
+
+Use the same dedicated rendered server and environment as the VAD reactive
+probe, with the isolated PDM environment and pinned clean Garage checkout:
+
+```sh
+python scripts/probe_recorded_tm_lifecycle_speed_prefix.py --port 36000 --tm-port 8600 \
+  --include-settings --include-batch --batch-road-lifecycle --batch-road-reactive \
+  --record-vad-cameras --record-navigation --suffix-frames 60 \
+  --vad-checkpoint /path/to/vad_b2d_base.pth --pdm-python /path/to/pdm-venv/bin/python \
+  --confirm-dedicated-server --output-dir /path/to/run
+python scripts/compare_vad_pdm_reactive.py --run-dir /path/to/run \
+  --video /path/to/run/vad_pdm_six_cameras.mp4 --output /path/to/run/comparison.json
+```
+
+The comparison command checks branch timing, boundary navigation, the
+observation-to-control correspondence, and all image digests before reporting
+trajectory differences. The video labels the scripted warm-up and leaves the
+PDM panels blank until the boundary. It is not a safety or preference score.
+
+## Controlled result on 2026-12-07
+
+The run in `outputs/feedback_closed_loop/vad_pdm_reactive_20261207/` recorded
+21 scripted prefix observations and 60 continuation ticks (3 seconds) per
+branch. The sampled reconstructed prefix and boundary navigation matched. The
+camera audit decoded and digest-checked all 972 source and reconstructed PNGs,
+and the controls were aligned with the preceding observations.
+
+The maximum ego position separation was 4.92 m, and the final separation was
+4.76 m. Between the first and last continuation samples, VAD moved 9.80 m and
+PDM moved 14.56 m. The survivor traffic actor's sampled state and TM controls
+matched in the two branches. The auxiliary batch actor's sampled state first
+differed at continuation tick 25, its maximum position separation was 1.31 m,
+and the maximum difference in commanded road speed was 0.37 km/h. This single
+comparison shows different observed traffic trajectories, but does not by itself
+prove their cause or establish general repeatability.
+
+The full comparison, lossless sensor images, control logs and H.264 video are
+saved in the output directory. In this recorded run, the navigation boundary
+check was performed by the comparison audit after the run; the current probe
+also checks it before starting PDM.

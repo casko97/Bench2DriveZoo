@@ -29,7 +29,8 @@ from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
-from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions
+from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions, validate_boundary_navigation
+from feedback_pipeline.pdm_worker_client import PdmWorkerClient
 from feedback_pipeline.vad_camera_marker import load_vad_cameras, load_vad_navigation, validate_spawned_camera_attributes
 from feedback_pipeline.reactive_road_compare import summarize
 from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
@@ -101,6 +102,7 @@ def main():
     camera_group.add_argument('--record-vad-cameras', action='store_true', help='record the six full-resolution VAD RGB cameras')
     parser.add_argument('--record-navigation', action='store_true', help='also record seeded GNSS, IMU and sampled speed')
     parser.add_argument('--vad-checkpoint', type=Path, help='use VAD for the controlled continuation')
+    parser.add_argument('--pdm-python', type=Path, help='run PDM-Lite in its isolated Python environment after reconstruction')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -117,13 +119,15 @@ def main():
         parser.error('--record-navigation requires --record-vad-cameras')
     if args.vad_checkpoint and (not args.record_navigation or not args.batch_road_reactive or args.stationary_expert):
         parser.error('--vad-checkpoint requires reactive traffic, VAD cameras and navigation, and a moving expert')
+    if args.pdm_python and not args.vad_checkpoint:
+        parser.error('--pdm-python requires a VAD source and its recorded route')
     if not 1 <= args.suffix_frames <= 200:
         parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog, batch_aux, cameras, navigation, agent, overlay = {}, None, None, None, None, None, None, None
+    actors, tm, catalog, batch_aux, cameras, navigation, agent, overlay, pdm_worker = {}, None, None, None, None, None, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
               'batch_road_reactive': args.batch_road_reactive,
@@ -413,6 +417,14 @@ def main():
         if (world.id == source_episode or fixed_props.canonical(guard['records']) != source_props or
                 common.fingerprint('Town02') != identity):
             raise RuntimeError('fresh episode, selected assets or fixed props differ')
+        if args.pdm_python:
+            if not args.pdm_python.is_file():
+                raise ValueError('PDM Python executable does not exist')
+            # Subscribe before warmup and prefix ticks: a fresh synchronous CARLA
+            # client has no current streamed snapshot until a tick arrives.
+            pdm_worker = PdmWorkerClient(args.pdm_python.absolute(),
+                Path(__file__).resolve().parent / 'pdm_reactive_worker.py', port=args.port, tm_port=args.tm_port,
+                episode_id=world.id, log_path=args.output_dir / 'pdm_worker.log')
         if record_cameras:
             cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras',
                                               capture_metadata=args.record_vad_cameras, camera_configs=vad_configs)
@@ -502,10 +514,44 @@ def main():
         restored._map, restored._lane_width_threshold, restored.debug = world.get_map(), 2.25, False
         restored._tm = (MultiTrafficManagerSink(tm, actors['traffic_new'], batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, actors['traffic_new']))
+        pdm_decisions = []
+        if args.pdm_python:
+            snapshot = world.get_snapshot()
+            source_boundary_nav, replay_boundary_nav = source_navigation['frames'][len(journal['frames']) - 1], navigation.rows[-1]
+            validate_boundary_navigation(source_boundary_nav, replay_boundary_nav, snapshot.frame)
+            pdm_worker.initialize(ego_id=actors['expert'].id,
+                actor_ids=[actor.id for actor in actors.values()] + [batch_aux.id],
+                route=args.output_dir.resolve() / 'vad_route.json', frame=snapshot.frame)
+            if world.get_snapshot().frame != snapshot.frame:
+                raise RuntimeError('world advanced during PDM worker startup')
+            report.update(replay_policy='PDM-Lite', pdm_provenance=pdm_worker.provenance,
+                          comparison_scope='controlled VAD source versus PDM-Lite continuation',
+                          pdm_boundary_navigation_exact=True)
+
+        def pdm_control(index):
+            snapshot = world.get_snapshot()
+            if len(pdm_decisions) != index or navigation.rows[-1]['frame'] != snapshot.frame:
+                raise RuntimeError('PDM observation is not the expected world frame')
+            imu = navigation.rows[-1]['IMU']
+            if imu['frame'] != snapshot.frame:
+                raise RuntimeError('PDM IMU is not aligned to the world frame')
+            action = pdm_worker.step(snapshot.frame, snapshot.timestamp.elapsed_seconds, imu['values'])
+            if world.get_snapshot().frame != snapshot.frame:
+                raise RuntimeError('world advanced during PDM inference')
+            pdm_decisions.append({'frame': snapshot.frame, 'action': action})
+            if len(pdm_decisions) % 10 == 0:
+                print('PDM decisions: {}'.format(len(pdm_decisions)), flush=True)
+            return action
+
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
                                      restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
                                      (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None,
-                                     (lambda index: vad_actions[index]) if agent is not None else None)
+                                     pdm_control if pdm_worker is not None else
+                                     ((lambda index: vad_actions[index]) if agent is not None else None))
+        if pdm_worker is not None:
+            common.atomic_create(args.output_dir / 'pdm_decisions.json', {'decisions': pdm_decisions})
+            pdm_worker.close()
+            pdm_worker = None
         if cameras is not None:
             replay_camera_manifest = cameras.finish()
             cameras = None
@@ -563,6 +609,8 @@ def main():
         raise
     finally:
         try:
+            if pdm_worker is not None:
+                pdm_worker.close()
             if cameras is not None:
                 cameras.close()
             if navigation is not None:
