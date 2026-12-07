@@ -47,3 +47,23 @@ def validate_boundary_navigation(source, replay, frame):
             any(source[name]['values'] != replay[name]['values'] for name in ('GPS', 'IMU')) or
             source['speed_mps'] != replay['speed_mps']):
         raise ValueError('PDM boundary navigation differs from the VAD source')
+
+
+def journalable_vad_control(action):
+    """Keep the automatic gearbox's observed gear out of a requested command."""
+    fields = {'throttle', 'steer', 'brake', 'hand_brake', 'reverse', 'manual_gear_shift', 'gear'}
+    if not isinstance(action, dict) or set(action) != fields or action['manual_gear_shift'] is not False:
+        raise ValueError('expected a complete VAD control using automatic gears')
+    return {key: value for key, value in action.items() if key != 'gear'}
+
+
+def validate_vad_prefix_decisions(decisions, journal_frames, navigation_rows):
+    """Check every VAD-driven prefix tick against the preceding sensor frame."""
+    count = len(journal_frames)
+    if count < 2 or len(decisions) < count or len(navigation_rows) < count:
+        raise ValueError('incomplete VAD prefix')
+    for index in range(1, count):
+        prior = decisions[index - 1]
+        if (prior['frame'] != navigation_rows[index - 1]['frame'] or
+                journal_frames[index]['control'] != journalable_vad_control(prior['action'])):
+            raise ValueError('VAD prefix action does not match the previous observation')

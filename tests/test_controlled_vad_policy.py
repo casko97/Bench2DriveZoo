@@ -4,7 +4,8 @@ import cv2
 import numpy as np
 import pytest
 
-from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions, validate_boundary_navigation
+from feedback_pipeline.controlled_vad_policy import (input_from_capture, validate_applied_decisions,
+    validate_boundary_navigation, journalable_vad_control, validate_vad_prefix_decisions)
 
 
 def captures(tmp_path):
@@ -59,3 +60,23 @@ def test_boundary_navigation_rejects_mismatch():
     replay['speed_mps'] = 1.6
     with pytest.raises(ValueError, match='boundary navigation'):
         validate_boundary_navigation(source, replay, 99)
+
+
+def test_vad_prefix_uses_previous_observation_and_automatic_gear():
+    def action(steer):
+        return {'throttle': .5, 'steer': steer, 'brake': 0., 'hand_brake': False,
+                'reverse': False, 'manual_gear_shift': False, 'gear': 0}
+    decisions = [{'frame': 10, 'action': action(.1)}, {'frame': 11, 'action': action(.2)},
+                 {'frame': 12, 'action': action(.3)}]
+    journal = [{'control': {'brake': 1.}}, {'control': journalable_vad_control(decisions[0]['action'])},
+               {'control': journalable_vad_control(decisions[1]['action'])}]
+    rows = [{'frame': n} for n in (10, 11, 12)]
+    validate_vad_prefix_decisions(decisions, journal, rows)
+    assert 'gear' not in journal[1]['control']
+    journal[1]['control'] = journalable_vad_control(decisions[1]['action'])
+    with pytest.raises(ValueError, match='previous observation'):
+        validate_vad_prefix_decisions(decisions, journal, rows)
+    invalid = action(.1)
+    invalid['manual_gear_shift'] = True
+    with pytest.raises(ValueError, match='automatic gears'):
+        journalable_vad_control(invalid)

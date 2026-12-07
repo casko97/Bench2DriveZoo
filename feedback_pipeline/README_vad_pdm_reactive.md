@@ -43,6 +43,23 @@ observation-to-control correspondence, and all image digests before reporting
 trajectory differences. The video labels the scripted warm-up and leaves the
 PDM panels blank until the boundary. It is not a safety or preference score.
 
+For the experimental VAD-driven prefix, add `--vad-prefix-control`. The first
+recorded prefix tick remains scripted so that the initial sensor observation
+and route are available. Each later prefix tick uses the VAD action computed
+from the previous frame, and the controlled mutation journal records those
+actions for reconstruction. The comparison checks the recorded prefix controls
+against the corresponding VAD decisions. This option is still a controlled
+synthetic scene, and does not capture an actual benchmark event.
+
+In a 2026-12-07 same-control test, the 21-frame prefix included one initial
+scripted observation and 20 VAD-controlled transitions. After reconstructing
+it on a fresh world and replaying ten more VAD controls, sampled prefix and
+continuation state and traffic behavior matched exactly. GNSS, IMU and sampled
+speed matched on all 31 observations. The audit decoded and digest-checked
+372 images; mean RGB error per camera ranged from 2.466 to 5.310 on a 0–255
+scale, and no corresponding images were pixel-identical. The results are in
+`outputs/feedback_closed_loop/vad_driven_prefix_same_control_20261207/`.
+
 ## Controlled result on 2026-12-07
 
 The run in `outputs/feedback_closed_loop/vad_pdm_reactive_20261207/` recorded

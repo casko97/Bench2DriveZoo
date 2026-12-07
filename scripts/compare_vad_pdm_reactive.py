@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from feedback_pipeline.controlled_vad_policy import validate_applied_decisions
+from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, validate_vad_prefix_decisions
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
@@ -51,6 +51,9 @@ def compare(run_dir, video):
         raise ValueError('boundary speed differs')
     vad = load('vad_decisions.json')
     validate_applied_decisions(vad['decisions'], vad['applied_continuation'], a)
+    vad_prefix = report.get('vad_prefix_control', False)
+    if vad_prefix:
+        validate_vad_prefix_decisions(vad['decisions'], load('projected_journal.json')['frames'], a)
     pdm = load('pdm_decisions.json')['decisions']
     if len(pdm) != len(b) - prefix or [r['frame'] for r in pdm] != [r['frame'] for r in b[prefix-1:-1]]:
         raise ValueError('PDM decisions are not aligned to the preceding observations')
@@ -73,7 +76,8 @@ def compare(run_dir, video):
                         panel[:] = 0
                         label = 'PDM STARTS AT BOUNDARY'
                     else:
-                        label = ('SCRIPTED PREFIX' if branch == 0 and i < prefix-1 else 'VAD' if branch == 0 else 'PDM-LITE')
+                        label = ('SCRIPTED PREFIX' if branch == 0 and i < prefix-1 and not vad_prefix
+                                 else 'VAD' if branch == 0 else 'PDM-LITE')
                     text = '{} {} t={:+.2f}s'.format(label, name, (i-prefix+1)*.05)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
@@ -97,6 +101,7 @@ def compare(run_dir, video):
                         for x, y in zip(source, replay)]
     return {'scope': 'controlled synthetic VAD source and PDM-Lite continuation', 'frames': len(a),
             'prefix_frames': prefix, 'continuation_frames': len(pdm), 'boundary_navigation_exact': True,
+            'vad_driven_prefix': vad_prefix,
             'images_decoded_and_digest_verified': len(a) * len(NAMES) * 2,
             'max_ego_separation_m': max(separations), 'final_ego_separation_m': separations[-1],
             'auxiliary_traffic_max_separation_m': max(aux_separations),

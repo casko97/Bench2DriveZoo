@@ -29,7 +29,8 @@ from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
-from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions, validate_boundary_navigation
+from feedback_pipeline.controlled_vad_policy import (input_from_capture, validate_applied_decisions,
+    validate_boundary_navigation, journalable_vad_control, validate_vad_prefix_decisions)
 from feedback_pipeline.pdm_worker_client import PdmWorkerClient
 from feedback_pipeline.vad_camera_marker import load_vad_cameras, load_vad_navigation, validate_spawned_camera_attributes
 from feedback_pipeline.reactive_road_compare import summarize
@@ -102,6 +103,8 @@ def main():
     camera_group.add_argument('--record-vad-cameras', action='store_true', help='record the six full-resolution VAD RGB cameras')
     parser.add_argument('--record-navigation', action='store_true', help='also record seeded GNSS, IMU and sampled speed')
     parser.add_argument('--vad-checkpoint', type=Path, help='use VAD for the controlled continuation')
+    parser.add_argument('--vad-prefix-control', action='store_true',
+                        help='let VAD control each prefix tick after the first sensor observation')
     parser.add_argument('--pdm-python', type=Path, help='run PDM-Lite in its isolated Python environment after reconstruction')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
@@ -121,6 +124,8 @@ def main():
         parser.error('--vad-checkpoint requires reactive traffic, VAD cameras and navigation, and a moving expert')
     if args.pdm_python and not args.vad_checkpoint:
         parser.error('--pdm-python requires a VAD source and its recorded route')
+    if args.vad_prefix_control and not args.vad_checkpoint:
+        parser.error('--vad-prefix-control requires --vad-checkpoint')
     if not 1 <= args.suffix_frames <= 200:
         parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
@@ -165,8 +170,12 @@ def main():
             agent.get_metric_info = lambda: {}
             report.update(vad_checkpoint_sha256=digest(checkpoint), vad_config_sha256=digest(config),
                           continuation_expert_behavior='VAD',
-                          vad_scope='scripted prefix with VAD warmup; VAD controls the continuation')
-            report['limitations'].append('VAD warmup observes a scripted prefix; its PID state follows predicted controls')
+                          vad_prefix_control=args.vad_prefix_control,
+                          vad_scope=('VAD controls the prefix after the first observation and the continuation'
+                                     if args.vad_prefix_control else
+                                     'scripted prefix with VAD warmup; VAD controls the continuation'))
+            report['limitations'].append('initial settling and the first recorded prefix tick are scripted' if args.vad_prefix_control
+                else 'VAD warmup observes a scripted prefix; its PID state follows predicted controls')
             report['limitations'].remove('no full behavior tree, sensor-state checkpoint, collision validation or policy rollout')
             report['limitations'].append('no full behavior tree, sensor-state checkpoint or collision validation')
             vad_decisions = []
@@ -291,7 +300,13 @@ def main():
         projector = project_lifecycle_settings_speed if args.include_settings else project_lifecycle_speed
         source_frames, behavior = [], None
         for index, frame in enumerate(planned['frames']):
-            recorder.begin_tick(frame['control'])
+            if args.vad_prefix_control and index:
+                if vad_decisions[-1]['frame'] != world.get_snapshot().frame:
+                    raise RuntimeError('VAD prefix action does not match the current world frame')
+                action = journalable_vad_control(vad_action)
+            else:
+                action = frame['control']
+            recorder.begin_tick(action)
             before = dict(actors)
             lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, planned['tm_config'],
                                    frame['events'], recorder.invoke)
@@ -349,7 +364,7 @@ def main():
                     agent.set_global_plan(gps, route)
                     common.atomic_create(args.output_dir / 'vad_route.json', serialize_dense_route(gps, route))
                 vad_action = infer_vad(world.get_snapshot(), 'prefix')
-                if index + 1 < len(planned['frames']):
+                if not args.vad_prefix_control and index + 1 < len(planned['frames']):
                     # The policy proposed an action, but the next scripted action is applied.
                     agent.prev_control_cache[-1] = carla.VehicleControl(**planned['frames'][index + 1]['control'])
         trace = recorder.export()
@@ -362,6 +377,8 @@ def main():
                                 planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
         if [frame['events'] for frame in journal['frames']] != [frame['events'] for frame in planned['frames']]:
             raise RuntimeError('captured lifecycle differs from controlled plan')
+        if args.vad_prefix_control:
+            validate_vad_prefix_decisions(vad_decisions, journal['frames'], navigation.rows)
         common.atomic_create(args.output_dir / 'source_observations.json', trace)
         common.atomic_create(args.output_dir / 'projected_journal.json', journal)
         source_ids = {name: actor.id for name, actor in actors.items()}
