@@ -15,8 +15,9 @@ CAMERAS = {
 
 class ControlledCameraCapture:
     """Record actual camera callbacks; image writing happens off the tick thread."""
-    def __init__(self, world, ego, carla, output):
+    def __init__(self, world, ego, carla, output, capture_metadata=False):
         self.world, self.output = world, Path(output)
+        self.capture_metadata = capture_metadata
         self.output.mkdir(parents=True, exist_ok=False)
         self.sensors, self.queues, self.workers = {}, {}, {}
         self.targets, self.errors, self.saved = [], [], {name: set() for name in CAMERAS}
@@ -26,6 +27,7 @@ class ControlledCameraCapture:
         self.pixel_hashes = {name: {} for name in CAMERAS}
         self.conflicting = {name: set() for name in CAMERAS}
         self.duplicate_hashes = {name: {} for name in CAMERAS}
+        self.measurement_metadata = {name: {} for name in CAMERAS}
         try:
             for name, pose in CAMERAS.items():
                 (self.output / name).mkdir()
@@ -45,6 +47,11 @@ class ControlledCameraCapture:
                 def callback(image, label=name, target=q):
                     try:
                         digest = hashlib.sha256(image.raw_data).digest()
+                        if self.capture_metadata:
+                            transform = image.transform
+                            metadata = {'timestamp': float(image.timestamp),
+                                'location': [transform.location.x, transform.location.y, transform.location.z],
+                                'rotation': [transform.rotation.pitch, transform.rotation.yaw, transform.rotation.roll]}
                     except Exception as exc:
                         with self.lock:
                             self.errors.append({'camera': label, 'frame': image.frame, 'error': str(exc)})
@@ -54,6 +61,10 @@ class ControlledCameraCapture:
                         counts[image.frame] = counts.get(image.frame, 0) + 1
                         occurrence = counts[image.frame]
                         previous = self.pixel_hashes[label].setdefault(image.frame, digest)
+                        if self.capture_metadata:
+                            prior_metadata = self.measurement_metadata[label].setdefault(image.frame, metadata)
+                            if prior_metadata != metadata:
+                                self.conflicting[label].add(image.frame)
                         if occurrence > 1:
                             self.duplicate_hashes[label].setdefault(image.frame, []).append(digest.hex())
                         if previous != digest:
@@ -135,6 +146,8 @@ class ControlledCameraCapture:
                 path = self.output / name / ('%010d.png' % frame)
                 files[name] = {'path': str(path.relative_to(self.output)),
                                'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+                if self.capture_metadata:
+                    files[name]['measurement_metadata'] = self.measurement_metadata[name][frame]
             frames.append({**target, 'images': files})
         manifest = {'scope': 'controlled camera observations, not a sensor checkpoint',
                     'width': 640, 'height': 360, 'fov': 80, 'sensor_tick': 0.05,

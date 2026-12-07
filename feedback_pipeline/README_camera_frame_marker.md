@@ -1,0 +1,58 @@
+# Controlled visual test of camera frame labels
+
+`scripts/probe_camera_frame_marker.py` uses a dedicated synchronous Town02
+world with a stationary camera parent and a second vehicle as a visual marker.
+On each tick it submits a batched transform command placing the marker at one
+of two known locations, checks CARLA's response and the observed actor position,
+and records the front and overhead RGB callbacks and reported image metadata.
+The two positions are separated laterally and remain visible in the overhead
+view. The test uses six ticks at each position to calibrate image templates,
+then a fixed pseudorandom 48-tick position sequence. It waits for the camera
+callbacks corresponding to the world-reported tick before continuing.
+
+`camera_marker_check.analyze` identifies pixels that differ between the two
+reference images, classifies each later overhead image by proximity to the
+references, and reports ambiguous frames, same-frame matches and comparisons
+with adjacent sequence positions. It does not choose a better lag and silently
+relabel frames. This test checks a visible, externally commanded marker rather
+than using the camera frame number as its only evidence. The output contains
+PNG images, a per-tick command and observed-state timeline, measurement
+metadata, the classifier report, and a labelled H.264 marker video.
+
+The optional `capture_metadata=True` mode of `ControlledCameraCapture` stores
+CARLA's image timestamp and transform with the image in the manifest. The probe
+compares them to the world's sampled elapsed time and the sensor actor's
+sampled transform for the reported frame. Those actor API reads are not an
+atomic server-side snapshot, and this test's camera is stationary; matching
+transforms cannot establish correctness for a moving camera. Conflicting
+same-frame pixels or metadata fail the capture rather than being selected
+silently. Camera capture and annotation can affect timing.
+
+On 2026-12-07, using the locally rebuilt CARLA `deterministic-cpt` branch at
+`c033a71`, the rendered run at
+`outputs/feedback_closed_loop/camera_visual_marker_20261207/` recorded 60
+frames per camera. All 48 scored overhead frames were unambiguous and matched
+the position commanded for that reported frame; comparisons at offsets of one
+to three frames matched 23–26 of the overlapping frames. The timestamp minus
+sampled world elapsed time was zero for both sensors in all 60 observations;
+their reported transform and the sampled sensor transform also matched exactly.
+The video is `marker_observations.mp4` in the output directory. A second run
+with marker-sequence seed 43 at
+`outputs/feedback_closed_loop/camera_visual_marker_seed43_20261207/` also
+matched all 48 scored frames, timestamps and sampled stationary transforms;
+its offset comparisons matched 23–25 frames.
+
+These are two sequences in one controlled scene. The test does not prove that the patch
+caused the result, does not independently validate the front camera's pixel
+content, moving-camera metadata, sensor internals or benchmark scenario state,
+and does not establish a replayable event checkpoint.
+
+```sh
+python scripts/probe_camera_frame_marker.py --port 36000 --confirm-dedicated-server \
+  --output-dir /path/to/new-output
+```
+
+Start a dedicated GPU-rendered checkpoint-enabled server and set `PYTHONPATH`
+to the matching CARLA egg. The probe reloads Town02, changes world settings,
+spawns and moves vehicles and sensors, and attempts cleanup. Use only a
+server reserved for this probe.

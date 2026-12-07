@@ -28,7 +28,7 @@ def load_manifest(directory):
 
 
 def read_image(directory, info):
-    if not isinstance(info, dict) or set(info) != {'path', 'sha256'}:
+    if not isinstance(info, dict) or set(info) not in ({'path', 'sha256'}, {'path', 'sha256', 'measurement_metadata'}):
         raise ValueError('invalid image reference')
     path = (directory / info['path']).resolve()
     try:

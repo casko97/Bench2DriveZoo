@@ -34,6 +34,9 @@ class World:
             def __init__(self, value):
                 self.frame = value
                 self.raw_data = str(value).encode()
+                self.timestamp = value * .05
+                self.transform = SimpleNamespace(location=SimpleNamespace(x=1., y=2., z=3.),
+                                                 rotation=SimpleNamespace(pitch=0., yaw=4., roll=0.))
             def save_to_disk(self, path):
                 from pathlib import Path
                 Path(path).write_bytes(str(self.frame).encode())
@@ -84,3 +87,12 @@ def test_capture_rejects_conflicting_duplicate(tmp_path):
     diagnostic = json.loads((tmp_path / 'recording' / 'diagnostics.json').read_text())
     assert diagnostic['cameras']['front']['conflicting_targets'] == [1]
     assert (tmp_path / 'recording' / 'front_duplicates' / '0000000001_002.png').read_bytes() == b'different'
+
+
+def test_capture_records_sensor_measurement_metadata_when_requested(tmp_path):
+    world = World()
+    cap = ControlledCameraCapture(world, object(), fake_carla(), tmp_path / 'recording', capture_metadata=True)
+    world.emit(5)
+    cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix')
+    row = cap.finish()['frames'][0]['images']['front']['measurement_metadata']
+    assert row == {'timestamp': .25, 'location': [1., 2., 3.], 'rotation': [0., 4., 0.]}

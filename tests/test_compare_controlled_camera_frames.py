@@ -32,6 +32,8 @@ def test_camera_comparison_validates_digest_and_encodes_video(tmp_path):
     assert report['frames_per_camera'] == 1
     assert report['camera_mean_absolute_rgb_error_0_255']['front']['mean'] == 1.
     assert (tmp_path / 'comparison.mp4').is_file()
+    rows['front']['measurement_metadata'] = {'timestamp': .05}
+    assert read_image(source, rows['front']).shape == (360, 640, 3)
     rows['front']['sha256'] = 'bad'
     with pytest.raises(ValueError, match='digest'):
         read_image(source, rows['front'])

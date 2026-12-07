@@ -108,3 +108,8 @@ capture-time alignment. The episodes used one controlled scene and seed. Sensor
 metadata timing, additional cameras, other scenarios, and the full benchmark
 remain unvalidated; matching reported IDs and sampled states cannot establish
 hidden simulator or sensor state.
+
+A separate [visual marker test](README_camera_frame_marker.md) now checks
+reported overhead frame IDs against a moving marker in a stationary-camera
+scene, and compares timestamps and stationary sensor transforms. Its scoped
+result does not validate capture-time alignment in the batch-road scene.
