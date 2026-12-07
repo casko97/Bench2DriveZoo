@@ -117,7 +117,7 @@ def compare(run_dir, video):
                     else:
                         label = ('SCRIPTED PREFIX' if branch == 0 and i < prefix-1 and not vad_prefix
                                  else 'VAD' if branch == 0 else 'PDM-LITE')
-                    text = '{} {} t={:+.2f}s'.format(label, name, (i-prefix+1)*.05)
+                    text = '{} {} t={:+.2f}s'.format(label, name, left['elapsed_seconds'] - a[prefix-1]['elapsed_seconds'])
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
                     if branch == 0 and trigger is not None and left['frame'] == trigger['trigger_frame']:
@@ -143,6 +143,8 @@ def compare(run_dir, video):
                         for x, y in zip(source, replay)]
     return {'scope': 'controlled synthetic VAD source and PDM-Lite continuation', 'frames': len(a),
             'prefix_frames': prefix, 'continuation_frames': len(pdm), 'boundary_navigation_exact': True,
+            'history_seconds': a[prefix-1]['elapsed_seconds'] - a[0]['elapsed_seconds'],
+            'continuation_seconds': a[-1]['elapsed_seconds'] - a[prefix-1]['elapsed_seconds'],
             'vad_driven_prefix': vad_prefix,
             'synthetic_trigger': trigger,
             'policy_control_comparison': policy_controls,

@@ -33,6 +33,7 @@ from feedback_pipeline.controlled_navigation_capture import ControlledNavigation
 from feedback_pipeline.controlled_reactive_boundary import make_boundary, validate_boundary, digest as boundary_digest
 from feedback_pipeline.controlled_earlier_replay import prepare_bridge
 from feedback_pipeline.earlier_policy_alignment import align_source
+from feedback_pipeline.controlled_prefix_extension import extend_prefix
 from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
@@ -124,6 +125,8 @@ def main():
                         help='minimum pre-trigger lookback for the controlled boundary candidate')
     parser.add_argument('--earlier-candidate-ticks', type=int, default=0,
                         help='also capture one candidate 1–7 prefix ticks before the replayable boundary')
+    parser.add_argument('--prefix-extra-ticks', type=int, default=0,
+                        help='extend the controlled prefix by up to 20 event-free ticks')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -151,6 +154,8 @@ def main():
         parser.error('--trigger-lookback-seconds must be finite and nonnegative')
     if not 0 <= args.earlier_candidate_ticks <= 7 or (args.earlier_candidate_ticks and args.synthetic_trigger_after_ticks is None):
         parser.error('--earlier-candidate-ticks requires a synthetic trigger and must be between 0 and 7')
+    if not 0 <= args.prefix_extra_ticks <= 20:
+        parser.error('--prefix-extra-ticks must be between 0 and 20')
     if args.vad_prefix_control and not args.vad_checkpoint:
         parser.error('--vad-prefix-control requires --vad-checkpoint')
     if not 1 <= args.suffix_frames <= 200:
@@ -249,7 +254,8 @@ def main():
                 navigation = ControlledNavigationCapture(world, actors['expert'], carla, nav_config)
             for _ in range(5):
                 world.tick()
-        planned = build_journal(world, specs, close_following=True)
+        planned = extend_prefix(build_journal(world, specs, close_following=True), args.prefix_extra_ticks)
+        report['prefix_extra_ticks'] = args.prefix_extra_ticks
         catalog, _ = lifecycle.validate_journal(planned)
         source_initial_ids = {name: actors[name].id for name in planned['initial']}
         source_attributes = {name: dict(actor.attributes) for name, actor in actors.items()}

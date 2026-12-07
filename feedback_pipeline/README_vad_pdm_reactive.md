@@ -141,3 +141,23 @@ selected camera images were digest-checked; all 60 requests in each branch
 matched their next-frame CARLA control readings. The observed final ego
 separation was 4.52 m. The window does not yet provide the desired one second
 of pre-boundary history and is not a benchmark-origin event.
+
+## Full controlled history before the earlier candidate
+
+`--prefix-extra-ticks 5` extends the event-free controlled prefix. With
+`--earlier-candidate-ticks 5`, this gives the earlier candidate 20 recorded
+VAD transitions before it. The extension adds no lifecycle events; when VAD
+prefix control is enabled, VAD supplies the extra controls. The comparison
+reports measured history and continuation durations from sensor timestamps.
+
+In `outputs/feedback_closed_loop/vad_pdm_earlier_full_history_20261207/`, a
+synthetic callback selected the earlier of two candidates 1.25 seconds before
+the callback. The selected sampled prefix and boundary navigation matched.
+The audited window has 1.00 second of VAD history before the boundary and
+3.00 seconds of paired VAD and PDM continuation. All 120 policy requests
+matched their next-frame CARLA control readings, and all 972 selected camera
+images were decoded and digest-checked. Maximum ego separation was 3.80 m,
+and final separation was 2.11 m. The video marks the synthetic callback.
+These are not safety or preference scores. Initial settling and the first
+prefix tick are scripted; this remains a synthetic route and trigger, not a
+full benchmark event or complete simulator checkpoint.
