@@ -29,6 +29,7 @@ from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
+from feedback_pipeline.controlled_reactive_boundary import make_boundary, validate_boundary, digest as boundary_digest
 from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
 from feedback_pipeline.controlled_vad_policy import (input_from_capture, validate_applied_decisions,
     validate_boundary_navigation, journalable_vad_control, validate_vad_prefix_decisions)
@@ -109,6 +110,8 @@ def main():
     parser.add_argument('--pdm-python', type=Path, help='run PDM-Lite in its isolated Python environment after reconstruction')
     parser.add_argument('--observe-ego-controls', action='store_true',
                         help='record CARLA next-frame ego controls alongside requested continuation commands')
+    parser.add_argument('--persist-controlled-boundary', action='store_true',
+                        help='save and reload the restricted reactive boundary inputs')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -127,6 +130,8 @@ def main():
         parser.error('--vad-checkpoint requires reactive traffic, VAD cameras and navigation, and a moving expert')
     if args.pdm_python and not args.vad_checkpoint:
         parser.error('--pdm-python requires a VAD source and its recorded route')
+    if args.persist_controlled_boundary and not args.batch_road_reactive:
+        parser.error('--persist-controlled-boundary requires --batch-road-reactive')
     if args.vad_prefix_control and not args.vad_checkpoint:
         parser.error('--vad-prefix-control requires --vad-checkpoint')
     if not 1 <= args.suffix_frames <= 200:
@@ -392,6 +397,20 @@ def main():
         inputs = json.loads(json.dumps(capture_road_speed_inputs(behavior, survivor,
                     CarlaDataProvider.get_location(survivor), 1., CarlaDataProvider.get_velocity(actors['expert'])),
                     allow_nan=False))
+        source_batch_actor_id = next((r['responses']['items'][1]['actor_id'] for r in batch_records
+                                      if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
+        if args.persist_controlled_boundary:
+            boundary_snapshot = world.get_snapshot()
+            durable = make_boundary(episode_id=world.id, frame=boundary_snapshot.frame, journal=journal,
+                source_ids=source_ids, auxiliary_id=source_batch_actor_id, provider_cache=cache,
+                road_membership=road, road_inputs=inputs, source_prefix=source_frames, initial_weather=weather,
+                fixed_props=source_props, identity=identity, actor_attributes=source_attributes)
+            if world.get_snapshot().frame != boundary_snapshot.frame:
+                raise RuntimeError('world advanced during controlled boundary capture')
+            durable_sha256 = boundary_digest(durable)
+            common.atomic_create(args.output_dir / 'controlled_boundary.json', durable)
+            report.update(controlled_boundary_sha256=durable_sha256,
+                          controlled_boundary_scope='restricted controlled inputs, not a simulator snapshot')
         behavior._tm = (MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
@@ -429,12 +448,22 @@ def main():
         if navigation is not None:
             source_navigation = navigation.finish(args.output_dir / 'source_navigation.json')
             navigation = None
-        source_batch_actor_id = next((r['responses']['items'][1]['actor_id'] for r in batch_records
-                                      if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
         fixed_props.validate_current(world, guard)
         remove_batch_actor()
         prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog))
         actors, tm = {}, None
+
+        if args.persist_controlled_boundary:
+            durable = validate_boundary(json.loads((args.output_dir / 'controlled_boundary.json').read_text()))
+            if boundary_digest(durable) != durable_sha256:
+                raise RuntimeError('controlled boundary changed after capture')
+            journal, source_ids = durable['journal'], durable['source_actor_ids']
+            source_batch_actor_id, cache = durable['auxiliary_actor_id'], durable['provider_cache']
+            road, inputs, source_frames = durable['road_membership'], durable['road_inputs'], durable['source_prefix']
+            weather, source_props, identity = durable['initial_weather'], durable['fixed_props'], durable['identity']
+            source_attributes = durable['actor_attributes']
+            planned['actors'], planned['initial'], planned['tm_config'] = journal['actors'], journal['initial'], journal['tm_config']
+            report['controlled_boundary_reloaded'] = True
 
         initial_specs = [spec for spec in planned['actors'] if spec['id'] in planned['initial']]
         initial_config = {label: planned['tm_config'][label] for label in planned['initial'] if label != 'expert'}
