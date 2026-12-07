@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import carla
 import cv2
 import numpy as np
-from feedback_pipeline.camera_marker_check import analyze, expected_sensor_location
+from feedback_pipeline.camera_marker_check import (analyze, angular_difference_degrees, expected_sensor_location,
+                                                   expected_sensor_axes, rotation_axes)
 from feedback_pipeline.controlled_camera_capture import CAMERAS, ControlledCameraCapture
 from scripts.compare_controlled_camera_frames import read_image
 
@@ -55,10 +56,15 @@ def main():
     parser.add_argument('--sequence-seed', type=int, default=42, help='seed for the marker position sequence')
     parser.add_argument('--moving-camera', action='store_true', help='move the camera parent on every recorded tick')
     parser.add_argument('--step-distance', type=float, default=.1, help='camera-parent displacement per recorded tick in metres')
+    parser.add_argument('--turn-degrees-per-tick', type=float, default=0., help='scripted parent yaw change per tick')
     parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
     args = parser.parse_args()
     if not math.isfinite(args.step_distance) or not 0 < args.step_distance <= .25:
         parser.error('--step-distance must be in (0, 0.25] metres')
+    if not math.isfinite(args.turn_degrees_per_tick) or abs(args.turn_degrees_per_tick) > 2.:
+        parser.error('--turn-degrees-per-tick must be between -2 and 2')
+    if args.turn_degrees_per_tick and not args.moving_camera:
+        parser.error('--turn-degrees-per-tick requires --moving-camera')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(120)
@@ -68,6 +74,7 @@ def main():
     report = {'scope': 'controlled binary visual marker; not a benchmark checkpoint', 'failure': None,
               'sequence_seed': args.sequence_seed, 'moving_camera': args.moving_camera,
               'step_distance_m': args.step_distance if args.moving_camera else 0.,
+              'turn_degrees_per_tick': args.turn_degrees_per_tick,
               'limitations': ['scripted camera-parent teleports do not represent a driving policy',
                   'classifier uses calibrated visual templates and can be ambiguous',
                   'reported transforms are sampled actor API values, not an atomic server snapshot',
@@ -84,14 +91,25 @@ def main():
             raise RuntimeError('could not spawn fixed camera parent')
         anchor.set_simulate_physics(False)
         yaw = math.radians(origin.rotation.yaw)
-        forward = (math.cos(yaw), math.sin(yaw))
-        right = (-math.sin(yaw), math.cos(yaw))
-        def transforms(distance):
-            parent = carla.Transform(carla.Location(x=origin.location.x + distance * forward[0],
-                                     y=origin.location.y + distance * forward[1], z=origin.location.z), origin.rotation)
+        def transforms(tick_count):
+            turn = math.radians(args.turn_degrees_per_tick) * tick_count
+            distance = args.step_distance * tick_count
+            if args.turn_degrees_per_tick:
+                radius = args.step_distance / math.radians(args.turn_degrees_per_tick)
+                dx = radius * (math.sin(yaw + turn) - math.sin(yaw))
+                dy = radius * (math.cos(yaw) - math.cos(yaw + turn))
+            else:
+                dx, dy = distance * math.cos(yaw), distance * math.sin(yaw)
+            heading = yaw + turn
+            forward = (math.cos(heading), math.sin(heading))
+            right = (-math.sin(heading), math.cos(heading))
+            rotation = carla.Rotation(pitch=origin.rotation.pitch, yaw=origin.rotation.yaw + math.degrees(turn),
+                                      roll=origin.rotation.roll)
+            parent = carla.Transform(carla.Location(x=origin.location.x + dx, y=origin.location.y + dy,
+                                                    z=origin.location.z), rotation)
             markers = [carla.Transform(carla.Location(
                 x=parent.location.x - 3. * forward[0] + side * right[0],
-                y=parent.location.y - 3. * forward[1] + side * right[1], z=origin.location.z), origin.rotation)
+                y=parent.location.y - 3. * forward[1] + side * right[1], z=origin.location.z), rotation)
                 for side in (-3.5, 3.5)]
             return parent, markers
         _, marker_transforms = transforms(0.)
@@ -109,7 +127,7 @@ def main():
         sequence = [0]*6 + [1]*6 + [rng.randrange(2) for _ in range(48)]
         for index, bit in enumerate(sequence):
             before = world.get_snapshot().frame
-            parent_transform, marker_transforms = transforms(args.step_distance * (index + 1) if args.moving_camera else 0.)
+            parent_transform, marker_transforms = transforms(index + 1 if args.moving_camera else 0)
             commands = [carla.command.ApplyTransform(marker.id, marker_transforms[bit])]
             if args.moving_camera:
                 commands.insert(0, carla.command.ApplyTransform(anchor.id, parent_transform))
@@ -126,20 +144,26 @@ def main():
             parent_pose = anchor.get_transform()
             if parent_pose.location.distance(parent_transform.location) > .01:
                 raise RuntimeError('camera parent observed position differs from requested position')
+            parent_yaw_error = angular_difference_degrees(parent_pose.rotation.yaw, parent_transform.rotation.yaw)
+            marker_yaw_error = angular_difference_degrees(marker_pose.rotation.yaw, marker_transforms[bit].rotation.yaw)
+            if parent_yaw_error > .01 or marker_yaw_error > .01:
+                raise RuntimeError('camera parent or marker yaw differs from requested yaw')
             observed_cameras = {name: pose(sensor.get_transform()) for name, sensor in cameras.sensors.items()}
             cameras.observe(snapshot, 'continuation')
             timeline.append({'frame': tick, 'bit': bit, 'elapsed_seconds': snapshot.timestamp.elapsed_seconds,
                              'marker_transform': pose(marker_pose), 'parent_transform': pose(parent_pose),
+                             'parent_yaw_error_degrees': parent_yaw_error, 'marker_yaw_error_degrees': marker_yaw_error,
                              'observed_camera_transforms': observed_cameras})
         manifest = cameras.finish()
         cameras = None
         (args.output_dir / 'timeline.json').write_text(json.dumps(timeline, indent=2, allow_nan=False) + '\n')
         images = [read_image(args.output_dir / 'cameras', row['images']['overhead']) for row in manifest['frames']]
         analysis = analyze(images, sequence, red_marker_only=args.moving_camera)
-        time_errors, position_errors, rotation_errors, commanded_position_errors = {}, {}, {}, {}
+        time_errors, position_errors, rotation_errors, commanded_position_errors, basis_errors = {}, {}, {}, {}, {}
         for name in ('front', 'overhead'):
             time_errors[name], position_errors[name], rotation_errors[name] = [], [], []
             commanded_position_errors[name] = []
+            basis_errors[name] = []
             for row, frame in zip(timeline, manifest['frames']):
                 metadata = frame['images'][name]['measurement_metadata']
                 observed = row['observed_camera_transforms'][name]
@@ -148,6 +172,10 @@ def main():
                 rotation_errors[name].append(max(abs(a-b) for a,b in zip(metadata['rotation'], observed['rotation'])))
                 expected_location = expected_sensor_location(row['parent_transform'], CAMERAS[name])
                 commanded_position_errors[name].append(max(abs(a-b) for a,b in zip(metadata['location'], expected_location)))
+                actual_axes = rotation_axes(metadata['rotation'])
+                expected_axes = expected_sensor_axes(row['parent_transform'], CAMERAS[name])
+                basis_errors[name].append(max(abs(a-b) for axis_a, axis_b in zip(actual_axes, expected_axes)
+                                               for a, b in zip(axis_a, axis_b)))
         video = args.output_dir / 'marker_observations.mp4'
         write_video(video, images, sequence, analysis)
         report.update(ticks=len(timeline), target_camera_frames=len(manifest['frames']), marker_analysis=analysis,
@@ -157,8 +185,12 @@ def main():
                                                              'rotation_degrees': max(rotation_errors[name])}
                                                       for name in time_errors},
                       sensor_location_max_error_from_parent_m={name: max(values) for name, values in commanded_position_errors.items()},
+                      sensor_orientation_max_basis_error={name: max(values) for name, values in basis_errors.items()},
+                      parent_max_yaw_error_degrees=max(row['parent_yaw_error_degrees'] for row in timeline),
+                      marker_max_yaw_error_degrees=max(row['marker_yaw_error_degrees'] for row in timeline),
                       parent_displacement_m=math.dist(timeline[0]['parent_transform']['location'],
-                                                      timeline[-1]['parent_transform']['location']), video=str(video))
+                                                      timeline[-1]['parent_transform']['location']),
+                      parent_total_yaw_change_degrees=args.turn_degrees_per_tick * (len(timeline) - 1), video=str(video))
     except Exception as exc:
         report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
         raise

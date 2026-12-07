@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
-from feedback_pipeline.camera_marker_check import analyze, expected_sensor_location
+from feedback_pipeline.camera_marker_check import (analyze, angular_difference_degrees, expected_sensor_location,
+                                                   expected_sensor_axes, rotation_axes)
 
 
 def frame(position):
@@ -42,3 +43,16 @@ def test_expected_sensor_location_composes_yaw_and_rejects_tilt():
     parent['rotation'][0] = 1.
     with pytest.raises(ValueError, match='level'):
         expected_sensor_location(parent, {'x': 2., 'y': 1., 'z': 4.})
+
+
+def test_sensor_axes_compare_rotations_without_euler_singularity():
+    parent = {'location': [0., 0., 0.], 'rotation': [0., 90., 0.]}
+    local = {'x': 0., 'y': 0., 'z': 2., 'pitch': -90., 'yaw': 0., 'roll': 0.}
+    expected = expected_sensor_axes(parent, local)
+    actual = rotation_axes([-90., 90., 0.])
+    for observed, desired in zip(actual, expected):
+        assert observed == pytest.approx(desired, abs=1e-12)
+
+
+def test_angular_difference_handles_wraparound():
+    assert angular_difference_degrees(179.9, -179.9) == pytest.approx(.2)

@@ -3,6 +3,11 @@ import numpy as np
 import math
 
 
+def angular_difference_degrees(a, b):
+    """Shortest absolute difference for a periodic angle."""
+    return abs((a - b + 180.) % 360. - 180.)
+
+
 def expected_sensor_location(parent_pose, relative_pose):
     """Compose a sensor offset for this probe's level, yaw-only parent."""
     location, rotation = parent_pose['location'], parent_pose['rotation']
@@ -12,6 +17,24 @@ def expected_sensor_location(parent_pose, relative_pose):
     x, y, z = relative_pose['x'], relative_pose['y'], relative_pose['z']
     return [location[0] + x * math.cos(yaw) - y * math.sin(yaw),
             location[1] + x * math.sin(yaw) + y * math.cos(yaw), location[2] + z]
+
+
+def rotation_axes(rotation):
+    """CARLA forward, right and up vectors for pitch/yaw/roll in degrees."""
+    pitch, yaw, roll = map(math.radians, rotation)
+    cp, sp, cy, sy, cr, sr = math.cos(pitch), math.sin(pitch), math.cos(yaw), math.sin(yaw), math.cos(roll), math.sin(roll)
+    return [[cy * cp, sy * cp, sp],
+            [cy * sp * sr - sy * cr, sy * sp * sr + cy * cr, -cp * sr],
+            [-cy * sp * cr - sy * sr, -sy * sp * cr + cy * sr, cp * cr]]
+
+
+def expected_sensor_axes(parent_pose, relative_pose):
+    # Validate that the simpler yaw-only composition is applicable.
+    expected_sensor_location(parent_pose, relative_pose)
+    yaw = math.radians(parent_pose['rotation'][1])
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    local = rotation_axes([relative_pose['pitch'], relative_pose['yaw'], relative_pose['roll']])
+    return [[cy * x - sy * y, sy * x + cy * y, z] for x, y, z in local]
 
 
 def analyze(images, expected, calibration_per_state=6, max_lag=3, red_marker_only=False):

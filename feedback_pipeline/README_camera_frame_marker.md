@@ -92,3 +92,42 @@ Bench2Drive event can be reconstructed.
 python scripts/probe_camera_frame_marker.py --port 36000 --moving-camera \
   --sequence-seed 43 --confirm-dedicated-server --output-dir /path/to/new-output
 ```
+
+## Turning-camera variant
+
+`--turn-degrees-per-tick` adds a scripted yaw change to the moving camera
+parent and follows a corresponding circular arc. The marker is moved in the
+same acknowledged batch so that its two positions remain fixed relative to the
+turning parent. Its sampled position and yaw and the parent position and yaw
+are checked against the commands. The test compares image metadata with both
+the sampled sensor transform and the expected sensor location and orientation
+composed from the sampled level parent pose and the sensor's mounting offset.
+Orientation is compared using forward, right and up vectors, avoiding Euler
+angle ambiguity for the downward-facing camera.
+
+Three 2026-12-07 runs used 0.1 m and ±0.4 degrees per tick, with different
+marker sequences, in `outputs/feedback_closed_loop/camera_turning_marker_20261207/`,
+`outputs/feedback_closed_loop/camera_turning_marker_opposite_20261207/` and
+`outputs/feedback_closed_loop/camera_turning_marker_yaw_check_20261207/`. Each
+recorded 60 images per camera. Across each run's 48 scored overhead frames,
+the visual marker matched the position commanded for its reported frame. Both
+sensors' reported timestamps and sampled transforms matched exactly. The parent
+moved about 5.86 m and changed yaw by 23.6 degrees between the first and last
+samples. In the final positive-turn run, the maximum sampled parent and marker
+yaw error against the command was 4.58×10⁻⁵ degrees; the maximum sensor-location
+component error against the composed parent pose was 1.71×10⁻⁵ m, and the
+maximum orientation-basis component error was 1.00×10⁻⁶. The run's
+`marker_observations.mp4` is real CARLA overhead footage and was decoded after
+encoding.
+
+These are scripted, physics-disabled actor transforms in one scene, not a
+vehicle following a route. The test checks the overhead image's marker content;
+the front image is checked for metadata but not visual-marker placement.
+It does not cover pitch or roll changes of the parent, the six VAD camera suite,
+concurrent scenario workers, contact behavior, or a full benchmark checkpoint.
+
+```sh
+python scripts/probe_camera_frame_marker.py --port 36000 --moving-camera \
+  --turn-degrees-per-tick 0.4 --sequence-seed 44 --confirm-dedicated-server \
+  --output-dir /path/to/new-output
+```
