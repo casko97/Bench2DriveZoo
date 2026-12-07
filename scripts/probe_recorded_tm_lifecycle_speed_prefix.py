@@ -31,6 +31,7 @@ from feedback_pipeline.provider_cache_probe import capture_provider_cache, resto
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
 from feedback_pipeline.controlled_reactive_boundary import make_boundary, validate_boundary, digest as boundary_digest
+from feedback_pipeline.controlled_earlier_replay import prepare_bridge
 from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
@@ -158,6 +159,7 @@ def main():
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
     actors, tm, catalog, batch_aux, cameras, navigation, agent, overlay, pdm_worker, coordinator = {}, None, None, None, None, None, None, None, None, None
+    earlier_selected, bridge = False, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
               'batch_road_reactive': args.batch_road_reactive,
@@ -516,7 +518,9 @@ def main():
                           trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
             if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
-                raise RuntimeError('selection of an earlier candidate is not yet supported for continuation replay')
+                if args.vad_checkpoint or record_cameras or args.pdm_python or args.observe_ego_controls:
+                    raise RuntimeError('earlier candidate replay currently supports scripted, sensor-free same-control runs only')
+                earlier_selected = True
         if cameras is not None:
             source_camera_manifest = cameras.finish()
             cameras = None
@@ -534,8 +538,15 @@ def main():
                        if args.synthetic_trigger_after_ticks is not None else stored)
             if boundary_digest(stored) != durable_sha256:
                 raise RuntimeError('controlled boundary file changed after capture')
-            if boundary_digest(durable) != durable_sha256:
+            expected_digest = selected['sha256'] if earlier_selected else durable_sha256
+            if boundary_digest(durable) != expected_digest:
                 raise RuntimeError('controlled boundary changed after capture')
+            if earlier_selected:
+                earlier_stored = validate_boundary(json.loads((args.output_dir / 'earlier_controlled_boundary.json').read_text()))
+                if boundary_digest(earlier_stored) != expected_digest:
+                    raise RuntimeError('earlier boundary file differs from selected candidate')
+                bridge = prepare_bridge(durable, stored)
+                report['selected_boundary_sha256'] = expected_digest
             journal, source_ids = durable['journal'], durable['source_actor_ids']
             source_batch_actor_id, cache = durable['auxiliary_actor_id'], durable['provider_cache']
             road, inputs, source_frames = durable['road_membership'], durable['road_inputs'], durable['source_prefix']
@@ -647,6 +658,22 @@ def main():
         restored._map, restored._lane_width_threshold, restored.debug = world.get_map(), 2.25, False
         restored._tm = (MultiTrafficManagerSink(tm, actors['traffic_new'], batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, actors['traffic_new']))
+        if bridge is not None:
+            bridge_samples = []
+            def bridge_after_tick(snapshot):
+                bridge_samples.append(sample(world, actors, catalog, batch_aux, True, restored))
+            bridge_rows = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
+                restored, len(bridge['controls']), expert_control, batch_aux, True, bridge_after_tick,
+                lambda index: bridge['controls'][index])
+            mismatch = next((i + 1 for i, (a, b) in enumerate(zip(bridge['expected_samples'], bridge_samples)) if a != b), None)
+            speed_mismatch = next((i + 1 for i, row in enumerate(bridge_rows) if
+                row['desired_speed'] != bridge['traffic_speeds'][i] or
+                row['batch_aux']['desired_speed'] != bridge['auxiliary_speeds'][i]), None)
+            report.update(earlier_boundary_bridge_ticks=len(bridge_rows),
+                          earlier_boundary_bridge_first_difference=mismatch,
+                          earlier_boundary_bridge_first_speed_difference=speed_mismatch)
+            if mismatch is not None or speed_mismatch is not None:
+                raise RuntimeError('earlier-boundary road behavior did not reproduce intervening samples or speeds')
         pdm_decisions = []
         if args.pdm_python:
             snapshot = world.get_snapshot()

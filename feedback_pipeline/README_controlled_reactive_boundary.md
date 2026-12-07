@@ -54,9 +54,13 @@ supports multiple explicit candidates with bounded storage and pinning. This
 harness captures one by default; `--earlier-candidate-ticks` optionally adds a
 second candidate 1–7 prefix ticks earlier, with its own journal, provider cache
 and road inputs. This is not a general rolling capture or a benchmark-origin
-trigger. The probe currently replays only the later boundary. If the lookback
-selects the earlier candidate, it saves the selection evidence and fails before
-reconstruction because continuation replay from that point is not yet supported.
+trigger. Earlier-candidate replay is currently restricted to scripted,
+sensor-free same-control runs. The probe reconstructs the earlier candidate,
+restores its limited provider and road inputs, and recomputes controlled road
+updates across the intervening recorded controls. It rejects intervening
+lifecycle or TM-setting mutations and requires the sampled states and desired
+speeds to match before continuing. VAD, PDM and camera replay from the earlier
+candidate remain unsupported and fail before reconstruction.
 
 ```sh
 python scripts/probe_recorded_tm_lifecycle_speed_prefix.py --port 36000 --tm-port 8600 \
@@ -81,5 +85,12 @@ one-second lookback, selected that later candidate. Replaying it reproduced the
 21 sampled prefix and 20 same-control continuation ticks exactly. In the
 separate `multiple_controlled_candidates_earlier_20261207/` run, a 1.2-second
 lookback selected the earlier candidate 1.25 seconds before the callback and
-the probe stopped with the expected unsupported-replay error. These two runs
-show time-based selection and the guard, not earlier-candidate reconstruction.
+the then-current probe stopped with an unsupported-replay error.
+
+In `outputs/feedback_closed_loop/earlier_controlled_boundary_replay_20261207/`,
+the same longer lookback selected and reconstructed the earlier candidate.
+All 16 sampled prefix frames matched. The five intervening ticks matched the
+original samples and desired speeds while road updates were recomputed from
+the earlier boundary, and the following 20 same-control ticks also matched.
+This headless scripted result does not test camera, VAD or PDM handoff, other
+intervening mutations, a real benchmark trigger or full simulator state.
