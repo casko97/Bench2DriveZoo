@@ -21,7 +21,7 @@ provider is independent of, and is not a serialization of, the source provider.
 
 This is a controlled synthetic experiment, not a restored Bench2Drive event,
 full scenario state, native simulator checkpoint, collision validation, or
-training data. The prefix is scripted; PDM does not run before the boundary.
+training data. The prefix is scripted by default; PDM does not run before the boundary.
 Navigation uses synchronously sampled speed, not the leaderboard's threaded
 speedometer. The source and PDM continuations are expected to diverge.
 
@@ -40,7 +40,9 @@ python scripts/compare_vad_pdm_reactive.py --run-dir /path/to/run \
 
 The comparison command checks branch timing, boundary navigation, the
 observation-to-control correspondence, and all image digests before reporting
-trajectory differences. The video labels the scripted warm-up and leaves the
+trajectory differences. It also compares requested steering, throttle and
+brake commands; these are not evidence of applied controls or safety. The video
+labels the scripted warm-up when present and leaves the
 PDM panels blank until the boundary. It is not a safety or preference score.
 
 For the experimental VAD-driven prefix, add `--vad-prefix-control`. The first
@@ -59,6 +61,15 @@ speed matched on all 31 observations. The audit decoded and digest-checked
 372 images; mean RGB error per camera ranged from 2.466 to 5.310 on a 0–255
 scale, and no corresponding images were pixel-identical. The results are in
 `outputs/feedback_closed_loop/vad_driven_prefix_same_control_20261207/`.
+
+A separate three-second PDM continuation from a VAD-driven prefix is recorded
+in `outputs/feedback_closed_loop/vad_prefix_pdm_reactive_20261207/`. Its
+reconstructed prefix and boundary navigation matched, and all 972 PNGs were
+decoded and digest-checked. The maximum ego separation was 4.51 m, with 3.73 m
+at the final sample. The auxiliary traffic actor's maximum separation was
+0.88 m. VAD requested braking above 0.05 on 8 ticks, and PDM on 17; these are
+command counts, not a safety comparison. Both branches use a synthetic route
+and controlled traffic setup without a benchmark trigger.
 
 ## Controlled result on 2026-12-07
 

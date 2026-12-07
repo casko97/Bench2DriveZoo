@@ -13,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, validate_vad_prefix_decisions
+from feedback_pipeline.policy_control_comparison import compare_policy_controls
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
@@ -57,6 +58,7 @@ def compare(run_dir, video):
     pdm = load('pdm_decisions.json')['decisions']
     if len(pdm) != len(b) - prefix or [r['frame'] for r in pdm] != [r['frame'] for r in b[prefix-1:-1]]:
         raise ValueError('PDM decisions are not aligned to the preceding observations')
+    policy_controls = compare_policy_controls(vad['applied_continuation'], [row['action'] for row in pdm])
     if video.exists():
         raise FileExistsError(video)
     ffmpeg = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo',
@@ -102,6 +104,7 @@ def compare(run_dir, video):
     return {'scope': 'controlled synthetic VAD source and PDM-Lite continuation', 'frames': len(a),
             'prefix_frames': prefix, 'continuation_frames': len(pdm), 'boundary_navigation_exact': True,
             'vad_driven_prefix': vad_prefix,
+            'policy_control_comparison': policy_controls,
             'images_decoded_and_digest_verified': len(a) * len(NAMES) * 2,
             'max_ego_separation_m': max(separations), 'final_ego_separation_m': separations[-1],
             'auxiliary_traffic_max_separation_m': max(aux_separations),
@@ -109,7 +112,8 @@ def compare(run_dir, video):
             'auxiliary_traffic_first_state_difference_tick': next((i + 1 for i, (x, y) in enumerate(zip(source, replay))
                 if x['batch_aux']['state'] != y['batch_aux']['state']), None),
             'video': str(video), 'video_sha256': hashlib.sha256(video.read_bytes()).hexdigest(),
-            'limitations': ['scripted prefix and synthetic route; no benchmark trigger or full ScenarioRunner state',
+            'limitations': [('scripted settling and first prefix tick, synthetic route; no benchmark trigger or full ScenarioRunner state'
+                             if vad_prefix else 'scripted prefix and synthetic route; no benchmark trigger or full ScenarioRunner state'),
                             'boundary validation covers sampled state and navigation, not complete simulator state',
                             'no evaluation of safety, preference or training readiness']}
 
