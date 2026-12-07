@@ -121,7 +121,7 @@ def compare(run_dir, video_path):
             'limitations': ['camera metadata and images do not establish hidden sensor or simulator state',
                 'frame correspondence uses CARLA-reported IDs and relative world times',
                 'controlled scripted ego and synthetic road are not a benchmark event or VAD/PDM rollout',
-                'no model preprocessing, GNSS, IMU, training labels or training-readiness validation']}
+                'this image audit does not validate GNSS, IMU, model preprocessing or training labels']}
 
 
 def main():

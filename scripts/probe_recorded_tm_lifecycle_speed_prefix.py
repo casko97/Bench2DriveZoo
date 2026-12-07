@@ -25,7 +25,8 @@ from feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
 from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
-from feedback_pipeline.vad_camera_marker import load_vad_cameras, validate_spawned_camera_attributes
+from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
+from feedback_pipeline.vad_camera_marker import load_vad_cameras, load_vad_navigation, validate_spawned_camera_attributes
 from feedback_pipeline.reactive_road_compare import summarize
 from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
 from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, MultiTrafficManagerSink, configure_road, continuation,
@@ -94,6 +95,7 @@ def main():
     camera_group = parser.add_mutually_exclusive_group()
     camera_group.add_argument('--record-cameras', action='store_true', help='record synchronized front and overhead RGB images')
     camera_group.add_argument('--record-vad-cameras', action='store_true', help='record the six full-resolution VAD RGB cameras')
+    parser.add_argument('--record-navigation', action='store_true', help='also record seeded GNSS, IMU and sampled speed')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -106,13 +108,15 @@ def main():
     record_cameras = args.record_cameras or args.record_vad_cameras
     if record_cameras and not args.batch_road_reactive:
         parser.error('camera recording requires --batch-road-reactive')
+    if args.record_navigation and not args.record_vad_cameras:
+        parser.error('--record-navigation requires --record-vad-cameras')
     if not 1 <= args.suffix_frames <= 200:
         parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog, batch_aux, cameras = {}, None, None, None, None
+    actors, tm, catalog, batch_aux, cameras, navigation = {}, None, None, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
               'batch_road_reactive': args.batch_road_reactive,
@@ -123,6 +127,22 @@ def main():
     try:
         vad_configs, vad_agent_hash = (load_vad_cameras(Path(__file__).resolve().parents[1] / 'team_code/vad_b2d_agent.py')
                                        if args.record_vad_cameras else (None, None))
+        if args.record_navigation:
+            import checkpoint_navigation_experiment as nav_backend
+            nav_config = nav_backend.validate_navigation_config(nav_backend.navigation_config())
+            nav_specs, nav_agent_hash = load_vad_navigation(Path(__file__).resolve().parents[1] / 'team_code/vad_b2d_agent.py')
+            if nav_agent_hash != vad_agent_hash:
+                raise RuntimeError('VAD sensor definitions changed during loading')
+            for name in ('GPS', 'IMU'):
+                if any(nav_specs[name][key] != nav_config['transform'][key] for key in ('x', 'y', 'z', 'pitch', 'yaw', 'roll')):
+                    raise RuntimeError('VAD navigation mount differs from the controlled backend')
+            if nav_specs['SPEED']['reading_frequency'] != nav_config['speed']['frequency_hz']:
+                raise RuntimeError('VAD speedometer frequency differs from the controlled backend')
+        def observe_sensors(snapshot, phase):
+            if cameras is not None:
+                cameras.observe(snapshot, phase)
+            if navigation is not None:
+                navigation.observe(snapshot, phase)
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0)
         source_episode, weather = world.id, common.get_weather(world)
         source_props, identity = fixed_props.canonical(guard['records']), common.fingerprint('Town02')
@@ -131,6 +151,8 @@ def main():
                                               capture_metadata=args.record_vad_cameras, camera_configs=vad_configs)
             if args.record_vad_cameras:
                 source_camera_attributes = validate_spawned_camera_attributes(cameras.sensors, vad_configs)
+            if args.record_navigation:
+                navigation = ControlledNavigationCapture(world, actors['expert'], carla, nav_config)
             for _ in range(5):
                 world.tick()
         planned = build_journal(world, specs, close_following=True)
@@ -261,7 +283,7 @@ def main():
             source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
                                         behavior if args.batch_road_lifecycle and behavior is not None else None))
             if cameras is not None:
-                cameras.observe(world.get_snapshot(), 'prefix')
+                observe_sensors(world.get_snapshot(), 'prefix')
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -287,10 +309,13 @@ def main():
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
                                      behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
-                                     (lambda snapshot: cameras.observe(snapshot, 'continuation')) if cameras else None)
+                                     (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None)
         if cameras is not None:
             source_camera_manifest = cameras.finish()
             cameras = None
+        if navigation is not None:
+            source_navigation = navigation.finish(args.output_dir / 'source_navigation.json')
+            navigation = None
         source_batch_actor_id = next((r['responses']['items'][1]['actor_id'] for r in batch_records
                                       if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
         fixed_props.validate_current(world, guard)
@@ -309,6 +334,8 @@ def main():
                                               capture_metadata=args.record_vad_cameras, camera_configs=vad_configs)
             if args.record_vad_cameras:
                 replay_camera_attributes = validate_spawned_camera_attributes(cameras.sensors, vad_configs)
+            if args.record_navigation:
+                navigation = ControlledNavigationCapture(world, actors['expert'], carla, nav_config)
             for _ in range(5):
                 world.tick()
         replay_initial_ids = {name: actors[name].id for name in planned['initial']}
@@ -362,7 +389,7 @@ def main():
             replay_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
                                         behavior if args.batch_road_lifecycle and index > 0 else None))
             if cameras is not None:
-                cameras.observe(world.get_snapshot(), 'prefix')
+                observe_sensors(world.get_snapshot(), 'prefix')
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         if args.include_batch:
@@ -393,10 +420,13 @@ def main():
                         else TrafficManagerSink(tm, actors['traffic_new']))
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
                                      restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
-                                     (lambda snapshot: cameras.observe(snapshot, 'continuation')) if cameras else None)
+                                     (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None)
         if cameras is not None:
             replay_camera_manifest = cameras.finish()
             cameras = None
+        if navigation is not None:
+            replay_navigation = navigation.finish(args.output_dir / 'replay_navigation.json')
+            navigation = None
         operations = trace['operations']
         report.update(source_initial_actor_ids=source_initial_ids, replay_initial_actor_ids=replay_initial_ids,
                       source_boundary_actor_ids=source_ids, replay_boundary_actor_ids=target_ids,
@@ -437,6 +467,10 @@ def main():
                 report.update(vad_camera_agent_sha256=vad_agent_hash, vad_camera_configurations=vad_configs,
                               source_camera_attributes=source_camera_attributes,
                               replay_camera_attributes=replay_camera_attributes)
+            if args.record_navigation:
+                report.update(navigation_config=nav_config, vad_navigation_specs=nav_specs,
+                              source_navigation_frames=len(source_navigation['frames']),
+                              replay_navigation_frames=len(replay_navigation['frames']))
         print(json.dumps({key: report[key] for key in ('prefix_ticks', 'lifecycle_operations', 'tm_setting_operations', 'speed_operations',
                                                         'prefix_first_difference', 'suffix_summary')}, indent=2))
     except Exception as exc:
@@ -446,6 +480,8 @@ def main():
         try:
             if cameras is not None:
                 cameras.close()
+            if navigation is not None:
+                navigation.close()
             if args.include_batch and 'remove_batch_actor' in locals():
                 remove_batch_actor()
             prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors and catalog else None)

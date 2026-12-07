@@ -31,3 +31,12 @@ def test_spawned_camera_attributes_must_match_requested_rig():
     actor.attributes['fov'] = '90'
     with pytest.raises(ValueError, match='differ'):
         validate_spawned_camera_attributes({'front': actor}, {'front': camera})
+
+
+def test_loads_vad_navigation_specs():
+    from feedback_pipeline.vad_camera_marker import load_vad_navigation
+    path = Path(__file__).resolve().parents[1] / 'team_code' / 'vad_b2d_agent.py'
+    sensors, digest = load_vad_navigation(path)
+    assert sensors['GPS']['x'] == sensors['IMU']['x'] == -1.4
+    assert sensors['GPS']['sensor_tick'] == .01 and sensors['IMU']['sensor_tick'] == .05
+    assert sensors['SPEED']['reading_frequency'] == 20 and len(digest) == 64
