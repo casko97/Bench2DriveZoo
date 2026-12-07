@@ -112,3 +112,23 @@ The full comparison, lossless sensor images, control logs and H.264 video are
 saved in the output directory. In this recorded run, the navigation boundary
 check was performed by the comparison audit after the run; the current probe
 also checks it before starting PDM.
+
+## Synthetic trigger with VAD and PDM
+
+The 2026-12-07 run at
+`outputs/feedback_closed_loop/synthetic_trigger_vad_pdm_reactive_20261207/`
+combines the VAD-driven prefix, explicit controlled-boundary candidate,
+synthetic lane callback, six-camera observations and PDM continuation. The
+callback selected the candidate 1.000000015 seconds earlier; the selected
+digest, source frame and time were checked against the saved record and sensor
+timeline. The sampled reconstructed prefix and boundary navigation matched.
+The video marks the synthetic callback on the source branch.
+
+Both continuations ran for 60 ticks. All 120 requested commands matched their
+next-frame CARLA control readings, and all 972 PNG images were decoded and
+digest-checked. Maximum ego separation was 4.46 m, with 3.94 m at the final
+sample; the auxiliary traffic actor reached 1.17 m maximum separation. These
+are observations, not safety or preference scores. The first recorded prefix
+tick and settling are scripted, the route and callback are synthetic, and only
+one boundary candidate is captured. This is not a benchmark-origin event, a
+production rolling buffer, or a full ScenarioRunner checkpoint.

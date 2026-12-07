@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, validate_vad_prefix_decisions
 from feedback_pipeline.policy_control_comparison import compare_policy_controls
 from feedback_pipeline.controlled_control_observation import summarize_control_observations
+from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
@@ -60,6 +61,10 @@ def compare(run_dir, video):
     if len(pdm) != len(b) - prefix or [r['frame'] for r in pdm] != [r['frame'] for r in b[prefix-1:-1]]:
         raise ValueError('PDM decisions are not aligned to the preceding observations')
     policy_controls = compare_policy_controls(vad['applied_continuation'], [row['action'] for row in pdm])
+    trigger = None
+    if 'trigger_scope' in report:
+        trigger = audit_synthetic_trigger(report, load('synthetic_trigger_selection.json'),
+                                          load('controlled_boundary.json'), a, prefix)
     observed_control_summary = None
     if 'ego_control_observations' in report:
         observed_control_summary = {}
@@ -97,6 +102,9 @@ def compare(run_dir, video):
                     text = '{} {} t={:+.2f}s'.format(label, name, (i-prefix+1)*.05)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
+                    if branch == 0 and trigger is not None and left['frame'] == trigger['trigger_frame']:
+                        cv2.putText(panel, 'SYNTHETIC CALLBACK', (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 0, 0), 3, cv2.LINE_AA)
+                        cv2.putText(panel, 'SYNTHETIC CALLBACK', (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 255, 255), 1, cv2.LINE_AA)
                     images[branch].append(panel)
             canvas = np.vstack([np.hstack(images[branch][offset:offset+3]) for branch in (0, 1) for offset in (0, 3)])
             ffmpeg.stdin.write(canvas.tobytes())
@@ -118,6 +126,7 @@ def compare(run_dir, video):
     return {'scope': 'controlled synthetic VAD source and PDM-Lite continuation', 'frames': len(a),
             'prefix_frames': prefix, 'continuation_frames': len(pdm), 'boundary_navigation_exact': True,
             'vad_driven_prefix': vad_prefix,
+            'synthetic_trigger': trigger,
             'policy_control_comparison': policy_controls,
             'ego_control_observations': observed_control_summary,
             'images_decoded_and_digest_verified': len(a) * len(NAMES) * 2,

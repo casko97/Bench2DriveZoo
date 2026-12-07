@@ -485,6 +485,7 @@ def main():
             common.atomic_create(args.output_dir / 'synthetic_trigger_selection.json', emitted[0])
             report.update(trigger_scope='synthetic callback with one explicitly captured controlled candidate',
                           trigger_frame=emitted[0]['frame'], trigger_selected_frame=selected['frame'],
+                          trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
         if cameras is not None:
             source_camera_manifest = cameras.finish()
