@@ -78,3 +78,33 @@ replay prefix's sampled physics matched before the camera conflict was detected;
 the longer camera comparison is not accepted. The fixed sensor interval did
 not eliminate this ambiguity. The earlier failed unsynchronized run also had a
 missing first camera frame and a missing front-camera target.
+
+## Experimental CARLA enqueue-frame label
+
+The local CARLA `deterministic-cpt` branch has an experimental change in
+`Unreal/CarlaUE4/Plugins/Carla/Source/Carla/Sensor/PixelReader.h`: it reads the
+frame counter when the camera capture is queued and passes that value into the
+render command, rather than reading the counter later on the render thread.
+The local editor target was rebuilt. This changes the image frame label only;
+image timestamp and sensor transform construction remain separate questions.
+It is not a complete sensor checkpoint or proof that pixels correspond to the
+labelled simulator state.
+
+Two controlled rendered runs on 2026-12-07 used that rebuilt server:
+`outputs/feedback_closed_loop/batch_road_camera_enqueue_frame_20261207/` and
+`outputs/feedback_closed_loop/batch_road_camera_enqueue_frame_repeat_20261207/`.
+Each recorded 21 prefix and 60 continuation frames per camera in both source
+and fresh-world replay. Both runs reported all target IDs, no duplicate
+callbacks for those IDs, and exact matching of the sampled prefix and
+continuation physics and controls. The image audit verified and decoded all
+648 target PNGs across the two runs. Mean absolute RGB errors for the first
+run were 3.753 (front) and 0.025 (overhead) on the 0–255 scale; the repeat
+produced 3.318 and 0.081. The videos are `source_vs_replay.mp4` in each run.
+
+The earlier unmodified build produced conflicting overhead callbacks in longer
+runs; these two rebuilt-server runs did not. This is encouraging evidence for
+the frame-label hypothesis, not a controlled statistical comparison or proof of
+capture-time alignment. The episodes used one controlled scene and seed. Sensor
+metadata timing, additional cameras, other scenarios, and the full benchmark
+remain unvalidated; matching reported IDs and sampled states cannot establish
+hidden simulator or sensor state.
