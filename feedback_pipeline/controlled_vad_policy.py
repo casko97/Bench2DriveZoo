@@ -1,0 +1,42 @@
+"""VAD input bridge for the controlled camera/navigation reconstruction probe."""
+from pathlib import Path
+
+
+def input_from_capture(snapshot, cameras, navigation, cv2, np):
+    """Read only the already persisted observations for this exact world frame."""
+    frame = snapshot.frame
+    if not cameras.targets or cameras.targets[-1]['frame'] != frame:
+        raise ValueError('camera capture is not aligned to the world frame')
+    if not navigation.rows or navigation.rows[-1]['frame'] != frame:
+        raise ValueError('navigation capture is not aligned to the world frame')
+    row = navigation.rows[-1]
+    result = {}
+    for name in cameras.names:
+        path = Path(cameras.output) / name / ('%010d.png' % frame)
+        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        spec = cameras.configs[name]
+        if image is None or image.shape != (spec['height'], spec['width'], 3):
+            raise ValueError('missing or invalid camera observation: ' + name)
+        result[name] = (frame, cv2.cvtColor(image, cv2.COLOR_BGR2BGRA))
+    for name in ('GPS', 'IMU'):
+        if row[name]['frame'] != frame:
+            raise ValueError('navigation measurement is not aligned: ' + name)
+        result[name] = (frame, np.asarray(row[name]['values'], dtype=np.float64))
+    result['SPEED'] = (frame, {'speed': np.float64(row['speed_mps'])})
+    return result
+
+
+def validate_applied_decisions(decisions, actions, navigation_rows):
+    """Check that each continuation action came from the immediately preceding frame."""
+    if not actions or len(decisions) != len(navigation_rows) - 1:
+        raise ValueError('incomplete VAD decision history')
+    if [row['frame'] for row in decisions] != [row['frame'] for row in navigation_rows[:-1]]:
+        raise ValueError('VAD decisions and observation frames differ')
+    prefix_count = sum(row['phase'] == 'prefix' for row in navigation_rows)
+    if prefix_count < 1 or len(actions) != len(navigation_rows) - prefix_count:
+        raise ValueError('unexpected continuation length')
+    if ([row['phase'] for row in navigation_rows] !=
+            ['prefix'] * prefix_count + ['continuation'] * len(actions)):
+        raise ValueError('unexpected observation phases')
+    if actions != [row['action'] for row in decisions[prefix_count - 1:]]:
+        raise ValueError('applied controls differ from VAD decisions')

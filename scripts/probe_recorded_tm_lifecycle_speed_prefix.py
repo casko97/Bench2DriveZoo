@@ -2,8 +2,11 @@
 """Controlled lifecycle and road-speed recording/replay in fresh episodes."""
 import argparse
 import json
+import os
 from pathlib import Path
+import random
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import carla
@@ -26,6 +29,7 @@ from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
+from feedback_pipeline.controlled_vad_policy import input_from_capture, validate_applied_decisions
 from feedback_pipeline.vad_camera_marker import load_vad_cameras, load_vad_navigation, validate_spawned_camera_attributes
 from feedback_pipeline.reactive_road_compare import summarize
 from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
@@ -96,6 +100,7 @@ def main():
     camera_group.add_argument('--record-cameras', action='store_true', help='record synchronized front and overhead RGB images')
     camera_group.add_argument('--record-vad-cameras', action='store_true', help='record the six full-resolution VAD RGB cameras')
     parser.add_argument('--record-navigation', action='store_true', help='also record seeded GNSS, IMU and sampled speed')
+    parser.add_argument('--vad-checkpoint', type=Path, help='use VAD for the controlled continuation')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -110,13 +115,15 @@ def main():
         parser.error('camera recording requires --batch-road-reactive')
     if args.record_navigation and not args.record_vad_cameras:
         parser.error('--record-navigation requires --record-vad-cameras')
+    if args.vad_checkpoint and (not args.record_navigation or not args.batch_road_reactive or args.stationary_expert):
+        parser.error('--vad-checkpoint requires reactive traffic, VAD cameras and navigation, and a moving expert')
     if not 1 <= args.suffix_frames <= 200:
         parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog, batch_aux, cameras, navigation = {}, None, None, None, None, None
+    actors, tm, catalog, batch_aux, cameras, navigation, agent, overlay = {}, None, None, None, None, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
               'batch_road_reactive': args.batch_road_reactive,
@@ -125,6 +132,52 @@ def main():
                   'ScenarioRunner concurrency and external mutations are not intercepted',
                   'no full behavior tree, sensor-state checkpoint, collision validation or policy rollout']}
     try:
+        if args.vad_checkpoint:
+            import cv2
+            import numpy as np
+            import torch
+            from scripts.probe_vad_checkpoint_source import route_for_ego, control_dict, digest
+            from feedback_pipeline.carla_windows import plain
+            from feedback_pipeline.controlled_route import serialize_dense_route
+            root = Path(__file__).resolve().parents[1]
+            checkpoint = args.vad_checkpoint.resolve(strict=True)
+            config = root / 'adzoo/vad/configs/VAD/VAD_base_e2e_b2d.py'
+            overlay = tempfile.TemporaryDirectory(prefix='vad-controlled-import-')
+            os.symlink(str(root), str(Path(overlay.name) / 'Bench2DriveZoo'))
+            sys.path.insert(0, overlay.name)
+            os.environ['IS_BENCH2DRIVE'] = '1'
+            os.environ['B2D_TELEMETRY'] = '0'
+            os.environ.pop('SAVE_PATH', None)
+            from team_code.vad_b2d_agent import VadAgent
+            random.seed(0)
+            np.random.seed(0)
+            torch.manual_seed(0)
+            torch.cuda.manual_seed_all(0)
+            torch.backends.cudnn.benchmark = False
+            torch.backends.cudnn.deterministic = True
+            print('Loading VAD checkpoint', flush=True)
+            agent = VadAgent.__new__(VadAgent)
+            agent.setup(str(config) + '+' + str(checkpoint))
+            agent.get_metric_info = lambda: {}
+            report.update(vad_checkpoint_sha256=digest(checkpoint), vad_config_sha256=digest(config),
+                          continuation_expert_behavior='VAD',
+                          vad_scope='scripted prefix with VAD warmup; VAD controls the continuation')
+            report['limitations'].append('VAD warmup observes a scripted prefix; its PID state follows predicted controls')
+            report['limitations'].remove('no full behavior tree, sensor-state checkpoint, collision validation or policy rollout')
+            report['limitations'].append('no full behavior tree, sensor-state checkpoint or collision validation')
+            vad_decisions = []
+
+            def infer_vad(snapshot, phase):
+                inputs = input_from_capture(snapshot, cameras, navigation, cv2, np)
+                control = agent.run_step(inputs, snapshot.timestamp.elapsed_seconds)
+                if world.get_snapshot().frame != snapshot.frame:
+                    raise RuntimeError('world advanced during VAD inference')
+                action = control_dict(control)
+                vad_decisions.append({'frame': snapshot.frame, 'phase': phase, 'action': action,
+                                      'model_output': plain(agent.pid_metadata)})
+                if len(vad_decisions) % 10 == 0:
+                    print('VAD decisions: {}'.format(len(vad_decisions)), flush=True)
+                return action
         vad_configs, vad_agent_hash = (load_vad_cameras(Path(__file__).resolve().parents[1] / 'team_code/vad_b2d_agent.py')
                                        if args.record_vad_cameras else (None, None))
         if args.record_navigation:
@@ -284,6 +337,17 @@ def main():
                                         behavior if args.batch_road_lifecycle and behavior is not None else None))
             if cameras is not None:
                 observe_sensors(world.get_snapshot(), 'prefix')
+            if agent is not None:
+                if index == 0:
+                    gps, route = route_for_ego(world, actors['expert'])
+                    if actors['expert'].get_location().distance(route[0][0].location) > 5.0:
+                        raise RuntimeError('synthetic route does not start near the ego')
+                    agent.set_global_plan(gps, route)
+                    common.atomic_create(args.output_dir / 'vad_route.json', serialize_dense_route(gps, route))
+                vad_action = infer_vad(world.get_snapshot(), 'prefix')
+                if index + 1 < len(planned['frames']):
+                    # The policy proposed an action, but the next scripted action is applied.
+                    agent.prev_control_cache[-1] = carla.VehicleControl(**planned['frames'][index + 1]['control'])
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -307,9 +371,29 @@ def main():
         behavior._tm = (MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
+        vad_actions = []
+        def source_after_tick(snapshot):
+            nonlocal_vad_action[0] = None
+            observe_sensors(snapshot, 'continuation')
+            if len(vad_actions) < args.suffix_frames:
+                nonlocal_vad_action[0] = infer_vad(snapshot, 'continuation')
+
+        # A mutable cell carries the action produced by the previous observation.
+        nonlocal_vad_action = [vad_action if agent is not None else None]
+        def next_vad_control(index):
+            if index != len(vad_actions) or nonlocal_vad_action[0] is None:
+                raise RuntimeError('VAD control is missing or out of sequence')
+            vad_actions.append(dict(nonlocal_vad_action[0]))
+            return vad_actions[-1]
+
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
                                      behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
-                                     (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None)
+                                     source_after_tick if agent is not None else
+                                     ((lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None),
+                                     next_vad_control if agent is not None else None)
+        if agent is not None:
+            validate_applied_decisions(vad_decisions, vad_actions, navigation.rows)
+            common.atomic_create(args.output_dir / 'vad_decisions.json', {'decisions': vad_decisions, 'applied_continuation': vad_actions})
         if cameras is not None:
             source_camera_manifest = cameras.finish()
             cameras = None
@@ -420,7 +504,8 @@ def main():
                         else TrafficManagerSink(tm, actors['traffic_new']))
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
                                      restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
-                                     (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None)
+                                     (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None,
+                                     (lambda index: vad_actions[index]) if agent is not None else None)
         if cameras is not None:
             replay_camera_manifest = cameras.finish()
             cameras = None
@@ -482,6 +567,8 @@ def main():
                 cameras.close()
             if navigation is not None:
                 navigation.close()
+            if overlay is not None:
+                overlay.cleanup()
             if args.include_batch and 'remove_batch_actor' in locals():
                 remove_batch_actor()
             prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors and catalog else None)

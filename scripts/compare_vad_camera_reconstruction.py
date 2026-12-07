@@ -120,7 +120,7 @@ def compare(run_dir, video_path):
             'video': str(video_path), 'video_sha256': hashlib.sha256(video_path.read_bytes()).hexdigest(),
             'limitations': ['camera metadata and images do not establish hidden sensor or simulator state',
                 'frame correspondence uses CARLA-reported IDs and relative world times',
-                'controlled scripted ego and synthetic road are not a benchmark event or VAD/PDM rollout',
+                'the controlled synthetic scene is not a benchmark event; this image audit does not validate a policy',
                 'this image audit does not validate GNSS, IMU, model preprocessing or training labels']}
 
 

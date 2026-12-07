@@ -89,9 +89,9 @@ def configure_road(world, ego, traffic, tm):
 
 
 def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False,
-                 after_tick=None):
+                 after_tick=None, control_for_tick=None):
     output = []
-    for _ in range(count):
+    for index in range(count):
         location = CarlaDataProvider.get_location(actors['traffic'])
         waypoint = world.get_map().get_waypoint(location)
         if waypoint is None or waypoint.lane_width < behavior._lane_width_threshold:
@@ -112,7 +112,8 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
                 raise RuntimeError('unexpected desired-speed commands')
             desired_speed = behavior._tm.calls[0]
         percentage = behavior._actors_speed_perc[actors['traffic']]
-        sampled = record_step(client, world, actors, expert_control)
+        action = expert_control if control_for_tick is None else control_for_tick(index)
+        sampled = record_step(client, world, actors, action)
         CarlaDataProvider.on_carla_tick()
         row = {'states': sampled['states'], 'traffic_control': sampled['traffic_control'],
                        'center_distance_m': sampled['center_distance_m'],
