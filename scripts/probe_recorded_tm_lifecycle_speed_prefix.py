@@ -24,6 +24,7 @@ from feedback_pipeline.benchmark_provider_batch_fix_trace import ProviderBatchFi
 from feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
 from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
+from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.reactive_road_compare import summarize
 from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
 from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, MultiTrafficManagerSink, configure_road, continuation,
@@ -89,6 +90,7 @@ def main():
     parser.add_argument('--batch-road-reactive', action='store_true', help='keep the batch actor on the road for the continuation')
     parser.add_argument('--stationary-expert', action='store_true', help='hold the expert stationary during the continuation')
     parser.add_argument('--suffix-frames', type=int, default=80)
+    parser.add_argument('--record-cameras', action='store_true', help='record synchronized front and overhead RGB images')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -98,24 +100,30 @@ def main():
         parser.error('--batch-road-reactive requires --batch-road-lifecycle')
     if args.stationary_expert and not args.batch_road_reactive:
         parser.error('--stationary-expert requires --batch-road-reactive')
+    if args.record_cameras and not args.batch_road_reactive:
+        parser.error('--record-cameras requires --batch-road-reactive')
     if not 1 <= args.suffix_frames <= 200:
         parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog, batch_aux = {}, None, None, None
+    actors, tm, catalog, batch_aux, cameras = {}, None, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
               'batch_road_reactive': args.batch_road_reactive,
               'limitations': ['only explicitly routed lifecycle, speed and control operations are recorded',
                   'provider membership is updated manually by this controlled harness',
                   'ScenarioRunner concurrency and external mutations are not intercepted',
-                  'no full behavior tree, sensors, collision validation or policy rollout']}
+                  'no full behavior tree, sensor-state checkpoint, collision validation or policy rollout']}
     try:
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0)
         source_episode, weather = world.id, common.get_weather(world)
         source_props, identity = fixed_props.canonical(guard['records']), common.fingerprint('Town02')
+        if args.record_cameras:
+            cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'source_cameras')
+            for _ in range(5):
+                world.tick()
         planned = build_journal(world, specs, close_following=True)
         catalog, _ = lifecycle.validate_journal(planned)
         source_initial_ids = {name: actors[name].id for name in planned['initial']}
@@ -243,6 +251,8 @@ def main():
             CarlaDataProvider.on_carla_tick()
             source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
                                         behavior if args.batch_road_lifecycle and behavior is not None else None))
+            if cameras is not None:
+                cameras.observe(world.get_snapshot(), 'prefix')
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -267,7 +277,11 @@ def main():
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
-                                     behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive)
+                                     behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
+                                     (lambda snapshot: cameras.observe(snapshot, 'continuation')) if cameras else None)
+        if cameras is not None:
+            source_camera_manifest = cameras.finish()
+            cameras = None
         source_batch_actor_id = next((r['responses']['items'][1]['actor_id'] for r in batch_records
                                       if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
         fixed_props.validate_current(world, guard)
@@ -281,6 +295,10 @@ def main():
         if (world.id == source_episode or fixed_props.canonical(guard['records']) != source_props or
                 common.fingerprint('Town02') != identity):
             raise RuntimeError('fresh episode, selected assets or fixed props differ')
+        if args.record_cameras:
+            cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras')
+            for _ in range(5):
+                world.tick()
         replay_initial_ids = {name: actors[name].id for name in planned['initial']}
         replay_attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
         reset_provider(world, actors)
@@ -331,6 +349,8 @@ def main():
                 behavior._road_dict['probe-lane'].actors = road_active
             replay_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
                                         behavior if args.batch_road_lifecycle and index > 0 else None))
+            if cameras is not None:
+                cameras.observe(world.get_snapshot(), 'prefix')
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         if args.include_batch:
@@ -360,7 +380,11 @@ def main():
         restored._tm = (MultiTrafficManagerSink(tm, actors['traffic_new'], batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, actors['traffic_new']))
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
-                                     restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive)
+                                     restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
+                                     (lambda snapshot: cameras.observe(snapshot, 'continuation')) if cameras else None)
+        if cameras is not None:
+            replay_camera_manifest = cameras.finish()
+            cameras = None
         operations = trace['operations']
         report.update(source_initial_actor_ids=source_initial_ids, replay_initial_actor_ids=replay_initial_ids,
                       source_boundary_actor_ids=source_ids, replay_boundary_actor_ids=target_ids,
@@ -391,6 +415,12 @@ def main():
                               batch_aux_destroy_tick=next((i + 1 for i, frame in enumerate(journal['frames'])
                                                            if frame.get('batch_aux_destroy')), None),
                               batch_aux_expert_min_center_distance=min(distances))
+        if args.record_cameras:
+            report.update(source_camera_frames=len(source_camera_manifest['frames']),
+                          replay_camera_frames=len(replay_camera_manifest['frames']),
+                          camera_views=list(source_camera_manifest['cameras']),
+                          camera_warmup_ticks=5,
+                          camera_scope='actual controlled CARLA images; sensor internals not restored')
         print(json.dumps({key: report[key] for key in ('prefix_ticks', 'lifecycle_operations', 'tm_setting_operations', 'speed_operations',
                                                         'prefix_first_difference', 'suffix_summary')}, indent=2))
     except Exception as exc:
@@ -398,6 +428,8 @@ def main():
         raise
     finally:
         try:
+            if cameras is not None:
+                cameras.close()
             if args.include_batch and 'remove_batch_actor' in locals():
                 remove_batch_actor()
             prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors and catalog else None)

@@ -88,7 +88,8 @@ def configure_road(world, ego, traffic, tm):
     return behavior
 
 
-def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False):
+def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False,
+                 after_tick=None):
     output = []
     for _ in range(count):
         location = CarlaDataProvider.get_location(actors['traffic'])
@@ -126,6 +127,8 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
                                         desired_speed=speeds[extra_actor.id],
                                         ego_center_distance_m=extra_actor.get_location().distance(actors['expert'].get_location()))
         output.append(row)
+        if after_tick is not None:
+            after_tick(world.get_snapshot())
     return output
 
 
