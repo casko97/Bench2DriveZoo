@@ -12,7 +12,8 @@ def candidate_filenames(report):
         raise ValueError('invalid controlled candidate file list')
     names = [entry.get('file') for entry in entries]
     if (any(not isinstance(name, str) or not (name in ('controlled_boundary.json', 'earlier_controlled_boundary.json')
-            or re.fullmatch(r'controlled_boundary_offset_[1-7]\.json', name)) for name in names)
+            or re.fullmatch(r'controlled_boundary_offset_[1-7]\.json', name)
+            or re.fullmatch(r'controlled_boundary_prefix_(?:[2-3][0-9]|40)\.json', name)) for name in names)
             or len(set(names)) != len(names)):
         raise ValueError('invalid controlled candidate file list')
     return names

@@ -101,3 +101,21 @@ def test_requires_timed_candidate_and_matching_current_frame():
     world.frame += 1
     with pytest.raises(ValueError, match='current world frame'):
         backend.add(wrong)
+
+
+def test_trigger_keeps_selected_bytes_after_subsequent_eviction():
+    world, emitted = World(), []
+    backend = ControlledBoundaryBuffer(world, before_seconds=.1, max_candidates=3)
+    coordinator = CheckpointEvents(world, backend, {}, emitted.append)
+    for frame in range(10, 14):
+        world.frame = frame
+        backend.add(boundary(world))
+        coordinator.observe({})
+    coordinator.trigger({'frame': 13})
+    assert emitted[0]['_checkpoint']['frame'] == 11
+    world.frame = 14
+    backend.add(boundary(world))
+    coordinator.observe({})
+    assert 11 not in [candidate.frame for candidate in backend.entries]
+    assert validate_boundary(__import__('json').loads(emitted[0]['_checkpoint']['recipe_bytes']))['frame'] == 11
+    coordinator.close()

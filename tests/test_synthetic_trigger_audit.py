@@ -107,7 +107,12 @@ def test_selects_middle_of_three_candidates_and_checks_all_digests():
 
 
 @pytest.mark.parametrize('name', ['../controlled_boundary.json', 'controlled_boundary_offset_8.json',
-                                  'controlled_boundary_offset_01.json', None])
+                                  'controlled_boundary_offset_01.json', 'controlled_boundary_prefix_41.json', None])
 def test_candidate_filenames_rejects_unexpected_paths(name):
     with pytest.raises(ValueError, match='candidate file list'):
         candidate_filenames({'trigger_candidates': [{'file': name}]})
+
+
+def test_periodic_candidate_filename_is_accepted():
+    assert candidate_filenames({'trigger_candidates': [{'file': 'controlled_boundary_prefix_20.json'}]}) == [
+        'controlled_boundary_prefix_20.json']

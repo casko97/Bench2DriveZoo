@@ -188,3 +188,33 @@ and PDM continuation. It decoded and checked 972 camera images, and the 60
 requested controls per branch matched the next-frame CARLA readings. The video
 is `vad_pdm_multi_candidate.mp4`. The two policies produced different
 trajectories, as expected; this is not a safety or preference evaluation.
+
+## Periodic candidates during the controlled VAD prefix
+
+With `--vad-prefix-control --persist-controlled-boundary`, use
+`--prefix-extra-ticks 20 --rolling-candidate-interval 1` to capture a
+candidate each tick after the controlled lifecycle settles. Set
+`--synthetic-trigger-prefix-index 38 --trigger-lookback-seconds 0.75` to
+inject the callback during that prefix. The interval is measured in ticks;
+the callback index is zero-based, and must lie between settled prefix index
+20 and the final prefix index. Captures continue after the callback. The
+bounded in-memory buffer may evict old candidates; the selected record is
+copied into the emitted event, and each controlled test record is also written
+to the experiment directory for auditing.
+
+This schedule applies only to the extended, explicitly journaled controlled
+prefix. It does not intercept arbitrary continuation operations, benchmark
+scenario mutations or native simulator state. It is not a production rolling
+checkpoint implementation.
+
+In `outputs/feedback_closed_loop/vad_pdm_periodic_candidates_20261207/`,
+the callback fired during the VAD prefix and selected a candidate 0.75 seconds
+earlier. The audit checked 21 candidate records, including candidates created
+after the callback. Since the in-memory buffer holds at most 16 candidates,
+the selected record was subsequently evicted; the emitted copy still supported
+reconstruction. The sampled reconstructed prefix and boundary navigation
+matched, and the audited video contains 1.15 seconds of VAD history and
+3.00 seconds of paired continuation. All 1,008 selected camera images passed
+digest checks, and all 120 requested controls matched their next-frame CARLA
+readings. The video is `vad_pdm_periodic_candidates.mp4`. The callback and
+route remain synthetic and the recorded data is not a full simulator state.

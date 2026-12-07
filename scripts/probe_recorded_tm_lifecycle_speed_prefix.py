@@ -35,6 +35,7 @@ from feedback_pipeline.controlled_earlier_replay import prepare_bridge
 from feedback_pipeline.earlier_policy_alignment import align_source
 from feedback_pipeline.controlled_prefix_extension import extend_prefix
 from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
+from feedback_pipeline.controlled_candidate_schedule import ControlledCandidateSchedule
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
@@ -119,8 +120,13 @@ def main():
                         help='record CARLA next-frame ego controls alongside requested continuation commands')
     parser.add_argument('--persist-controlled-boundary', action='store_true',
                         help='save and reload the restricted reactive boundary inputs')
-    parser.add_argument('--synthetic-trigger-after-ticks', type=int,
+    trigger_group = parser.add_mutually_exclusive_group()
+    trigger_group.add_argument('--synthetic-trigger-after-ticks', type=int,
                         help='inject one synthetic lane callback this many continuation ticks after the candidate')
+    trigger_group.add_argument('--synthetic-trigger-prefix-index', type=int,
+                        help='inject the synthetic callback at this zero-based extended-prefix index')
+    parser.add_argument('--rolling-candidate-interval', type=int,
+                        help='capture candidates periodically from settled prefix index 20; requires a prefix trigger')
     parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0,
                         help='minimum pre-trigger lookback for the controlled boundary candidate')
     parser.add_argument('--earlier-candidate-ticks', type=int, default=0,
@@ -152,6 +158,19 @@ def main():
     if args.synthetic_trigger_after_ticks is not None and (not args.persist_controlled_boundary or
             not 1 <= args.synthetic_trigger_after_ticks <= args.suffix_frames):
         parser.error('--synthetic-trigger-after-ticks requires a persisted boundary and a tick within the continuation')
+    trigger_enabled = args.synthetic_trigger_after_ticks is not None or args.synthetic_trigger_prefix_index is not None
+    rolling_schedule = None
+    if args.synthetic_trigger_prefix_index is not None:
+        if (not args.persist_controlled_boundary or not args.vad_prefix_control or
+                args.rolling_candidate_interval is None or args.earlier_candidate_ticks or args.additional_candidate_ticks):
+            parser.error('prefix trigger requires a persisted VAD-driven prefix and a rolling interval, without explicit offsets')
+        try:
+            rolling_schedule = ControlledCandidateSchedule(first_index=20, final_index=20 + args.prefix_extra_ticks,
+                interval=args.rolling_candidate_interval, trigger_index=args.synthetic_trigger_prefix_index)
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif args.rolling_candidate_interval is not None:
+        parser.error('--rolling-candidate-interval requires a prefix trigger')
     if not math.isfinite(args.trigger_lookback_seconds) or args.trigger_lookback_seconds < 0:
         parser.error('--trigger-lookback-seconds must be finite and nonnegative')
     if not 0 <= args.earlier_candidate_ticks <= 7 or (args.earlier_candidate_ticks and args.synthetic_trigger_after_ticks is None):
@@ -261,6 +280,8 @@ def main():
             for _ in range(5):
                 world.tick()
         planned = extend_prefix(build_journal(world, specs, close_following=True), args.prefix_extra_ticks)
+        if rolling_schedule is not None and len(planned['frames']) != rolling_schedule.final_index + 1:
+            raise RuntimeError('controlled lifecycle length differs from the rolling schedule')
         report['prefix_extra_ticks'] = args.prefix_extra_ticks
         catalog, _ = lifecycle.validate_journal(planned)
         source_initial_ids = {name: actors[name].id for name in planned['initial']}
@@ -339,9 +360,15 @@ def main():
         recorder = mutation.MutationRecorder(world)
         projector = project_lifecycle_settings_speed if args.include_settings else project_lifecycle_speed
         source_frames, source_prefix_road_percentages, behavior = [], [], None
-        backend = (ControlledBoundaryBuffer(world, args.trigger_lookback_seconds)
-                   if args.synthetic_trigger_after_ticks is not None else None)
+        backend = (ControlledBoundaryBuffer(world, args.trigger_lookback_seconds) if trigger_enabled else None)
         trigger_candidates = []
+        if rolling_schedule is not None:
+            from scripts.probe_feedback_checkpoint import SyntheticLaneEvent
+            emitted = []
+            coordinator = CheckpointEvents(world, backend, {}, emitted.append)
+            adapter = CarlaTriggerAdapter(str(args.output_dir / 'synthetic_triggers.jsonl'))
+            adapter.reset({'synthetic': True, 'scope': 'controlled reactive boundary'})
+            adapter.on_trigger = coordinator.trigger
         for index, frame in enumerate(planned['frames']):
             if args.vad_prefix_control and index:
                 if vad_decisions[-1]['frame'] != world.get_snapshot().frame:
@@ -417,7 +444,8 @@ def main():
                     # The policy proposed an action, but the next scripted action is applied.
                     agent.prev_control_cache[-1] = carla.VehicleControl(**planned['frames'][index + 1]['control'])
             offset = len(planned['frames']) - 1 - index
-            if offset and (offset == args.earlier_candidate_ticks or offset in args.additional_candidate_ticks):
+            periodic_capture = rolling_schedule is not None and rolling_schedule.capture(index)
+            if periodic_capture or (offset and (offset == args.earlier_candidate_ticks or offset in args.additional_candidate_ticks)):
                 partial = project_with_batch(recorder.export(), batch_records, planned['actors'], planned['initial'],
                     source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
                 snapshot = world.get_snapshot()
@@ -435,11 +463,18 @@ def main():
                 if world.get_snapshot().frame != snapshot.frame:
                     raise RuntimeError('world advanced during earlier candidate capture')
                 candidate = backend.add(earlier)
-                candidate_file = ('earlier_controlled_boundary.json' if offset == args.earlier_candidate_ticks
-                                  else 'controlled_boundary_offset_{}.json'.format(offset))
+                candidate_file = ('controlled_boundary_prefix_{}.json'.format(index) if periodic_capture else
+                                  'earlier_controlled_boundary.json' if offset == args.earlier_candidate_ticks else
+                                  'controlled_boundary_offset_{}.json'.format(offset))
                 common.atomic_create(args.output_dir / candidate_file, earlier)
                 trigger_candidates.append({'frame': candidate.frame, 'elapsed_seconds': candidate.elapsed_seconds,
                                            'sha256': candidate.sha256, 'file': candidate_file})
+            if rolling_schedule is not None and index >= rolling_schedule.first_index:
+                coordinator.observe(action)
+                if rolling_schedule.trigger(index):
+                    snapshot = world.get_snapshot()
+                    adapter.benchmark_event(SyntheticLaneEvent(), 'updated', snapshot.frame,
+                                            snapshot.timestamp.elapsed_seconds)
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -477,17 +512,18 @@ def main():
             common.atomic_create(args.output_dir / 'controlled_boundary.json', durable)
             report.update(controlled_boundary_sha256=durable_sha256,
                           controlled_boundary_scope='restricted controlled inputs, not a simulator snapshot')
-            if args.synthetic_trigger_after_ticks is not None:
+            if trigger_enabled:
                 from scripts.probe_feedback_checkpoint import SyntheticLaneEvent
                 candidate = backend.add(durable)
                 trigger_candidates.append({'frame': candidate.frame, 'elapsed_seconds': candidate.elapsed_seconds,
                                            'sha256': candidate.sha256, 'file': 'controlled_boundary.json'})
-                emitted = []
-                coordinator = CheckpointEvents(world, backend, {}, emitted.append)
-                adapter = CarlaTriggerAdapter(str(args.output_dir / 'synthetic_triggers.jsonl'))
-                adapter.reset({'synthetic': True, 'scope': 'controlled reactive boundary'})
-                adapter.on_trigger = coordinator.trigger
-                coordinator.observe(journal['frames'][-1]['control'])
+                if rolling_schedule is None:
+                    emitted = []
+                    coordinator = CheckpointEvents(world, backend, {}, emitted.append)
+                    adapter = CarlaTriggerAdapter(str(args.output_dir / 'synthetic_triggers.jsonl'))
+                    adapter.reset({'synthetic': True, 'scope': 'controlled reactive boundary'})
+                    adapter.on_trigger = coordinator.trigger
+                    coordinator.observe(journal['frames'][-1]['control'])
         behavior._tm = (MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
@@ -537,6 +573,7 @@ def main():
             report.update(trigger_scope='synthetic callback with explicitly captured controlled candidates',
                           trigger_frame=emitted[0]['frame'], trigger_selected_frame=selected['frame'],
                           trigger_candidates=trigger_candidates,
+                          trigger_phase='prefix' if rolling_schedule is not None else 'continuation',
                           trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
             if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
@@ -559,7 +596,7 @@ def main():
         if args.persist_controlled_boundary:
             stored = validate_boundary(json.loads((args.output_dir / 'controlled_boundary.json').read_text()))
             durable = (validate_boundary(json.loads(selected_bytes))
-                       if args.synthetic_trigger_after_ticks is not None else stored)
+                       if trigger_enabled else stored)
             if boundary_digest(stored) != durable_sha256:
                 raise RuntimeError('controlled boundary file changed after capture')
             expected_digest = selected['sha256'] if earlier_selected else durable_sha256
