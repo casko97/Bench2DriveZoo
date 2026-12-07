@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import carla
 import cv2
 import numpy as np
-from feedback_pipeline.camera_marker_check import analyze
-from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
+from feedback_pipeline.camera_marker_check import analyze, expected_sensor_location
+from feedback_pipeline.controlled_camera_capture import CAMERAS, ControlledCameraCapture
 from scripts.compare_controlled_camera_frames import read_image
 
 
@@ -53,17 +53,22 @@ def main():
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--sequence-seed', type=int, default=42, help='seed for the marker position sequence')
+    parser.add_argument('--moving-camera', action='store_true', help='move the camera parent on every recorded tick')
+    parser.add_argument('--step-distance', type=float, default=.1, help='camera-parent displacement per recorded tick in metres')
     parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
     args = parser.parse_args()
+    if not math.isfinite(args.step_distance) or not 0 < args.step_distance <= .25:
+        parser.error('--step-distance must be in (0, 0.25] metres')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(120)
     original_settings = client.get_world().get_settings()
     world, anchor, marker, cameras = None, None, None, None
     timeline = []
-    report = {'scope': 'controlled static-camera binary visual marker; not a benchmark checkpoint', 'failure': None,
-              'sequence_seed': args.sequence_seed,
-              'limitations': ['camera parent is stationary; moving-camera metadata is not tested',
+    report = {'scope': 'controlled binary visual marker; not a benchmark checkpoint', 'failure': None,
+              'sequence_seed': args.sequence_seed, 'moving_camera': args.moving_camera,
+              'step_distance_m': args.step_distance if args.moving_camera else 0.,
+              'limitations': ['scripted camera-parent teleports do not represent a driving policy',
                   'classifier uses calibrated visual templates and can be ambiguous',
                   'reported transforms are sampled actor API values, not an atomic server snapshot',
                   'one synthetic scene cannot establish full sensor or simulator determinism']}
@@ -81,11 +86,15 @@ def main():
         yaw = math.radians(origin.rotation.yaw)
         forward = (math.cos(yaw), math.sin(yaw))
         right = (-math.sin(yaw), math.cos(yaw))
-        marker_transforms = []
-        for side in (-3.5, 3.5):
-            marker_transforms.append(carla.Transform(carla.Location(
-                x=origin.location.x - 3. * forward[0] + side * right[0],
-                y=origin.location.y - 3. * forward[1] + side * right[1], z=origin.location.z), origin.rotation))
+        def transforms(distance):
+            parent = carla.Transform(carla.Location(x=origin.location.x + distance * forward[0],
+                                     y=origin.location.y + distance * forward[1], z=origin.location.z), origin.rotation)
+            markers = [carla.Transform(carla.Location(
+                x=parent.location.x - 3. * forward[0] + side * right[0],
+                y=parent.location.y - 3. * forward[1] + side * right[1], z=origin.location.z), origin.rotation)
+                for side in (-3.5, 3.5)]
+            return parent, markers
+        _, marker_transforms = transforms(0.)
         bp = world.get_blueprint_library().find('vehicle.audi.tt')
         if bp.has_attribute('color'):
             bp.set_attribute('color', '255,0,0')
@@ -98,10 +107,14 @@ def main():
             world.tick()
         rng = random.Random(args.sequence_seed)
         sequence = [0]*6 + [1]*6 + [rng.randrange(2) for _ in range(48)]
-        for bit in sequence:
+        for index, bit in enumerate(sequence):
             before = world.get_snapshot().frame
-            response = client.apply_batch_sync([carla.command.ApplyTransform(marker.id, marker_transforms[bit])], False)
-            if len(response) != 1 or response[0].error or world.get_snapshot().frame != before:
+            parent_transform, marker_transforms = transforms(args.step_distance * (index + 1) if args.moving_camera else 0.)
+            commands = [carla.command.ApplyTransform(marker.id, marker_transforms[bit])]
+            if args.moving_camera:
+                commands.insert(0, carla.command.ApplyTransform(anchor.id, parent_transform))
+            response = client.apply_batch_sync(commands, False)
+            if len(response) != len(commands) or any(row.error for row in response) or world.get_snapshot().frame != before:
                 raise RuntimeError('marker transform batch failed or advanced the world')
             tick = world.tick()
             snapshot = world.get_snapshot()
@@ -110,24 +123,31 @@ def main():
             marker_pose = marker.get_transform()
             if marker_pose.location.distance(marker_transforms[bit].location) > .01:
                 raise RuntimeError('marker observed position differs from requested position')
+            parent_pose = anchor.get_transform()
+            if parent_pose.location.distance(parent_transform.location) > .01:
+                raise RuntimeError('camera parent observed position differs from requested position')
             observed_cameras = {name: pose(sensor.get_transform()) for name, sensor in cameras.sensors.items()}
             cameras.observe(snapshot, 'continuation')
             timeline.append({'frame': tick, 'bit': bit, 'elapsed_seconds': snapshot.timestamp.elapsed_seconds,
-                             'marker_transform': pose(marker_pose), 'observed_camera_transforms': observed_cameras})
+                             'marker_transform': pose(marker_pose), 'parent_transform': pose(parent_pose),
+                             'observed_camera_transforms': observed_cameras})
         manifest = cameras.finish()
         cameras = None
         (args.output_dir / 'timeline.json').write_text(json.dumps(timeline, indent=2, allow_nan=False) + '\n')
         images = [read_image(args.output_dir / 'cameras', row['images']['overhead']) for row in manifest['frames']]
-        analysis = analyze(images, sequence)
-        time_errors, position_errors, rotation_errors = {}, {}, {}
+        analysis = analyze(images, sequence, red_marker_only=args.moving_camera)
+        time_errors, position_errors, rotation_errors, commanded_position_errors = {}, {}, {}, {}
         for name in ('front', 'overhead'):
             time_errors[name], position_errors[name], rotation_errors[name] = [], [], []
+            commanded_position_errors[name] = []
             for row, frame in zip(timeline, manifest['frames']):
                 metadata = frame['images'][name]['measurement_metadata']
                 observed = row['observed_camera_transforms'][name]
                 time_errors[name].append(metadata['timestamp'] - row['elapsed_seconds'])
                 position_errors[name].append(max(abs(a-b) for a,b in zip(metadata['location'], observed['location'])))
                 rotation_errors[name].append(max(abs(a-b) for a,b in zip(metadata['rotation'], observed['rotation'])))
+                expected_location = expected_sensor_location(row['parent_transform'], CAMERAS[name])
+                commanded_position_errors[name].append(max(abs(a-b) for a,b in zip(metadata['location'], expected_location)))
         video = args.output_dir / 'marker_observations.mp4'
         write_video(video, images, sequence, analysis)
         report.update(ticks=len(timeline), target_camera_frames=len(manifest['frames']), marker_analysis=analysis,
@@ -135,7 +155,10 @@ def main():
                                                             for name, values in time_errors.items()},
                       sensor_transform_max_abs_error={name: {'location_m': max(position_errors[name]),
                                                              'rotation_degrees': max(rotation_errors[name])}
-                                                      for name in time_errors}, video=str(video))
+                                                      for name in time_errors},
+                      sensor_location_max_error_from_parent_m={name: max(values) for name, values in commanded_position_errors.items()},
+                      parent_displacement_m=math.dist(timeline[0]['parent_transform']['location'],
+                                                      timeline[-1]['parent_transform']['location']), video=str(video))
     except Exception as exc:
         report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
         raise

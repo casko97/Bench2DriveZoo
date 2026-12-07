@@ -23,8 +23,8 @@ The optional `capture_metadata=True` mode of `ControlledCameraCapture` stores
 CARLA's image timestamp and transform with the image in the manifest. The probe
 compares them to the world's sampled elapsed time and the sensor actor's
 sampled transform for the reported frame. Those actor API reads are not an
-atomic server-side snapshot, and this test's camera is stationary; matching
-transforms cannot establish correctness for a moving camera. Conflicting
+atomic server-side snapshot. In the default case the camera is stationary;
+matching transforms there cannot establish correctness for a moving camera. Conflicting
 same-frame pixels or metadata fail the capture rather than being selected
 silently. Camera capture and annotation can affect timing.
 
@@ -42,8 +42,8 @@ with marker-sequence seed 43 at
 matched all 48 scored frames, timestamps and sampled stationary transforms;
 its offset comparisons matched 23–25 frames.
 
-These are two sequences in one controlled scene. The test does not prove that the patch
-caused the result, does not independently validate the front camera's pixel
+These are two sequences in one controlled scene. The stationary test does not
+prove that the patch caused the result, and does not independently validate the front camera's pixel
 content, moving-camera metadata, sensor internals or benchmark scenario state,
 and does not establish a replayable event checkpoint.
 
@@ -56,3 +56,39 @@ Start a dedicated GPU-rendered checkpoint-enabled server and set `PYTHONPATH`
 to the matching CARLA egg. The probe reloads Town02, changes world settings,
 spawns and moves vehicles and sensors, and attempts cleanup. Use only a
 server reserved for this probe.
+
+## Moving-camera variant
+
+`--moving-camera` moves the physics-disabled camera parent by a fixed distance
+on every recorded tick, and applies the marker's selected position relative to
+that parent in the same acknowledged command batch. The default step is 0.1 m
+at a 0.05-second simulation step; `--step-distance` accepts positive values
+up to 0.25 m. This is scripted teleportation, not vehicle dynamics or policy
+control. The image classifier restricts its calibrated difference mask to red
+marker pixels to reduce the influence of the moving background. The probe also
+computes each camera's expected location from the observed level parent pose
+and its configured sensor offset, and compares it with the image metadata.
+Parent position is checked against the commanded position on each tick.
+
+Two 2026-12-07 runs used marker-sequence seeds 42 and 43 at
+`outputs/feedback_closed_loop/camera_moving_marker_20261207/` and
+`outputs/feedback_closed_loop/camera_moving_marker_seed43_20261207/`. Each
+recorded 60 images per camera, with the parent moving about 5.90 m between the
+first and last samples. All 48 scored overhead frames in each sequence were
+unambiguous and matched the marker position commanded for that reported frame.
+The image timestamps and sensor transforms exactly matched the sampled world
+and sensor actor values. In the seed-43 run, the maximum component error
+between each reported image location and the location composed from the sampled
+parent pose was approximately 2.45×10⁻⁷ m for the front camera and 4.90×10⁻⁷ m
+for the overhead camera. The H.264 marker videos are in the output directories.
+
+This test uses a level parent moving in a straight line, with no rotation,
+vehicle physics, policy inference or concurrent benchmark worker. It validates
+neither a turning camera nor synchronization under the full VAD sensor suite.
+It does not prove that the simulator patch caused these results, or that a
+Bench2Drive event can be reconstructed.
+
+```sh
+python scripts/probe_camera_frame_marker.py --port 36000 --moving-camera \
+  --sequence-seed 43 --confirm-dedicated-server --output-dir /path/to/new-output
+```

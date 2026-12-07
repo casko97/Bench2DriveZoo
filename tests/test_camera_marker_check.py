@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from feedback_pipeline.camera_marker_check import analyze
+from feedback_pipeline.camera_marker_check import analyze, expected_sensor_location
 
 
 def frame(position):
@@ -22,3 +22,23 @@ def test_marker_classifier_identifies_same_frame_and_lagged_observations():
 def test_marker_classifier_rejects_invisible_marker():
     with pytest.raises(ValueError, match='visible marker'):
         analyze([frame(0) for _ in range(13)], [0]*6 + [1]*6 + [0])
+
+
+def test_red_marker_mask_rejects_background_only_calibration():
+    pattern = [0]*6 + [1]*6 + [0, 1, 0, 1]
+    images = []
+    for bit in pattern:
+        image = np.zeros((40, 60, 3), dtype=np.uint8)
+        image[5:20, 5 + bit * 25:20 + bit * 25] = (0, 0, 255)
+        images.append(image)
+    result = analyze(images, pattern, red_marker_only=True)
+    assert result['same_frame_matches'] == result['scored_frames']
+
+
+def test_expected_sensor_location_composes_yaw_and_rejects_tilt():
+    parent = {'location': [1., 2., 3.], 'rotation': [0., 90., 0.]}
+    result = expected_sensor_location(parent, {'x': 2., 'y': 1., 'z': 4.})
+    assert result == pytest.approx([0., 4., 7.])
+    parent['rotation'][0] = 1.
+    with pytest.raises(ValueError, match='level'):
+        expected_sensor_location(parent, {'x': 2., 'y': 1., 'z': 4.})
