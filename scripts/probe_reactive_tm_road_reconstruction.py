@@ -89,7 +89,7 @@ def configure_road(world, ego, traffic, tm):
 
 
 def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False,
-                 after_tick=None, control_for_tick=None):
+                 after_tick=None, control_for_tick=None, observe_control=None):
     output = []
     for index in range(count):
         location = CarlaDataProvider.get_location(actors['traffic'])
@@ -113,7 +113,15 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
             desired_speed = behavior._tm.calls[0]
         percentage = behavior._actors_speed_perc[actors['traffic']]
         action = expert_control if control_for_tick is None else control_for_tick(index)
+        frame_before = world.get_snapshot().frame
         sampled = record_step(client, world, actors, action)
+        if observe_control is not None:
+            frame_after = world.get_snapshot().frame
+            observed = actors['expert'].get_control()
+            if world.get_snapshot().frame != frame_after:
+                raise RuntimeError('world advanced during control observation')
+            observe_control(frame_before, frame_after, action,
+                            {name: getattr(observed, name) for name in common.CONTROL_FIELDS})
         CarlaDataProvider.on_carla_tick()
         row = {'states': sampled['states'], 'traffic_control': sampled['traffic_control'],
                        'center_distance_m': sampled['center_distance_m'],

@@ -29,6 +29,7 @@ from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
+from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
 from feedback_pipeline.controlled_vad_policy import (input_from_capture, validate_applied_decisions,
     validate_boundary_navigation, journalable_vad_control, validate_vad_prefix_decisions)
 from feedback_pipeline.pdm_worker_client import PdmWorkerClient
@@ -106,6 +107,8 @@ def main():
     parser.add_argument('--vad-prefix-control', action='store_true',
                         help='let VAD control each prefix tick after the first sensor observation')
     parser.add_argument('--pdm-python', type=Path, help='run PDM-Lite in its isolated Python environment after reconstruction')
+    parser.add_argument('--observe-ego-controls', action='store_true',
+                        help='record CARLA next-frame ego controls alongside requested continuation commands')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -393,6 +396,7 @@ def main():
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         vad_actions = []
+        source_control_observations, replay_control_observations = [], []
         def source_after_tick(snapshot):
             nonlocal_vad_action[0] = None
             observe_sensors(snapshot, 'continuation')
@@ -411,7 +415,11 @@ def main():
                                      behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
                                      source_after_tick if agent is not None else
                                      ((lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None),
-                                     next_vad_control if agent is not None else None)
+                                     next_vad_control if agent is not None else None,
+                                     (lambda before, after, requested, observed: source_control_observations.append(
+                                         observe_control(before, after, requested, observed))) if args.observe_ego_controls else None)
+        if args.observe_ego_controls:
+            common.atomic_create(args.output_dir / 'source_ego_controls.json', {'observations': source_control_observations})
         if agent is not None:
             validate_applied_decisions(vad_decisions, vad_actions, navigation.rows)
             common.atomic_create(args.output_dir / 'vad_decisions.json', {'decisions': vad_decisions, 'applied_continuation': vad_actions})
@@ -564,7 +572,14 @@ def main():
                                      restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
                                      (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None,
                                      pdm_control if pdm_worker is not None else
-                                     ((lambda index: vad_actions[index]) if agent is not None else None))
+                                     ((lambda index: vad_actions[index]) if agent is not None else None),
+                                     (lambda before, after, requested, observed: replay_control_observations.append(
+                                         observe_control(before, after, requested, observed))) if args.observe_ego_controls else None)
+        if args.observe_ego_controls:
+            common.atomic_create(args.output_dir / 'replay_ego_controls.json', {'observations': replay_control_observations})
+            report['ego_control_observations'] = {
+                'source': summarize_control_observations(source_control_observations),
+                'replay': summarize_control_observations(replay_control_observations)}
         if pdm_worker is not None:
             common.atomic_create(args.output_dir / 'pdm_decisions.json', {'decisions': pdm_decisions})
             pdm_worker.close()

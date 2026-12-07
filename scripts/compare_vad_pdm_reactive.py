@@ -14,6 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, validate_vad_prefix_decisions
 from feedback_pipeline.policy_control_comparison import compare_policy_controls
+from feedback_pipeline.controlled_control_observation import summarize_control_observations
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
@@ -59,6 +60,19 @@ def compare(run_dir, video):
     if len(pdm) != len(b) - prefix or [r['frame'] for r in pdm] != [r['frame'] for r in b[prefix-1:-1]]:
         raise ValueError('PDM decisions are not aligned to the preceding observations')
     policy_controls = compare_policy_controls(vad['applied_continuation'], [row['action'] for row in pdm])
+    observed_control_summary = None
+    if 'ego_control_observations' in report:
+        observed_control_summary = {}
+        for label, nav, expected in (('source', a, vad['applied_continuation']),
+                                      ('replay', b, [row['action'] for row in pdm])):
+            recorded = load(label + '_ego_controls.json')['observations']
+            summary = summarize_control_observations(recorded)
+            if (summary != report['ego_control_observations'][label] or
+                    [row['requested'] for row in recorded] != expected or
+                    [row['command_frame'] for row in recorded] != [row['frame'] for row in nav[prefix-1:-1]] or
+                    [row['observed_frame'] for row in recorded] != [row['frame'] for row in nav[prefix:]]):
+                raise ValueError('observed controls do not match decisions and navigation frames')
+            observed_control_summary[label] = summary
     if video.exists():
         raise FileExistsError(video)
     ffmpeg = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo',
@@ -105,6 +119,7 @@ def compare(run_dir, video):
             'prefix_frames': prefix, 'continuation_frames': len(pdm), 'boundary_navigation_exact': True,
             'vad_driven_prefix': vad_prefix,
             'policy_control_comparison': policy_controls,
+            'ego_control_observations': observed_control_summary,
             'images_decoded_and_digest_verified': len(a) * len(NAMES) * 2,
             'max_ego_separation_m': max(separations), 'final_ego_separation_m': separations[-1],
             'auxiliary_traffic_max_separation_m': max(aux_separations),

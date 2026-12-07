@@ -45,6 +45,26 @@ brake commands; these are not evidence of applied controls or safety. The video
 labels the scripted warm-up when present and leaves the
 PDM panels blank until the boundary. It is not a safety or preference score.
 
+Add `--observe-ego-controls` to also record the CARLA ego-control reading after
+each continuation tick. The report compares requested throttle, steering,
+brake and control flags to that reading, associates it with the requested and
+resulting frame numbers, and summarizes mismatches. Automatic gear changes are
+not counted as mismatches; manually requested gears are checked. The comparison
+command checks these records against the policy decisions and navigation frame
+sequence. These extra actor reads are diagnostic instrumentation and the
+next-frame reading is not proof of what physics applied during the tick.
+
+In a 2026-12-07 controlled run at
+`outputs/feedback_closed_loop/vad_pdm_observed_controls_20261207/`, the
+reconstructed VAD-driven prefix and boundary navigation matched. Both the VAD
+source and PDM branch recorded 20 continuation commands. Each matched its
+next-frame CARLA control reading, with zero observed throttle, steer or brake
+difference and no control-flag mismatches. The comparison independently checked
+the observations against decision and navigation frames, and decoded and
+digest-checked all 492 camera images. This covers one second after the
+boundary, not the longer three-second run above, and does not establish a
+complete simulator state or causal physics application.
+
 For the experimental VAD-driven prefix, add `--vad-prefix-control`. The first
 recorded prefix tick remains scripted so that the initial sensor observation
 and route are available. Each later prefix tick uses the VAD action computed
