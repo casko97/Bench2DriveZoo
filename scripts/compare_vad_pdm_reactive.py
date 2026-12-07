@@ -16,6 +16,7 @@ from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, 
 from feedback_pipeline.policy_control_comparison import compare_policy_controls
 from feedback_pipeline.controlled_control_observation import summarize_control_observations
 from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
+from feedback_pipeline.earlier_policy_alignment import selected_source_rows
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
@@ -36,16 +37,18 @@ def compare(run_dir, video):
     if navs[0]['config'] != navs[1]['config'] or navs[0]['attributes'] != navs[1]['attributes']:
         raise ValueError('navigation configurations differ')
     rows = [validate_recording(nav, manifest) for nav, manifest in zip(navs, manifests)]
-    a, b = rows
+    all_source, b = rows
     prefix = report['prefix_ticks']
-    if (type(prefix) is not int or prefix < 1 or not report['source_suffix'] or len(a) != len(b) or
-            len(a) != prefix + len(report['source_suffix']) or len(report['replay_suffix']) != len(report['source_suffix'])):
+    earlier = report.get('earlier_pdm_takeover', False)
+    source_prefix = report.get('source_capture_prefix_ticks', prefix)
+    if (type(prefix) is not int or prefix < 1 or type(source_prefix) is not int or source_prefix < prefix or
+            not report['source_suffix'] or len(all_source) < len(b) or len(b) != prefix + len(report['source_suffix']) or
+            len(report['replay_suffix']) != len(report['source_suffix']) or (not earlier and len(all_source) != len(b))):
         raise ValueError('observation and trajectory lengths differ')
-    if [r['phase'] for r in a] != ['prefix'] * prefix + ['continuation'] * (len(a)-prefix):
-        raise ValueError('unexpected source phases')
+    a = selected_source_rows(all_source, b, prefix, source_prefix, len(report['source_suffix']))
     for left, right in zip(a, b):
-        if left['phase'] != right['phase'] or abs((left['elapsed_seconds'] - a[0]['elapsed_seconds']) -
-                                                 (right['elapsed_seconds'] - b[0]['elapsed_seconds'])) > 1e-4:
+        if abs((left['elapsed_seconds'] - a[0]['elapsed_seconds']) -
+               (right['elapsed_seconds'] - b[0]['elapsed_seconds'])) > 1e-4:
             raise ValueError('branch phase or relative time differs')
     for key in ('GPS', 'IMU'):
         if a[prefix-1][key]['values'] != b[prefix-1][key]['values']:
@@ -53,14 +56,20 @@ def compare(run_dir, video):
     if a[prefix-1]['speed_mps'] != b[prefix-1]['speed_mps']:
         raise ValueError('boundary speed differs')
     vad = load('vad_decisions.json')
-    validate_applied_decisions(vad['decisions'], vad['applied_continuation'], a)
+    validate_applied_decisions(vad['decisions'], vad['applied_continuation'], all_source)
     vad_prefix = report.get('vad_prefix_control', False)
     if vad_prefix:
-        validate_vad_prefix_decisions(vad['decisions'], load('projected_journal.json')['frames'], a)
+        validate_vad_prefix_decisions(vad['decisions'], load('projected_journal.json')['frames'], all_source)
+    source_actions = load('source_selected_actions.json')['actions'] if earlier else vad['applied_continuation']
+    if (len(source_actions) != len(b) - prefix or source_actions !=
+            [row['action'] for row in vad['decisions'][prefix-1:prefix-1+len(source_actions)]] or
+            [row['frame'] for row in vad['decisions'][prefix-1:prefix-1+len(source_actions)]] !=
+            [row['frame'] for row in a[prefix-1:-1]]):
+        raise ValueError('source controls do not match selected observation frames')
     pdm = load('pdm_decisions.json')['decisions']
     if len(pdm) != len(b) - prefix or [r['frame'] for r in pdm] != [r['frame'] for r in b[prefix-1:-1]]:
         raise ValueError('PDM decisions are not aligned to the preceding observations')
-    policy_controls = compare_policy_controls(vad['applied_continuation'], [row['action'] for row in pdm])
+    policy_controls = compare_policy_controls(source_actions, [row['action'] for row in pdm])
     trigger = None
     if 'trigger_scope' in report:
         candidates = None
@@ -70,14 +79,16 @@ def compare(run_dir, video):
             if not names or len(set(names)) != len(names) or any(name not in allowed for name in names):
                 raise ValueError('invalid controlled candidate file list')
             candidates = {name: load(name) for name in names}
+        selected_file = 'earlier_controlled_boundary.json' if earlier else 'controlled_boundary.json'
         trigger = audit_synthetic_trigger(report, load('synthetic_trigger_selection.json'),
-                                          load('controlled_boundary.json'), a, prefix, candidates)
+                                          load(selected_file), all_source, prefix, candidates)
     observed_control_summary = None
     if 'ego_control_observations' in report:
         observed_control_summary = {}
-        for label, nav, expected in (('source', a, vad['applied_continuation']),
+        for label, nav, expected in (('source', a, source_actions),
                                       ('replay', b, [row['action'] for row in pdm])):
-            recorded = load(label + '_ego_controls.json')['observations']
+            control_file = 'source_selected_ego_controls.json' if label == 'source' and earlier else label + '_ego_controls.json'
+            recorded = load(control_file)['observations']
             summary = summarize_control_observations(recorded)
             if (summary != report['ego_control_observations'][label] or
                     [row['requested'] for row in recorded] != expected or

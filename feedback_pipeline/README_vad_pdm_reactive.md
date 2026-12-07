@@ -132,3 +132,12 @@ are observations, not safety or preference scores. The first recorded prefix
 tick and settling are scripted, the route and callback are synthetic, and only
 one boundary candidate is captured. This is not a benchmark-origin event, a
 production rolling buffer, or a full ScenarioRunner checkpoint.
+
+An additional run in `outputs/feedback_closed_loop/vad_pdm_earlier_takeover_20261207/`
+selected the earlier of two candidates, 1.25 seconds before the synthetic
+callback. PDM started directly at that reconstructed boundary. The VAD and PDM
+comparison covers 0.75 seconds before and three seconds after it. Its 912
+selected camera images were digest-checked; all 60 requests in each branch
+matched their next-frame CARLA control readings. The observed final ego
+separation was 4.52 m. The window does not yet provide the desired one second
+of pre-boundary history and is not a benchmark-origin event.

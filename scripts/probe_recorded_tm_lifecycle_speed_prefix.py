@@ -32,6 +32,7 @@ from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
 from feedback_pipeline.controlled_reactive_boundary import make_boundary, validate_boundary, digest as boundary_digest
 from feedback_pipeline.controlled_earlier_replay import prepare_bridge
+from feedback_pipeline.earlier_policy_alignment import align_source
 from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
@@ -325,7 +326,7 @@ def main():
 
         recorder = mutation.MutationRecorder(world)
         projector = project_lifecycle_settings_speed if args.include_settings else project_lifecycle_speed
-        source_frames, behavior = [], None
+        source_frames, source_prefix_road_percentages, behavior = [], [], None
         backend = (ControlledBoundaryBuffer(world, args.trigger_lookback_seconds)
                    if args.synthetic_trigger_after_ticks is not None else None)
         trigger_candidates = []
@@ -384,6 +385,12 @@ def main():
             CarlaDataProvider.on_carla_tick()
             source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
                                         behavior if args.batch_road_lifecycle and behavior is not None else None))
+            if (behavior is not None and batch_aux is not None and 'traffic_new' in actors and
+                    batch_aux in behavior._actors_speed_perc and actors['traffic_new'] in behavior._actors_speed_perc):
+                source_prefix_road_percentages.append({'traffic': behavior._actors_speed_perc[actors['traffic_new']],
+                                                       'auxiliary': behavior._actors_speed_perc[batch_aux]})
+            else:
+                source_prefix_road_percentages.append(None)
             if cameras is not None:
                 observe_sensors(world.get_snapshot(), 'prefix')
             if agent is not None:
@@ -518,8 +525,10 @@ def main():
                           trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
             if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
-                if args.pdm_python or (args.vad_checkpoint and not args.vad_prefix_control):
-                    raise RuntimeError('earlier candidate replay requires same-control continuation and a VAD-driven prefix')
+                if args.vad_checkpoint and not args.vad_prefix_control:
+                    raise RuntimeError('earlier candidate replay requires a VAD-driven prefix')
+                if args.pdm_python and not args.observe_ego_controls:
+                    raise RuntimeError('earlier PDM takeover requires observed source and expert controls')
                 earlier_selected = True
         if cameras is not None:
             source_camera_manifest = cameras.finish()
@@ -547,6 +556,19 @@ def main():
                     raise RuntimeError('earlier boundary file differs from selected candidate')
                 bridge = prepare_bridge(durable, stored)
                 report['selected_boundary_sha256'] = expected_digest
+                if args.pdm_python:
+                    selected_source = align_source(durable, stored, source_suffix, vad_decisions,
+                        source_control_observations, trace, source_prefix_road_percentages, args.suffix_frames)
+                    if report['trigger_frame'] > durable['frame'] + args.suffix_frames:
+                        raise RuntimeError('synthetic trigger lies beyond the selected PDM comparison window')
+                    source_suffix = selected_source['source_suffix']
+                    source_control_observations = selected_source['control_observations']
+                    common.atomic_create(args.output_dir / 'source_selected_actions.json',
+                                         {'actions': selected_source['actions']})
+                    common.atomic_create(args.output_dir / 'source_selected_ego_controls.json',
+                                         {'observations': source_control_observations})
+                    report.update(earlier_pdm_takeover=True, source_capture_prefix_ticks=len(stored['journal']['frames']),
+                                  source_alignment_gap_ticks=selected_source['gap_ticks'])
             journal, source_ids = durable['journal'], durable['source_actor_ids']
             source_batch_actor_id, cache = durable['auxiliary_actor_id'], durable['provider_cache']
             road, inputs, source_frames = durable['road_membership'], durable['road_inputs'], durable['source_prefix']
@@ -658,7 +680,7 @@ def main():
         restored._map, restored._lane_width_threshold, restored.debug = world.get_map(), 2.25, False
         restored._tm = (MultiTrafficManagerSink(tm, actors['traffic_new'], batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, actors['traffic_new']))
-        if bridge is not None:
+        if bridge is not None and not args.pdm_python:
             bridge_samples = []
             if navigation is not None:
                 boundary_snapshot = world.get_snapshot()

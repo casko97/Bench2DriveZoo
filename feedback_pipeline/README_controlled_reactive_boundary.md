@@ -59,8 +59,11 @@ same-control runs, optionally with cameras and navigation. The probe reconstruct
 restores its limited provider and road inputs, and recomputes controlled road
 updates across the intervening recorded controls. It rejects intervening
 lifecycle or TM-setting mutations and requires the sampled states and desired
-speeds to match before continuing. PDM takeover directly from the earlier
-candidate remains unsupported and fails before reconstruction.
+speeds to match before continuing. The controlled VAD/PDM path can also start
+PDM directly at the earlier candidate; it aligns the five intervening VAD
+prefix samples to the PDM continuation instead of advancing PDM through them
+with the source controls. This path requires observed-control recording and a
+VAD-driven prefix.
 
 ```sh
 python scripts/probe_recorded_tm_lifecycle_speed_prefix.py --port 36000 --tm-port 8600 \
@@ -107,3 +110,15 @@ The video marks the selected boundary and the synthetic callback. This window
 has 0.75 seconds of recorded history before that earlier boundary and 1.25
 seconds after it; it does not meet the intended one-second history and
 three-second continuation. It does not include PDM or a benchmark event.
+
+In `outputs/feedback_closed_loop/vad_pdm_earlier_takeover_20261207/`, the
+synthetic callback selected the earlier candidate 1.25 seconds before the
+callback. The fresh episode matched the 16-frame selected prefix and boundary
+navigation, then PDM controlled the ego for 60 ticks. The comparison aligns
+the first five VAD continuation actions with their original prefix frames and
+the next 55 with the recorded continuation. Its selected window has 0.75 seconds
+of VAD history before the boundary and three seconds after it. All 120 compared
+requests matched their next-frame CARLA control readings, and 912 selected camera
+images were decoded and digest-checked. Maximum ego separation was 5.37 m,
+and final separation was 4.52 m. These measurements do not establish safety,
+preference or a complete simulator state; the trigger and route are synthetic.
