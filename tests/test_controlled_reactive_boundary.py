@@ -8,7 +8,7 @@ from feedback_pipeline.controlled_reactive_boundary import digest, make_boundary
 def boundary():
     journal = {'schema': 'controlled-tm-settings-batch-prefix-v2', 'replayable_benchmark_journal': False,
                'frames': [{'control': {'brake': 1.}}]}
-    return make_boundary(episode_id=1, frame=20, journal=journal,
+    return make_boundary(episode_id=1, frame=20, elapsed_seconds=1., journal=journal,
         source_ids={'expert': 10, 'traffic_new': 11}, auxiliary_id=12,
         provider_cache={'version': 1, 'actors': [{'source_actor_id': n} for n in (10, 11, 12)]},
         road_membership={'version': 1}, road_inputs={'version': 1, 'source_actor_id': 11},
@@ -35,3 +35,10 @@ def test_boundary_rejects_aliases_and_cache_mismatch():
     missing['provider_cache']['actors'].pop()
     with pytest.raises(ValueError, match='provider cache'):
         validate_boundary(missing)
+
+
+def test_legacy_record_remains_readable_but_has_no_selection_time():
+    value = boundary()
+    value['schema'] = 'controlled-reactive-boundary-v1'
+    del value['elapsed_seconds']
+    assert validate_boundary(value)['schema'] == 'controlled-reactive-boundary-v1'

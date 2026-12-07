@@ -2,6 +2,7 @@
 """Controlled lifecycle and road-speed recording/replay in fresh episodes."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -30,6 +31,9 @@ from feedback_pipeline.provider_cache_probe import capture_provider_cache, resto
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
 from feedback_pipeline.controlled_reactive_boundary import make_boundary, validate_boundary, digest as boundary_digest
+from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
+from feedback_pipeline.checkpoint_events import CheckpointEvents
+from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
 from feedback_pipeline.controlled_vad_policy import (input_from_capture, validate_applied_decisions,
     validate_boundary_navigation, journalable_vad_control, validate_vad_prefix_decisions)
@@ -112,6 +116,10 @@ def main():
                         help='record CARLA next-frame ego controls alongside requested continuation commands')
     parser.add_argument('--persist-controlled-boundary', action='store_true',
                         help='save and reload the restricted reactive boundary inputs')
+    parser.add_argument('--synthetic-trigger-after-ticks', type=int,
+                        help='inject one synthetic lane callback this many continuation ticks after the candidate')
+    parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0,
+                        help='minimum pre-trigger lookback for the controlled boundary candidate')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -132,6 +140,11 @@ def main():
         parser.error('--pdm-python requires a VAD source and its recorded route')
     if args.persist_controlled_boundary and not args.batch_road_reactive:
         parser.error('--persist-controlled-boundary requires --batch-road-reactive')
+    if args.synthetic_trigger_after_ticks is not None and (not args.persist_controlled_boundary or
+            not 1 <= args.synthetic_trigger_after_ticks <= args.suffix_frames):
+        parser.error('--synthetic-trigger-after-ticks requires a persisted boundary and a tick within the continuation')
+    if not math.isfinite(args.trigger_lookback_seconds) or args.trigger_lookback_seconds < 0:
+        parser.error('--trigger-lookback-seconds must be finite and nonnegative')
     if args.vad_prefix_control and not args.vad_checkpoint:
         parser.error('--vad-prefix-control requires --vad-checkpoint')
     if not 1 <= args.suffix_frames <= 200:
@@ -140,7 +153,7 @@ def main():
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog, batch_aux, cameras, navigation, agent, overlay, pdm_worker = {}, None, None, None, None, None, None, None, None
+    actors, tm, catalog, batch_aux, cameras, navigation, agent, overlay, pdm_worker, coordinator = {}, None, None, None, None, None, None, None, None, None
     report = {'scope': 'controlled lifecycle plus speed prefix, not a benchmark checkpoint', 'failure': None,
               'continuation_expert_behavior': 'stationary' if args.stationary_expert else 'moving',
               'batch_road_reactive': args.batch_road_reactive,
@@ -401,7 +414,8 @@ def main():
                                       if r['kind'] == 'provider_batch_fix_end'), None) if args.include_batch else None
         if args.persist_controlled_boundary:
             boundary_snapshot = world.get_snapshot()
-            durable = make_boundary(episode_id=world.id, frame=boundary_snapshot.frame, journal=journal,
+            durable = make_boundary(episode_id=world.id, frame=boundary_snapshot.frame,
+                elapsed_seconds=boundary_snapshot.timestamp.elapsed_seconds, journal=journal,
                 source_ids=source_ids, auxiliary_id=source_batch_actor_id, provider_cache=cache,
                 road_membership=road, road_inputs=inputs, source_prefix=source_frames, initial_weather=weather,
                 fixed_props=source_props, identity=identity, actor_attributes=source_attributes)
@@ -411,16 +425,34 @@ def main():
             common.atomic_create(args.output_dir / 'controlled_boundary.json', durable)
             report.update(controlled_boundary_sha256=durable_sha256,
                           controlled_boundary_scope='restricted controlled inputs, not a simulator snapshot')
+            if args.synthetic_trigger_after_ticks is not None:
+                from scripts.probe_feedback_checkpoint import SyntheticLaneEvent
+                backend = ControlledBoundaryBuffer(world, args.trigger_lookback_seconds)
+                backend.add(durable)
+                emitted = []
+                coordinator = CheckpointEvents(world, backend, {}, emitted.append)
+                adapter = CarlaTriggerAdapter(str(args.output_dir / 'synthetic_triggers.jsonl'))
+                adapter.reset({'synthetic': True, 'scope': 'controlled reactive boundary'})
+                adapter.on_trigger = coordinator.trigger
+                coordinator.observe(journal['frames'][-1]['control'])
         behavior._tm = (MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         vad_actions = []
         source_control_observations, replay_control_observations = [], []
+        source_tick_count = [0]
         def source_after_tick(snapshot):
             nonlocal_vad_action[0] = None
-            observe_sensors(snapshot, 'continuation')
-            if len(vad_actions) < args.suffix_frames:
+            if cameras is not None:
+                observe_sensors(snapshot, 'continuation')
+            if agent is not None and len(vad_actions) < args.suffix_frames:
                 nonlocal_vad_action[0] = infer_vad(snapshot, 'continuation')
+            source_tick_count[0] += 1
+            if coordinator is not None:
+                coordinator.observe(vad_actions[-1] if agent is not None else expert_control)
+                if source_tick_count[0] == args.synthetic_trigger_after_ticks:
+                    adapter.benchmark_event(SyntheticLaneEvent(), 'updated', snapshot.frame,
+                                            snapshot.timestamp.elapsed_seconds)
 
         # A mutable cell carries the action produced by the previous observation.
         nonlocal_vad_action = [vad_action if agent is not None else None]
@@ -432,8 +464,7 @@ def main():
 
         source_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': survivor},
                                      behavior, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
-                                     source_after_tick if agent is not None else
-                                     ((lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None),
+                                     source_after_tick if cameras is not None or coordinator is not None else None,
                                      next_vad_control if agent is not None else None,
                                      (lambda before, after, requested, observed: source_control_observations.append(
                                          observe_control(before, after, requested, observed))) if args.observe_ego_controls else None)
@@ -442,6 +473,19 @@ def main():
         if agent is not None:
             validate_applied_decisions(vad_decisions, vad_actions, navigation.rows)
             common.atomic_create(args.output_dir / 'vad_decisions.json', {'decisions': vad_decisions, 'applied_continuation': vad_actions})
+        if coordinator is not None:
+            coordinator.close()
+            coordinator = None
+            if len(emitted) != 1 or emitted[0].get('_checkpoint', {}).get('status') != 'captured':
+                raise RuntimeError('synthetic trigger did not select a controlled boundary: {}'.format(emitted))
+            selected = emitted[0]['_checkpoint']
+            selected_bytes = selected.pop('recipe_bytes')
+            if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
+                raise RuntimeError('synthetic trigger selected an unexpected controlled boundary')
+            common.atomic_create(args.output_dir / 'synthetic_trigger_selection.json', emitted[0])
+            report.update(trigger_scope='synthetic callback with one explicitly captured controlled candidate',
+                          trigger_frame=emitted[0]['frame'], trigger_selected_frame=selected['frame'],
+                          trigger_actual_before_seconds=selected['actual_before_seconds'])
         if cameras is not None:
             source_camera_manifest = cameras.finish()
             cameras = None
@@ -454,7 +498,11 @@ def main():
         actors, tm = {}, None
 
         if args.persist_controlled_boundary:
-            durable = validate_boundary(json.loads((args.output_dir / 'controlled_boundary.json').read_text()))
+            stored = validate_boundary(json.loads((args.output_dir / 'controlled_boundary.json').read_text()))
+            durable = (validate_boundary(json.loads(selected_bytes))
+                       if args.synthetic_trigger_after_ticks is not None else stored)
+            if boundary_digest(stored) != durable_sha256:
+                raise RuntimeError('controlled boundary file changed after capture')
             if boundary_digest(durable) != durable_sha256:
                 raise RuntimeError('controlled boundary changed after capture')
             journal, source_ids = durable['journal'], durable['source_actor_ids']
@@ -670,6 +718,8 @@ def main():
         raise
     finally:
         try:
+            if coordinator is not None:
+                coordinator.close()
             if pdm_worker is not None:
                 pdm_worker.close()
             if cameras is not None:

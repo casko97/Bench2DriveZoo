@@ -2,9 +2,11 @@
 import copy
 import hashlib
 import json
+import math
 
 
-SCHEMA = 'controlled-reactive-boundary-v1'
+SCHEMA = 'controlled-reactive-boundary-v2'
+LEGACY_SCHEMA = 'controlled-reactive-boundary-v1'
 
 
 def canonical_bytes(value):
@@ -15,10 +17,11 @@ def digest(value):
     return hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
-def make_boundary(*, episode_id, frame, journal, source_ids, auxiliary_id, provider_cache,
+def make_boundary(*, episode_id, frame, elapsed_seconds, journal, source_ids, auxiliary_id, provider_cache,
                   road_membership, road_inputs, source_prefix, initial_weather, fixed_props, identity, actor_attributes):
     value = {'schema': SCHEMA, 'scope': 'restricted controlled replay inputs; not a simulator snapshot',
-             'episode_id': episode_id, 'frame': frame, 'journal': journal, 'journal_sha256': digest(journal),
+             'episode_id': episode_id, 'frame': frame, 'elapsed_seconds': elapsed_seconds,
+             'journal': journal, 'journal_sha256': digest(journal),
              'source_actor_ids': source_ids, 'auxiliary_actor_id': auxiliary_id, 'provider_cache': provider_cache,
              'road_membership': road_membership, 'road_inputs': road_inputs, 'source_prefix': source_prefix,
              'initial_weather': initial_weather, 'fixed_props': fixed_props, 'identity': identity,
@@ -30,10 +33,16 @@ def validate_boundary(value):
     keys = {'schema', 'scope', 'episode_id', 'frame', 'journal', 'journal_sha256', 'source_actor_ids',
             'auxiliary_actor_id', 'provider_cache', 'road_membership', 'road_inputs', 'source_prefix',
             'initial_weather', 'fixed_props', 'identity', 'actor_attributes'}
-    if (not isinstance(value, dict) or set(value) != keys or value['schema'] != SCHEMA or
+    if not isinstance(value, dict) or value.get('schema') not in (SCHEMA, LEGACY_SCHEMA):
+        raise ValueError('invalid controlled boundary envelope')
+    if value['schema'] == SCHEMA:
+        keys.add('elapsed_seconds')
+    if (set(value) != keys or
             value['scope'] != 'restricted controlled replay inputs; not a simulator snapshot' or
             type(value['episode_id']) is not int or value['episode_id'] < 0 or
-            type(value['frame']) is not int or value['frame'] < 0):
+            type(value['frame']) is not int or value['frame'] < 0 or
+            (value['schema'] == SCHEMA and (type(value['elapsed_seconds']) not in (int, float) or
+             not math.isfinite(value['elapsed_seconds']) or value['elapsed_seconds'] < 0))):
         raise ValueError('invalid controlled boundary envelope')
     journal, ids, aux = value['journal'], value['source_actor_ids'], value['auxiliary_actor_id']
     if (not isinstance(journal, dict) or journal.get('schema') != 'controlled-tm-settings-batch-prefix-v2' or
