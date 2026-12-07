@@ -1,8 +1,11 @@
 """Bounded frame-aligned RGB recording for a dedicated controlled CARLA probe."""
 import hashlib
 import json
+import copy
+import math
 from pathlib import Path
 import queue
+import re
 import threading
 import time
 
@@ -13,33 +16,64 @@ CAMERAS = {
 }
 
 
+def default_camera_configs():
+    return {name: {'pose': copy.deepcopy(pose), 'width': 640, 'height': 360, 'fov': 80, 'sensor_tick': .05}
+            for name, pose in CAMERAS.items()}
+
+
+def validate_camera_configs(configs):
+    if not isinstance(configs, dict) or not 1 <= len(configs) <= 7:
+        raise ValueError('expected one to seven camera configurations')
+    for name, spec in configs.items():
+        if not isinstance(name, str) or re.fullmatch(r'[A-Za-z0-9_]+', name) is None:
+            raise ValueError('invalid camera name')
+        if (not isinstance(spec, dict) or set(spec) != {'pose', 'width', 'height', 'fov', 'sensor_tick'} or
+                type(spec['width']) is not int or not 1 <= spec['width'] <= 1600 or
+                type(spec['height']) is not int or not 1 <= spec['height'] <= 900):
+            raise ValueError('invalid camera configuration')
+        if (type(spec['fov']) not in (int, float) or not math.isfinite(spec['fov']) or not 1 <= spec['fov'] < 180 or
+                type(spec['sensor_tick']) not in (int, float) or not math.isfinite(spec['sensor_tick']) or
+                spec['sensor_tick'] not in (0., .05)):
+            raise ValueError('invalid camera field of view or cadence')
+        pose = spec['pose']
+        if (not isinstance(pose, dict) or set(pose) != {'x', 'y', 'z', 'pitch', 'yaw', 'roll'} or
+                any(type(value) not in (int, float) or not math.isfinite(value) for value in pose.values())):
+            raise ValueError('invalid camera pose')
+    return copy.deepcopy(configs)
+
+
 class ControlledCameraCapture:
     """Record actual camera callbacks; image writing happens off the tick thread."""
-    def __init__(self, world, ego, carla, output, capture_metadata=False):
+    def __init__(self, world, ego, carla, output, capture_metadata=False, camera_configs=None):
         self.world, self.output = world, Path(output)
         self.capture_metadata = capture_metadata
+        self.wait_for_writes = camera_configs is not None
+        self.configs = validate_camera_configs(default_camera_configs() if camera_configs is None else camera_configs)
+        self.names = tuple(self.configs)
         self.output.mkdir(parents=True, exist_ok=False)
         self.sensors, self.queues, self.workers = {}, {}, {}
-        self.targets, self.errors, self.saved = [], [], {name: set() for name in CAMERAS}
+        self.targets, self.errors, self.saved = [], [], {name: set() for name in self.names}
         self.lock, self.closed = threading.Lock(), False
         self.ready = threading.Condition(self.lock)
-        self.received = {name: {} for name in CAMERAS}
-        self.pixel_hashes = {name: {} for name in CAMERAS}
-        self.conflicting = {name: set() for name in CAMERAS}
-        self.duplicate_hashes = {name: {} for name in CAMERAS}
-        self.measurement_metadata = {name: {} for name in CAMERAS}
+        self.received = {name: {} for name in self.names}
+        self.pixel_hashes = {name: {} for name in self.names}
+        self.conflicting = {name: set() for name in self.names}
+        self.duplicate_hashes = {name: {} for name in self.names}
+        self.measurement_metadata = {name: {} for name in self.names}
         try:
-            for name, pose in CAMERAS.items():
+            for name, spec in self.configs.items():
+                pose = spec['pose']
                 (self.output / name).mkdir()
                 (self.output / (name + '_duplicates')).mkdir()
                 bp = world.get_blueprint_library().find('sensor.camera.rgb')
-                for key, value in {'image_size_x': '640', 'image_size_y': '360', 'fov': '80', 'sensor_tick': '0.05'}.items():
-                    bp.set_attribute(key, value)
+                for key, value in {'image_size_x': spec['width'], 'image_size_y': spec['height'],
+                                   'fov': spec['fov'], 'sensor_tick': spec['sensor_tick']}.items():
+                    bp.set_attribute(key, str(value))
                 transform = carla.Transform(carla.Location(x=pose['x'], y=pose['y'], z=pose['z']),
                     carla.Rotation(pitch=pose['pitch'], yaw=pose['yaw'], roll=pose['roll']))
                 sensor = world.spawn_actor(bp, transform, attach_to=ego)
                 self.sensors[name] = sensor
-                q = queue.Queue(maxsize=256)
+                q = queue.Queue(maxsize=256 if camera_configs is None else 16)
                 self.queues[name] = q
                 worker = threading.Thread(target=self._write, args=(name, q), daemon=True)
                 self.workers[name] = worker
@@ -96,11 +130,13 @@ class ControlledCameraCapture:
                 if not path.is_file():
                     raise RuntimeError('camera image was not written')
                 if occurrence == 1:
-                    with self.lock:
+                    with self.ready:
                         self.saved[name].add(frame)
+                        self.ready.notify_all()
             except Exception as exc:
-                with self.lock:
+                with self.ready:
                     self.errors.append({'camera': name, 'error': str(exc)})
+                    self.ready.notify_all()
             finally:
                 images.task_done()
 
@@ -111,12 +147,21 @@ class ControlledCameraCapture:
         self.targets.append({'frame': frame, 'elapsed_seconds': snapshot.timestamp.elapsed_seconds, 'phase': phase})
         deadline = time.monotonic() + 10.
         with self.ready:
-            while any(not self.received[name].get(frame) for name in CAMERAS):
+            while any(not self.received[name].get(frame) for name in self.names):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    missing = [name for name in CAMERAS if not self.received[name].get(frame)]
+                    missing = [name for name in self.names if not self.received[name].get(frame)]
                     raise RuntimeError('camera timeout waiting for frame {}: {}'.format(frame, missing))
                 self.ready.wait(remaining)
+            if self.wait_for_writes:
+                while any(frame not in self.saved[name] for name in self.names):
+                    if self.errors:
+                        raise RuntimeError('camera writer failed: ' + str(self.errors[:3]))
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        missing = [name for name in self.names if frame not in self.saved[name]]
+                        raise RuntimeError('camera writer timeout for frame {}: {}'.format(frame, missing))
+                    self.ready.wait(remaining)
 
     def finish(self):
         if not self.targets:
@@ -130,14 +175,14 @@ class ControlledCameraCapture:
                                row['frame'] for row in self.targets)),
                            'duplicate_raw_sha256': {str(frame): {'first': self.pixel_hashes[name][frame].hex(),
                                'later': digests} for frame, digests in self.duplicate_hashes[name].items()}}
-                           for name in CAMERAS}}
+                           for name in self.names}}
         (self.output / 'diagnostics.json').write_text(json.dumps(diagnostics, indent=2, allow_nan=False) + '\n')
         if self.errors:
             raise RuntimeError('camera capture failed: ' + str(self.errors[:3]))
         frames = []
         for target in self.targets:
             files = {}
-            for name in CAMERAS:
+            for name in self.names:
                 frame = target['frame']
                 if not self.received[name].get(frame) or frame in self.conflicting[name]:
                     raise RuntimeError('{} conflicting or missing target frame {}'.format(name, frame))
@@ -149,12 +194,17 @@ class ControlledCameraCapture:
                 if self.capture_metadata:
                     files[name]['measurement_metadata'] = self.measurement_metadata[name][frame]
             frames.append({**target, 'images': files})
+        def common_value(field):
+            values = {spec[field] for spec in self.configs.values()}
+            return next(iter(values)) if len(values) == 1 else None
         manifest = {'scope': 'controlled camera observations, not a sensor checkpoint',
-                    'width': 640, 'height': 360, 'fov': 80, 'sensor_tick': 0.05,
+                    'width': common_value('width'), 'height': common_value('height'),
+                    'fov': common_value('fov'), 'sensor_tick': common_value('sensor_tick'),
                     'frame_association': 'CARLA reported frame IDs; capture-time alignment not independently verified',
-                    'cameras': CAMERAS, 'frames': frames, 'post_sequence_flush_ticks': 0,
+                    'cameras': {name: spec['pose'] for name, spec in self.configs.items()},
+                    'camera_configurations': self.configs, 'frames': frames, 'post_sequence_flush_ticks': 0,
                     'identical_duplicate_callbacks': {name: sum(max(self.received[name].get(row['frame'], 0) - 1, 0)
-                                                               for row in self.targets) for name in CAMERAS}}
+                                                               for row in self.targets) for name in self.names}}
         (self.output / 'manifest.json').write_text(json.dumps(manifest, indent=2, allow_nan=False) + '\n')
         return manifest
 

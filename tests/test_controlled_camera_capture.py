@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 import json
 import pytest
-from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
+from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture, default_camera_configs
 
 
 class Blueprint:
@@ -96,3 +96,27 @@ def test_capture_records_sensor_measurement_metadata_when_requested(tmp_path):
     cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix')
     row = cap.finish()['frames'][0]['images']['front']['measurement_metadata']
     assert row == {'timestamp': .25, 'location': [1., 2., 3.], 'rotation': [0., 4., 0.]}
+
+
+def test_custom_camera_capture_waits_for_writes(tmp_path):
+    world = World()
+    cap = ControlledCameraCapture(world, object(), fake_carla(), tmp_path / 'recording',
+                                  camera_configs=default_camera_configs())
+    world.emit(5)
+    cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix')
+    assert all(5 in cap.saved[name] for name in cap.names)
+    cap.finish()
+
+
+def test_custom_rig_records_its_own_names_and_dimensions(tmp_path):
+    world = World()
+    spec = default_camera_configs()['front']
+    spec['width'], spec['height'], spec['sensor_tick'] = 1600, 900, 0.0
+    cap = ControlledCameraCapture(world, object(), fake_carla(), tmp_path / 'recording',
+                                  camera_configs={'CAM_FRONT': spec})
+    world.emit(5)
+    cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix')
+    manifest = cap.finish()
+    assert manifest['width'] == 1600 and manifest['height'] == 900
+    assert list(manifest['frames'][0]['images']) == ['CAM_FRONT']
+    assert manifest['camera_configurations']['CAM_FRONT']['sensor_tick'] == 0.0

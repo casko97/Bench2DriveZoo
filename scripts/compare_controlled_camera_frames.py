@@ -27,7 +27,7 @@ def load_manifest(directory):
     return value
 
 
-def read_image(directory, info):
+def read_image(directory, info, size=(640, 360)):
     if not isinstance(info, dict) or set(info) not in ({'path', 'sha256'}, {'path', 'sha256', 'measurement_metadata'}):
         raise ValueError('invalid image reference')
     path = (directory / info['path']).resolve()
@@ -39,7 +39,7 @@ def read_image(directory, info):
     if hashlib.sha256(content).hexdigest() != info['sha256']:
         raise ValueError('camera image digest mismatch')
     image = cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if image is None or image.shape != (360, 640, 3):
+    if image is None or image.shape != (size[1], size[0], 3):
         raise ValueError('invalid camera image dimensions')
     return image
 
