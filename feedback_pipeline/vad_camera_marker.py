@@ -36,3 +36,21 @@ def load_vad_cameras(path):
                                 'width': sensor['width'], 'height': sensor['height'],
                                 'fov': sensor['fov'], 'sensor_tick': 0.0}
     return result, hashlib.sha256(raw).hexdigest()
+
+
+def validate_spawned_camera_attributes(sensors, configs):
+    """Check the Python-visible RGB actor attributes against the requested rig."""
+    if set(sensors) != set(configs):
+        raise ValueError('spawned camera identities differ from configuration')
+    result = {}
+    for name, sensor in sensors.items():
+        attrs = sensor.attributes
+        fields = ('image_size_x', 'image_size_y', 'fov', 'sensor_tick')
+        if any(field not in attrs for field in fields):
+            raise ValueError('missing camera attributes: ' + name)
+        result[name] = {field: attrs[field] for field in fields}
+        spec = configs[name]
+        if (int(attrs['image_size_x']) != spec['width'] or int(attrs['image_size_y']) != spec['height'] or
+                float(attrs['fov']) != spec['fov'] or float(attrs['sensor_tick']) != spec['sensor_tick']):
+            raise ValueError('camera actor attributes differ from VAD configuration: ' + name)
+    return result

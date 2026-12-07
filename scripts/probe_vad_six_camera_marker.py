@@ -15,7 +15,7 @@ import numpy as np
 from feedback_pipeline.camera_marker_check import (analyze, angular_difference_degrees, expected_sensor_axes,
                                                    expected_sensor_location, rotation_axes)
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
-from feedback_pipeline.vad_camera_marker import load_vad_cameras, NAMES
+from feedback_pipeline.vad_camera_marker import load_vad_cameras, validate_spawned_camera_attributes, NAMES
 from scripts.compare_controlled_camera_frames import read_image
 
 
@@ -102,17 +102,7 @@ def main():
             markers[name] = actor
         cameras = ControlledCameraCapture(world, anchor, carla, args.output_dir / 'cameras',
                                           capture_metadata=True, camera_configs=configs)
-        actual_attributes = {}
-        for name, sensor in cameras.sensors.items():
-            attrs = sensor.attributes
-            fields = ('image_size_x', 'image_size_y', 'fov', 'sensor_tick')
-            if any(field not in attrs for field in fields):
-                raise RuntimeError('missing camera attributes: ' + name)
-            actual_attributes[name] = {field: attrs[field] for field in fields}
-            spec = configs[name]
-            if (int(attrs['image_size_x']) != spec['width'] or int(attrs['image_size_y']) != spec['height'] or
-                    float(attrs['fov']) != spec['fov'] or float(attrs['sensor_tick']) != spec['sensor_tick']):
-                raise RuntimeError('camera actor attributes differ from VAD configuration: ' + name)
+        actual_attributes = validate_spawned_camera_attributes(cameras.sensors, configs)
         for _ in range(5):
             world.tick()
         rng = random.Random(args.sequence_seed)

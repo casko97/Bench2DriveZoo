@@ -25,6 +25,7 @@ from feedback_pipeline.benchmark_provider_trace import ProviderMutationTrace
 from feedback_pipeline.provider_batch_fix import install as install_batch_fix
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
+from feedback_pipeline.vad_camera_marker import load_vad_cameras, validate_spawned_camera_attributes
 from feedback_pipeline.reactive_road_compare import summarize
 from scripts.probe_provider_batch_reconstruction import make_blueprint, to_transform, sample as sample_batch_actor
 from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, MultiTrafficManagerSink, configure_road, continuation,
@@ -90,7 +91,9 @@ def main():
     parser.add_argument('--batch-road-reactive', action='store_true', help='keep the batch actor on the road for the continuation')
     parser.add_argument('--stationary-expert', action='store_true', help='hold the expert stationary during the continuation')
     parser.add_argument('--suffix-frames', type=int, default=80)
-    parser.add_argument('--record-cameras', action='store_true', help='record synchronized front and overhead RGB images')
+    camera_group = parser.add_mutually_exclusive_group()
+    camera_group.add_argument('--record-cameras', action='store_true', help='record synchronized front and overhead RGB images')
+    camera_group.add_argument('--record-vad-cameras', action='store_true', help='record the six full-resolution VAD RGB cameras')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -100,8 +103,9 @@ def main():
         parser.error('--batch-road-reactive requires --batch-road-lifecycle')
     if args.stationary_expert and not args.batch_road_reactive:
         parser.error('--stationary-expert requires --batch-road-reactive')
-    if args.record_cameras and not args.batch_road_reactive:
-        parser.error('--record-cameras requires --batch-road-reactive')
+    record_cameras = args.record_cameras or args.record_vad_cameras
+    if record_cameras and not args.batch_road_reactive:
+        parser.error('camera recording requires --batch-road-reactive')
     if not 1 <= args.suffix_frames <= 200:
         parser.error('--suffix-frames must be between 1 and 200')
     args.output_dir.mkdir(parents=True, exist_ok=False)
@@ -117,11 +121,16 @@ def main():
                   'ScenarioRunner concurrency and external mutations are not intercepted',
                   'no full behavior tree, sensor-state checkpoint, collision validation or policy rollout']}
     try:
+        vad_configs, vad_agent_hash = (load_vad_cameras(Path(__file__).resolve().parents[1] / 'team_code/vad_b2d_agent.py')
+                                       if args.record_vad_cameras else (None, None))
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0)
         source_episode, weather = world.id, common.get_weather(world)
         source_props, identity = fixed_props.canonical(guard['records']), common.fingerprint('Town02')
-        if args.record_cameras:
-            cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'source_cameras')
+        if record_cameras:
+            cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'source_cameras',
+                                              capture_metadata=args.record_vad_cameras, camera_configs=vad_configs)
+            if args.record_vad_cameras:
+                source_camera_attributes = validate_spawned_camera_attributes(cameras.sensors, vad_configs)
             for _ in range(5):
                 world.tick()
         planned = build_journal(world, specs, close_following=True)
@@ -295,8 +304,11 @@ def main():
         if (world.id == source_episode or fixed_props.canonical(guard['records']) != source_props or
                 common.fingerprint('Town02') != identity):
             raise RuntimeError('fresh episode, selected assets or fixed props differ')
-        if args.record_cameras:
-            cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras')
+        if record_cameras:
+            cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras',
+                                              capture_metadata=args.record_vad_cameras, camera_configs=vad_configs)
+            if args.record_vad_cameras:
+                replay_camera_attributes = validate_spawned_camera_attributes(cameras.sensors, vad_configs)
             for _ in range(5):
                 world.tick()
         replay_initial_ids = {name: actors[name].id for name in planned['initial']}
@@ -415,12 +427,16 @@ def main():
                               batch_aux_destroy_tick=next((i + 1 for i, frame in enumerate(journal['frames'])
                                                            if frame.get('batch_aux_destroy')), None),
                               batch_aux_expert_min_center_distance=min(distances))
-        if args.record_cameras:
+        if record_cameras:
             report.update(source_camera_frames=len(source_camera_manifest['frames']),
                           replay_camera_frames=len(replay_camera_manifest['frames']),
                           camera_views=list(source_camera_manifest['cameras']),
                           camera_warmup_ticks=5,
                           camera_scope='actual controlled CARLA images; sensor internals not restored')
+            if args.record_vad_cameras:
+                report.update(vad_camera_agent_sha256=vad_agent_hash, vad_camera_configurations=vad_configs,
+                              source_camera_attributes=source_camera_attributes,
+                              replay_camera_attributes=replay_camera_attributes)
         print(json.dumps({key: report[key] for key in ('prefix_ticks', 'lifecycle_operations', 'tm_setting_operations', 'speed_operations',
                                                         'prefix_first_difference', 'suffix_summary')}, indent=2))
     except Exception as exc:

@@ -1,6 +1,7 @@
 from pathlib import Path
+from types import SimpleNamespace
 import pytest
-from feedback_pipeline.vad_camera_marker import load_vad_cameras, NAMES
+from feedback_pipeline.vad_camera_marker import load_vad_cameras, validate_spawned_camera_attributes, NAMES
 from feedback_pipeline.controlled_camera_capture import validate_camera_configs
 
 
@@ -21,3 +22,12 @@ def test_camera_configs_reject_unsafe_names_and_nonfinite_pose():
     camera['pose']['x'] = float('nan')
     with pytest.raises(ValueError, match='pose'):
         validate_camera_configs({'CAM_FRONT': camera})
+
+
+def test_spawned_camera_attributes_must_match_requested_rig():
+    camera = {'width': 1600, 'height': 900, 'fov': 70, 'sensor_tick': 0.0}
+    actor = SimpleNamespace(attributes={'image_size_x': '1600', 'image_size_y': '900', 'fov': '70', 'sensor_tick': '0.0'})
+    assert validate_spawned_camera_attributes({'front': actor}, {'front': camera})['front']['fov'] == '70'
+    actor.attributes['fov'] = '90'
+    with pytest.raises(ValueError, match='differ'):
+        validate_spawned_camera_attributes({'front': actor}, {'front': camera})
