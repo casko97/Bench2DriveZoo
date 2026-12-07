@@ -14,8 +14,9 @@ def audit_synthetic_trigger(report, event, boundary, source_rows, prefix_count, 
             event.get('evidence', {}).get('details', {}).get('synthetic') is not True):
         raise ValueError('not an explicitly synthetic timed trigger')
     selected = event.get('_checkpoint', {})
+    expected_digest = report.get('selected_boundary_sha256', report.get('controlled_boundary_sha256'))
     if (not isinstance(selected, dict) or selected.get('status') != 'captured' or
-            selected.get('sha256') != digest(boundary) or selected.get('sha256') != report.get('controlled_boundary_sha256') or
+            selected.get('sha256') != digest(boundary) or selected.get('sha256') != expected_digest or
             selected.get('frame') != boundary['frame'] or selected.get('episode_id') != boundary['episode_id'] or
             report.get('trigger_selected_frame') != boundary['frame'] or
             event.get('frame') != report.get('trigger_frame')):

@@ -13,7 +13,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.camera_marker_check import rotation_axes
 from feedback_pipeline.vad_camera_marker import NAMES
+from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
 from scripts.compare_controlled_camera_frames import read_image
+from scripts.compare_controlled_navigation import validate_recording
 
 
 def load_manifest(directory, expected_configs):
@@ -59,6 +61,18 @@ def compare(run_dir, video_path):
         raise ValueError('source and replay camera frame counts differ')
     if run.get('source_camera_frames') != len(source['frames']) or run.get('replay_camera_frames') != len(replay['frames']):
         raise ValueError('camera frame counts do not match run report')
+    trigger = None
+    if 'trigger_scope' in run:
+        names = [entry.get('file') for entry in run.get('trigger_candidates', [])]
+        allowed = {'controlled_boundary.json', 'earlier_controlled_boundary.json'}
+        if not names or len(set(names)) != len(names) or any(name not in allowed for name in names):
+            raise ValueError('invalid controlled candidate file list')
+        candidates = {name: json.loads((run_dir / name).read_text()) for name in names}
+        chosen = next((value for value in candidates.values() if value['frame'] == run.get('trigger_selected_frame')), None)
+        source_navigation = json.loads((run_dir / 'source_navigation.json').read_text())
+        source_rows = validate_recording(source_navigation, source)
+        trigger = audit_synthetic_trigger(run, json.loads((run_dir / 'synthetic_trigger_selection.json').read_text()),
+                                          chosen, source_rows, run['prefix_ticks'], candidates)
     if video_path.exists():
         raise FileExistsError(video_path)
     first_a, first_b = source['frames'][0]['elapsed_seconds'], replay['frames'][0]['elapsed_seconds']
@@ -89,6 +103,11 @@ def compare(run_dir, video_path):
                     text = '{} {} {} {}'.format(label.upper(), name, a['phase'], index + 1)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
+                    marker = ('SELECTED BOUNDARY' if trigger and a['frame'] == trigger['boundary_frame'] else
+                              'SYNTHETIC CALLBACK' if trigger and a['frame'] == trigger['trigger_frame'] and label == 'source' else None)
+                    if marker:
+                        cv2.putText(panel, marker, (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 0, 0), 3, cv2.LINE_AA)
+                        cv2.putText(panel, marker, (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 255, 255), 1, cv2.LINE_AA)
                     images[label].append(panel)
             rows = [np.hstack(images[label][offset:offset+3]) for label in ('source', 'replay') for offset in (0, 3)]
             ffmpeg.stdin.write(np.vstack(rows).tobytes())
@@ -115,6 +134,7 @@ def compare(run_dir, video_path):
             'frames_per_camera': len(source['frames']),
             'prefix_frames': sum(row['phase'] == 'prefix' for row in source['frames']),
             'continuation_frames': sum(row['phase'] == 'continuation' for row in source['frames']),
+            'synthetic_trigger': trigger,
             'decoded_and_digest_verified_images': len(source['frames']) * len(NAMES) * 2,
             'vad_agent_sha256': run['vad_camera_agent_sha256'], 'cameras': summary,
             'video': str(video_path), 'video_sha256': hashlib.sha256(video_path.read_bytes()).hexdigest(),

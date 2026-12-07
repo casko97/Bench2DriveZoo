@@ -518,8 +518,8 @@ def main():
                           trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
             if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
-                if args.vad_checkpoint or record_cameras or args.pdm_python or args.observe_ego_controls:
-                    raise RuntimeError('earlier candidate replay currently supports scripted, sensor-free same-control runs only')
+                if args.pdm_python or (args.vad_checkpoint and not args.vad_prefix_control):
+                    raise RuntimeError('earlier candidate replay requires same-control continuation and a VAD-driven prefix')
                 earlier_selected = True
         if cameras is not None:
             source_camera_manifest = cameras.finish()
@@ -660,8 +660,15 @@ def main():
                         else TrafficManagerSink(tm, actors['traffic_new']))
         if bridge is not None:
             bridge_samples = []
+            if navigation is not None:
+                boundary_snapshot = world.get_snapshot()
+                validate_boundary_navigation(source_navigation['frames'][len(journal['frames']) - 1],
+                                             navigation.rows[-1], boundary_snapshot.frame)
+                report['earlier_boundary_navigation_exact'] = True
             def bridge_after_tick(snapshot):
                 bridge_samples.append(sample(world, actors, catalog, batch_aux, True, restored))
+                if cameras is not None:
+                    observe_sensors(snapshot, 'prefix')
             bridge_rows = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
                 restored, len(bridge['controls']), expert_control, batch_aux, True, bridge_after_tick,
                 lambda index: bridge['controls'][index])

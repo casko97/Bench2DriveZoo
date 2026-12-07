@@ -61,3 +61,21 @@ def test_audits_multiple_candidates_and_rejects_modified_earlier_record():
     earlier['initial_weather']['cloudiness'] = 1.
     with pytest.raises(ValueError, match='controlled candidate'):
         audit_synthetic_trigger(report, event, boundary, rows, 2, records)
+
+
+def test_audits_selected_earlier_candidate():
+    report, event, later, rows = sample()
+    earlier = deepcopy(later)
+    earlier['frame'], earlier['elapsed_seconds'] = 9, .45
+    rows.insert(0, {'frame': 9, 'elapsed_seconds': .45})
+    event['_checkpoint'].update(frame=9, sha256=digest(earlier), simulation_time_seconds=.45,
+                                actual_before_seconds=.15)
+    report.update(trigger_scope='synthetic callback with explicitly captured controlled candidates',
+                  trigger_selected_frame=9, trigger_requested_before_seconds=.12,
+                  trigger_actual_before_seconds=.15, selected_boundary_sha256=digest(earlier))
+    report['trigger_candidates'] = [
+        {'frame': 9, 'elapsed_seconds': .45, 'sha256': digest(earlier), 'file': 'earlier_controlled_boundary.json'},
+        {'frame': 10, 'elapsed_seconds': .5, 'sha256': digest(later), 'file': 'controlled_boundary.json'}]
+    records = {'earlier_controlled_boundary.json': earlier, 'controlled_boundary.json': later}
+    result = audit_synthetic_trigger(report, event, earlier, rows, 1, records)
+    assert result['boundary_frame'] == 9 and result['candidate_count'] == 2

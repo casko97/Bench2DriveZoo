@@ -54,13 +54,13 @@ supports multiple explicit candidates with bounded storage and pinning. This
 harness captures one by default; `--earlier-candidate-ticks` optionally adds a
 second candidate 1–7 prefix ticks earlier, with its own journal, provider cache
 and road inputs. This is not a general rolling capture or a benchmark-origin
-trigger. Earlier-candidate replay is currently restricted to scripted,
-sensor-free same-control runs. The probe reconstructs the earlier candidate,
+trigger. Earlier-candidate replay currently supports scripted or VAD-driven
+same-control runs, optionally with cameras and navigation. The probe reconstructs the earlier candidate,
 restores its limited provider and road inputs, and recomputes controlled road
 updates across the intervening recorded controls. It rejects intervening
 lifecycle or TM-setting mutations and requires the sampled states and desired
-speeds to match before continuing. VAD, PDM and camera replay from the earlier
-candidate remain unsupported and fail before reconstruction.
+speeds to match before continuing. PDM takeover directly from the earlier
+candidate remains unsupported and fails before reconstruction.
 
 ```sh
 python scripts/probe_recorded_tm_lifecycle_speed_prefix.py --port 36000 --tm-port 8600 \
@@ -94,3 +94,16 @@ original samples and desired speeds while road updates were recomputed from
 the earlier boundary, and the following 20 same-control ticks also matched.
 This headless scripted result does not test camera, VAD or PDM handoff, other
 intervening mutations, a real benchmark trigger or full simulator state.
+
+In `outputs/feedback_closed_loop/vad_earlier_boundary_same_control_20261207/`,
+the VAD-driven source used the same two candidates and a synthetic callback.
+The selected earlier boundary, five intervening ticks and 20 following
+same-control ticks matched sampled state and road-speed requests. GNSS, IMU
+and sampled speed matched across all 41 frames; the 20 source and replay
+continuation commands each matched their next-frame CARLA control readings.
+All 492 images were decoded and digest-checked. Mean RGB error per camera
+ranged from 3.429 to 6.476 on the 0–255 scale, with no pixel-identical pairs.
+The video marks the selected boundary and the synthetic callback. This window
+has 0.75 seconds of recorded history before that earlier boundary and 1.25
+seconds after it; it does not meet the intended one-second history and
+three-second continuation. It does not include PDM or a benchmark event.
