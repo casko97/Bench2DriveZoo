@@ -1,4 +1,5 @@
 import pytest
+from copy import deepcopy
 
 from feedback_pipeline.controlled_reactive_boundary import digest, make_boundary
 from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger
@@ -44,3 +45,19 @@ def test_rejects_mismatched_selection(which):
         report['trigger_requested_before_seconds'] = .2
     with pytest.raises(ValueError):
         audit_synthetic_trigger(report, event, boundary, rows, 1)
+
+
+def test_audits_multiple_candidates_and_rejects_modified_earlier_record():
+    report, event, boundary, rows = sample()
+    earlier = deepcopy(boundary)
+    earlier['frame'], earlier['elapsed_seconds'] = 9, .45
+    rows.insert(0, {'frame': 9, 'elapsed_seconds': .45})
+    report['trigger_scope'] = 'synthetic callback with explicitly captured controlled candidates'
+    report['trigger_candidates'] = [
+        {'frame': 9, 'elapsed_seconds': .45, 'sha256': digest(earlier), 'file': 'earlier_controlled_boundary.json'},
+        {'frame': 10, 'elapsed_seconds': .5, 'sha256': digest(boundary), 'file': 'controlled_boundary.json'}]
+    records = {'earlier_controlled_boundary.json': earlier, 'controlled_boundary.json': boundary}
+    assert audit_synthetic_trigger(report, event, boundary, rows, 2, records)['candidate_count'] == 2
+    earlier['initial_weather']['cloudiness'] = 1.
+    with pytest.raises(ValueError, match='controlled candidate'):
+        audit_synthetic_trigger(report, event, boundary, rows, 2, records)

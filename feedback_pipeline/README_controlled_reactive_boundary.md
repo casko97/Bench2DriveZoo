@@ -46,13 +46,17 @@ that the saved record alone can reconstruct an event in a separate process.
 The opt-in `--synthetic-trigger-after-ticks N` injects one synthetic lane
 callback through `CarlaTriggerAdapter` and `CheckpointEvents` after N
 continuation ticks. With `--persist-controlled-boundary`, a bounded buffer
-holds the one explicitly captured boundary candidate. It selects and pins a
+holds explicitly captured boundary candidates. It selects and pins a
 candidate no later than the trigger time minus `--trigger-lookback-seconds`,
 then the probe verifies its digest and reconstructs the selected bytes. It
 fails if the callback is missing or the candidate is too recent. The buffer
-supports multiple explicit candidates with bounded storage and pinning, but
-this harness captures only one: it does not yet implement a rolling capture or
-demonstrate a benchmark-origin trigger.
+supports multiple explicit candidates with bounded storage and pinning. This
+harness captures one by default; `--earlier-candidate-ticks` optionally adds a
+second candidate 1–7 prefix ticks earlier, with its own journal, provider cache
+and road inputs. This is not a general rolling capture or a benchmark-origin
+trigger. The probe currently replays only the later boundary. If the lookback
+selects the earlier candidate, it saves the selection evidence and fails before
+reconstruction because continuation replay from that point is not yet supported.
 
 ```sh
 python scripts/probe_recorded_tm_lifecycle_speed_prefix.py --port 36000 --tm-port 8600 \
@@ -67,3 +71,15 @@ the callback selected the candidate 1.000000015 seconds before the trigger.
 Its digest matched the saved record, and replay of the selected bytes matched
 all 21 sampled prefix and 20 same-control continuation ticks. The callback was
 injected, not an observed infraction; this run contained no VAD, PDM or images.
+
+## Two explicit candidates
+
+In `outputs/feedback_closed_loop/multiple_controlled_candidates_20261207/`,
+the headless scripted probe captured candidates five ticks (0.25 seconds)
+apart. A synthetic callback 20 ticks after the later candidate, with a
+one-second lookback, selected that later candidate. Replaying it reproduced the
+21 sampled prefix and 20 same-control continuation ticks exactly. In the
+separate `multiple_controlled_candidates_earlier_20261207/` run, a 1.2-second
+lookback selected the earlier candidate 1.25 seconds before the callback and
+the probe stopped with the expected unsupported-replay error. These two runs
+show time-based selection and the guard, not earlier-candidate reconstruction.

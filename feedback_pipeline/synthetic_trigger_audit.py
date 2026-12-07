@@ -4,10 +4,11 @@ import math
 from .controlled_reactive_boundary import SCHEMA, digest, validate_boundary
 
 
-def audit_synthetic_trigger(report, event, boundary, source_rows, prefix_count):
+def audit_synthetic_trigger(report, event, boundary, source_rows, prefix_count, candidate_records=None):
     boundary = validate_boundary(boundary)
-    if (boundary['schema'] != SCHEMA or report.get('trigger_scope') !=
-            'synthetic callback with one explicitly captured controlled candidate' or
+    scopes = ('synthetic callback with one explicitly captured controlled candidate',
+              'synthetic callback with explicitly captured controlled candidates')
+    if (boundary['schema'] != SCHEMA or report.get('trigger_scope') not in scopes or
             not isinstance(event, dict) or event.get('type') != 'outside_route_lanes_infraction' or
             event.get('route', {}).get('synthetic') is not True or
             event.get('evidence', {}).get('details', {}).get('synthetic') is not True):
@@ -38,6 +39,31 @@ def audit_synthetic_trigger(report, event, boundary, source_rows, prefix_count):
             abs(selected['actual_before_seconds'] - actual) > 1e-6 or
             abs(report['trigger_actual_before_seconds'] - actual) > 1e-6):
         raise ValueError('synthetic trigger timing differs from source frames')
+    candidates = report.get('trigger_candidates')
+    if candidates is None:
+        candidates = [{'frame': boundary['frame'], 'elapsed_seconds': boundary['elapsed_seconds'],
+                       'sha256': digest(boundary), 'file': 'controlled_boundary.json'}]
+        candidate_records = {'controlled_boundary.json': boundary}
+    if not isinstance(candidates, list) or not candidates or not isinstance(candidate_records, dict):
+        raise ValueError('missing controlled candidate records')
+    checked = []
+    for candidate in candidates:
+        if (not isinstance(candidate, dict) or set(candidate) != {'frame', 'elapsed_seconds', 'sha256', 'file'} or
+                candidate['file'] not in candidate_records):
+            raise ValueError('invalid controlled candidate metadata')
+        value = validate_boundary(candidate_records[candidate['file']])
+        matching = [row for row in source_rows if row['frame'] == candidate['frame']]
+        if (value['schema'] != SCHEMA or value['episode_id'] != boundary['episode_id'] or
+                value['frame'] != candidate['frame'] or value['elapsed_seconds'] != candidate['elapsed_seconds'] or
+                digest(value) != candidate['sha256'] or len(matching) != 1 or
+                matching[0]['elapsed_seconds'] != candidate['elapsed_seconds'] or
+                (checked and candidate['frame'] <= checked[-1]['frame'])):
+            raise ValueError('controlled candidate does not match recorded source')
+        checked.append(candidate)
+    eligible = [candidate for candidate in checked if candidate['frame'] <= event['frame'] and
+                candidate['elapsed_seconds'] <= trigger_time - report['trigger_requested_before_seconds'] + 1e-9]
+    if not eligible or eligible[-1]['sha256'] != selected['sha256']:
+        raise ValueError('trigger did not select the latest eligible candidate')
     return {'synthetic': True, 'trigger_frame': event['frame'], 'boundary_frame': boundary['frame'],
             'requested_before_seconds': report['trigger_requested_before_seconds'], 'actual_before_seconds': actual,
-            'selected_sha256': selected['sha256'], 'candidate_count': 1}
+            'selected_sha256': selected['sha256'], 'candidate_count': len(checked)}

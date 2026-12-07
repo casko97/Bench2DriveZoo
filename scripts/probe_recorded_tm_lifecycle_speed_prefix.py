@@ -120,6 +120,8 @@ def main():
                         help='inject one synthetic lane callback this many continuation ticks after the candidate')
     parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0,
                         help='minimum pre-trigger lookback for the controlled boundary candidate')
+    parser.add_argument('--earlier-candidate-ticks', type=int, default=0,
+                        help='also capture one candidate 1–7 prefix ticks before the replayable boundary')
     args = parser.parse_args()
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
@@ -145,6 +147,8 @@ def main():
         parser.error('--synthetic-trigger-after-ticks requires a persisted boundary and a tick within the continuation')
     if not math.isfinite(args.trigger_lookback_seconds) or args.trigger_lookback_seconds < 0:
         parser.error('--trigger-lookback-seconds must be finite and nonnegative')
+    if not 0 <= args.earlier_candidate_ticks <= 7 or (args.earlier_candidate_ticks and args.synthetic_trigger_after_ticks is None):
+        parser.error('--earlier-candidate-ticks requires a synthetic trigger and must be between 0 and 7')
     if args.vad_prefix_control and not args.vad_checkpoint:
         parser.error('--vad-prefix-control requires --vad-checkpoint')
     if not 1 <= args.suffix_frames <= 200:
@@ -320,6 +324,9 @@ def main():
         recorder = mutation.MutationRecorder(world)
         projector = project_lifecycle_settings_speed if args.include_settings else project_lifecycle_speed
         source_frames, behavior = [], None
+        backend = (ControlledBoundaryBuffer(world, args.trigger_lookback_seconds)
+                   if args.synthetic_trigger_after_ticks is not None else None)
+        trigger_candidates = []
         for index, frame in enumerate(planned['frames']):
             if args.vad_prefix_control and index:
                 if vad_decisions[-1]['frame'] != world.get_snapshot().frame:
@@ -388,6 +395,27 @@ def main():
                 if not args.vad_prefix_control and index + 1 < len(planned['frames']):
                     # The policy proposed an action, but the next scripted action is applied.
                     agent.prev_control_cache[-1] = carla.VehicleControl(**planned['frames'][index + 1]['control'])
+            if args.earlier_candidate_ticks and index == len(planned['frames']) - 1 - args.earlier_candidate_ticks:
+                partial = project_with_batch(recorder.export(), batch_records, planned['actors'], planned['initial'],
+                    source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+                snapshot = world.get_snapshot()
+                live_ids = {name: actor.id for name, actor in actors.items()}
+                auxiliary_id = batch_aux.id
+                earlier = make_boundary(episode_id=world.id, frame=snapshot.frame,
+                    elapsed_seconds=snapshot.timestamp.elapsed_seconds, journal=partial, source_ids=live_ids,
+                    auxiliary_id=auxiliary_id,
+                    provider_cache=capture_provider_cache(CarlaDataProvider, list(live_ids.values()) + [auxiliary_id]),
+                    road_membership=capture_road_membership(behavior),
+                    road_inputs=capture_road_speed_inputs(behavior, actors['traffic_new'],
+                        CarlaDataProvider.get_location(actors['traffic_new']), 1., CarlaDataProvider.get_velocity(actors['expert'])),
+                    source_prefix=source_frames, initial_weather=weather, fixed_props=source_props,
+                    identity=identity, actor_attributes=source_attributes)
+                if world.get_snapshot().frame != snapshot.frame:
+                    raise RuntimeError('world advanced during earlier candidate capture')
+                candidate = backend.add(earlier)
+                common.atomic_create(args.output_dir / 'earlier_controlled_boundary.json', earlier)
+                trigger_candidates.append({'frame': candidate.frame, 'elapsed_seconds': candidate.elapsed_seconds,
+                                           'sha256': candidate.sha256, 'file': 'earlier_controlled_boundary.json'})
         trace = recorder.export()
         if args.include_batch:
             journal = project_with_batch(trace, batch_records, planned['actors'], planned['initial'], source_initial_ids,
@@ -427,8 +455,9 @@ def main():
                           controlled_boundary_scope='restricted controlled inputs, not a simulator snapshot')
             if args.synthetic_trigger_after_ticks is not None:
                 from scripts.probe_feedback_checkpoint import SyntheticLaneEvent
-                backend = ControlledBoundaryBuffer(world, args.trigger_lookback_seconds)
-                backend.add(durable)
+                candidate = backend.add(durable)
+                trigger_candidates.append({'frame': candidate.frame, 'elapsed_seconds': candidate.elapsed_seconds,
+                                           'sha256': candidate.sha256, 'file': 'controlled_boundary.json'})
                 emitted = []
                 coordinator = CheckpointEvents(world, backend, {}, emitted.append)
                 adapter = CarlaTriggerAdapter(str(args.output_dir / 'synthetic_triggers.jsonl'))
@@ -480,13 +509,14 @@ def main():
                 raise RuntimeError('synthetic trigger did not select a controlled boundary: {}'.format(emitted))
             selected = emitted[0]['_checkpoint']
             selected_bytes = selected.pop('recipe_bytes')
-            if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
-                raise RuntimeError('synthetic trigger selected an unexpected controlled boundary')
             common.atomic_create(args.output_dir / 'synthetic_trigger_selection.json', emitted[0])
-            report.update(trigger_scope='synthetic callback with one explicitly captured controlled candidate',
+            report.update(trigger_scope='synthetic callback with explicitly captured controlled candidates',
                           trigger_frame=emitted[0]['frame'], trigger_selected_frame=selected['frame'],
+                          trigger_candidates=trigger_candidates,
                           trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
+            if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
+                raise RuntimeError('selection of an earlier candidate is not yet supported for continuation replay')
         if cameras is not None:
             source_camera_manifest = cameras.finish()
             cameras = None

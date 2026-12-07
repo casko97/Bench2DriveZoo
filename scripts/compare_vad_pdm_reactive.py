@@ -63,8 +63,15 @@ def compare(run_dir, video):
     policy_controls = compare_policy_controls(vad['applied_continuation'], [row['action'] for row in pdm])
     trigger = None
     if 'trigger_scope' in report:
+        candidates = None
+        if 'trigger_candidates' in report:
+            allowed = {'controlled_boundary.json', 'earlier_controlled_boundary.json'}
+            names = [entry.get('file') for entry in report['trigger_candidates']]
+            if not names or len(set(names)) != len(names) or any(name not in allowed for name in names):
+                raise ValueError('invalid controlled candidate file list')
+            candidates = {name: load(name) for name in names}
         trigger = audit_synthetic_trigger(report, load('synthetic_trigger_selection.json'),
-                                          load('controlled_boundary.json'), a, prefix)
+                                          load('controlled_boundary.json'), a, prefix, candidates)
     observed_control_summary = None
     if 'ego_control_observations' in report:
         observed_control_summary = {}
