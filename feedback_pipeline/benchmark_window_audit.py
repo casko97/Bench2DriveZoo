@@ -34,8 +34,26 @@ def summarize_candidate_capability(preflight, raw):
             report.get('start_frame') != preflight.get('frame')):
         raise ValueError('candidate capability report does not match trigger metadata')
     fields = ('actor_counts', 'unsupported_reasons', 'unknown_conditions', 'read_errors', 'limitations')
+    tree = envelope.get('scenario_tree_inventory')
+    tree_summary = None
+    if tree is not None:
+        if (not isinstance(tree, dict) or tree.get('schema') != 'feedback-scenario-tree-inventory-v1' or
+                not isinstance(tree.get('nodes'), list)):
+            raise ValueError('invalid scenario tree inventory')
+        statuses, types = {}, {}
+        for node in tree['nodes']:
+            if not isinstance(node, dict) or not isinstance(node.get('status'), str) or not isinstance(node.get('type'), str):
+                raise ValueError('invalid scenario tree inventory node')
+            statuses[node['status']] = statuses.get(node['status'], 0) + 1
+            types[node['type']] = types.get(node['type'], 0) + 1
+        tree_summary = {name: tree.get(name) for name in
+                        ('start_frame', 'end_frame', 'same_frame', 'matches_candidate_frame',
+                         'truncated', 'errors', 'limitations')}
+        tree_summary.update({'node_count': len(tree['nodes']), 'status_counts': statuses, 'type_counts': types})
     return {'capability_status': report['status'],
             **{name: report.get(name) for name in fields},
+            'scenario_tree_inventory': tree_summary,
+            'scenario_tree_inventory_error': envelope.get('scenario_tree_inventory_error'),
             'scope': 'diagnostic report only; not a simulator checkpoint or replay verification'}
 
 

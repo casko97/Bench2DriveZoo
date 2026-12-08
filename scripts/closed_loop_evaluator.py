@@ -85,6 +85,12 @@ if align_anchor_option not in ('0', '1'):
 align_preflight_anchor = align_anchor_option == '1'
 if align_preflight_anchor and not rolling_enabled:
     raise RuntimeError('Preflight anchor alignment requires rolling preflight')
+scenario_inventory_option = os.environ.get('FEEDBACK_SCENARIO_TREE_INVENTORY', '0') if feedback_mode else '0'
+if scenario_inventory_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_SCENARIO_TREE_INVENTORY must be 0 or 1')
+scenario_inventory_enabled = scenario_inventory_option == '1'
+if scenario_inventory_enabled and not rolling_enabled:
+    raise RuntimeError('Scenario tree inventory requires rolling preflight')
 if frame_scheduler_enabled and not trace_enabled:
     raise RuntimeError('The experimental frame scenario scheduler requires determinism tracing')
 benchmark_trace = None
@@ -218,10 +224,15 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
             if window_config is not None:
                 if rolling_enabled:
                     from Bench2DriveZoo.feedback_pipeline.rolling_checkpoint_preflight import RollingCheckpointPreflight
+                    inventory = None
+                    if scenario_inventory_enabled:
+                        from Bench2DriveZoo.feedback_pipeline.scenario_tree_inventory import observe_scenario_tree
+                        inventory = lambda: observe_scenario_tree(CarlaDataProvider.get_world(), self.scenario_tree)
                     rolling_preflight = RollingCheckpointPreflight(CarlaDataProvider.get_world(), backend_path,
                         lambda event: window_capture.trigger(event),
                         interval_frames=int(os.environ.get('FEEDBACK_PREFLIGHT_INTERVAL_FRAMES', '20')),
-                        lookback_seconds=float(os.environ.get('FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS', '1.0')))
+                        lookback_seconds=float(os.environ.get('FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS', '1.0')),
+                        scenario_inventory=inventory)
                 window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
                     agent, self.scenario, self.route_index, self.repetition_number,
                     CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
@@ -279,6 +290,18 @@ def stop_scenario_with_window_flush(self, *args, **kwargs):
                 feedback_triggers.on_trigger = None
             if rolling_preflight is not None:
                 summary = rolling_preflight.close()
+                if scenario_inventory_enabled:
+                    latest = rolling_preflight.latest_report_bytes()
+                    if latest is not None:
+                        path = os.path.join(os.environ['SAVE_PATH'], 'checkpoint_preflight',
+                            'route-{}-rep-{}-latest-scenario-inventory.json'.format(
+                                self.route_index, self.repetition_number))
+                        try:
+                            with open(path, 'xb') as stream:
+                                stream.write(latest)
+                            print('[feedback] latest scenario inventory: {}'.format(path), flush=True)
+                        except OSError as exc:
+                            print('[feedback] could not save latest scenario inventory: {}'.format(exc), flush=True)
                 print('[feedback] rolling checkpoint preflight: {}'.format(
                     json.dumps(summary, sort_keys=True, allow_nan=False)), flush=True)
                 rolling_preflight = None

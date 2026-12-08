@@ -57,6 +57,36 @@ def test_selects_nearest_eligible_sample_using_trigger_frame_time(monkeypatch):
     assert json.loads(p['report_bytes'])['report']['status'] == 'unsupported'
 
 
+def test_scenario_inventory_is_attached_to_candidate_and_latest_report(monkeypatch):
+    emitted = []
+    world, sampler = rolling(monkeypatch, emitted.append, interval_frames=1, lookback_seconds=.1,
+        scenario_inventory=lambda: {'start_frame': world.frame, 'end_frame': world.frame, 'nodes': []})
+    for frame in (1, 2):
+        world.frame = frame
+        sampler.observe()
+    sampler.trigger(event(2))
+    report = json.loads(emitted[0]['_preflight']['report_bytes'])
+    assert report['candidate_frame'] == 1
+    assert report['scenario_tree_inventory']['matches_candidate_frame'] is True
+    assert json.loads(sampler.latest_report_bytes())['candidate_frame'] == 2
+    sampler.close()
+    assert json.loads(sampler.latest_report_bytes())['candidate_frame'] == 2
+
+
+def test_inventory_error_does_not_invalidate_carla_capability_sample(monkeypatch):
+    emitted = []
+    def fail():
+        raise RuntimeError('tree unavailable')
+    world, sampler = rolling(monkeypatch, emitted.append, interval_frames=1, lookback_seconds=0,
+                             scenario_inventory=fail)
+    world.frame = 1
+    sampler.observe()
+    sampler.trigger(event(1))
+    report = json.loads(emitted[0]['_preflight']['report_bytes'])
+    assert report['scenario_tree_inventory_error'] == 'RuntimeError: tree unavailable'
+    assert emitted[0]['_preflight']['status'] == 'sampled'
+
+
 def test_future_trigger_waits_for_frame_and_missing_history_is_explicit(monkeypatch):
     emitted = []
     world, sampler = rolling(monkeypatch, emitted.append, interval_frames=1,

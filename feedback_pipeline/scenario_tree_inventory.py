@@ -1,0 +1,46 @@
+"""Bounded, observational ScenarioRunner behavior-tree inventory."""
+
+
+def observe_scenario_tree(world, root, *, max_nodes=1024):
+    if type(max_nodes) is not int or max_nodes <= 0:
+        raise ValueError('max_nodes must be a positive integer')
+    start = world.get_snapshot().frame
+    result = {'schema': 'feedback-scenario-tree-inventory-v1', 'start_frame': start,
+              'end_frame': None, 'same_frame': None, 'nodes': [], 'truncated': False,
+              'errors': [], 'checkpoint_capture_allowed': False,
+              'limitations': ['tree and scenario worker are not locked',
+                  'node status and topology omit internal behavior state and blackboard',
+                  'same-frame reads do not prove an atomic observation',
+                  'inventory is not a simulator or ScenarioRunner checkpoint']}
+    if root is None:
+        result['errors'].append('scenario tree is absent')
+    else:
+        pending, seen = [((), root)], set()
+        while pending:
+            if len(result['nodes']) >= max_nodes:
+                result['truncated'] = True
+                break
+            path, node = pending.pop()
+            if id(node) in seen:
+                result['errors'].append('cycle or shared node at {}'.format(list(path)))
+                continue
+            seen.add(id(node))
+            try:
+                children = tuple(getattr(node, 'children', ()))
+                name = str(node.name)[:300]
+                status = str(getattr(node.status, 'name', node.status))[:100]
+                node_type = '{}.{}'.format(type(node).__module__, type(node).__qualname__)
+                result['nodes'].append({'path': list(path), 'name': name,
+                                        'type': node_type, 'status': status,
+                                        'child_count': len(children)})
+                available = max_nodes - len(result['nodes']) - len(pending)
+                if len(children) > max(0, available):
+                    result['truncated'] = True
+                for index in reversed(range(min(len(children), max(0, available)))):
+                    pending.append((path + (index,), children[index]))
+            except Exception as exc:
+                result['errors'].append('{}: {}: {}'.format(list(path), type(exc).__name__, str(exc)[:300]))
+    end = world.get_snapshot().frame
+    result['end_frame'] = end
+    result['same_frame'] = start == end
+    return result

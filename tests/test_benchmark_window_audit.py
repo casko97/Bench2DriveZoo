@@ -30,6 +30,25 @@ def test_candidate_capability_summary_checks_identity_and_preserves_unknowns():
         summarize_candidate_capability({**metadata, 'capability_status': 'supported'}, raw)
 
 
+def test_candidate_capability_includes_tree_inventory_summary():
+    report = {'status': 'unsupported', 'start_frame': 12}
+    tree = {'schema': 'feedback-scenario-tree-inventory-v1', 'start_frame': 12, 'end_frame': 12,
+            'same_frame': True, 'matches_candidate_frame': True, 'truncated': False, 'errors': [],
+            'nodes': [{'type': 'sample.Behavior', 'status': 'RUNNING'},
+                      {'type': 'sample.Behavior', 'status': 'INVALID'}]}
+    envelope = {'schema': 'feedback-rolling-checkpoint-preflight-v1', 'candidate_frame': 12,
+                'candidate_time_seconds': .6, 'checkpoint_capture_allowed': False, 'report': report,
+                'scenario_tree_inventory': tree}
+    raw = json.dumps(envelope).encode()
+    metadata = {'status': 'sampled', 'frame': 12, 'simulation_time_seconds': .6,
+                'capability_status': 'unsupported', 'sha256': hashlib.sha256(raw).hexdigest()}
+    summary = summarize_candidate_capability(metadata, raw)['scenario_tree_inventory']
+    assert summary['node_count'] == 2
+    assert summary['type_counts'] == {'sample.Behavior': 2}
+    assert summary['status_counts'] == {'RUNNING': 1, 'INVALID': 1}
+    assert summary['matches_candidate_frame'] is True
+
+
 def test_window_audit_surfaces_attached_candidate_capability(tmp_path):
     with FeedbackStore(tmp_path) as store:
         make_window(store)

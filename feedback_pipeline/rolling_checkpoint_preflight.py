@@ -17,7 +17,8 @@ class RollingCheckpointPreflight:
     """
     def __init__(self, world, backend_path, emit, *, interval_frames=20,
                  lookback_seconds=1.0, max_history_frames=400,
-                 max_report_bytes=8 * 1024 * 1024, max_pending_events=64):
+                 max_report_bytes=8 * 1024 * 1024, max_pending_events=64,
+                 scenario_inventory=None):
         if any(type(v) is not int or v <= 0 for v in
                (interval_frames, max_history_frames, max_report_bytes, max_pending_events)):
             raise ValueError('rolling preflight limits must be positive integers')
@@ -25,6 +26,9 @@ class RollingCheckpointPreflight:
                 not math.isfinite(lookback_seconds) or lookback_seconds < 0:
             raise ValueError('lookback_seconds must be non-negative and finite')
         self.world, self.emit = world, emit
+        if scenario_inventory is not None and not callable(scenario_inventory):
+            raise ValueError('scenario_inventory must be callable')
+        self.scenario_inventory = scenario_inventory
         self.backend, self.identity = _load_backend(backend_path)
         self.interval_frames, self.lookback = interval_frames, float(lookback_seconds)
         self.max_history_frames, self.max_report_bytes = max_history_frames, max_report_bytes
@@ -65,6 +69,16 @@ class RollingCheckpointPreflight:
                                 'backend': self.identity, 'candidate_frame': frame,
                                 'candidate_time_seconds': float(time),
                                 'checkpoint_capture_allowed': False, 'report': report}
+                    if self.scenario_inventory is not None:
+                        try:
+                            observation = self.scenario_inventory()
+                            if not isinstance(observation, dict):
+                                raise ValueError('scenario inventory must be a dictionary')
+                            observation['matches_candidate_frame'] = (
+                                observation.get('start_frame') == frame and observation.get('end_frame') == frame)
+                            envelope['scenario_tree_inventory'] = observation
+                        except Exception as exc:
+                            envelope['scenario_tree_inventory_error'] = '{}: {}'.format(type(exc).__name__, str(exc)[:300])
                     raw = (json.dumps(envelope, sort_keys=True, allow_nan=False) + '\n').encode('utf-8')
                     if len(raw) > self.max_report_bytes:
                         raise ValueError('capability sample exceeds rolling byte budget')
@@ -133,6 +147,11 @@ class RollingCheckpointPreflight:
             while self.pending:
                 self._emit_failed(self.pending.popleft(), 'route ended before trigger frame was observed')
             return self._summary()
+
+    def latest_report_bytes(self):
+        """Return the latest retained diagnostic report, if any."""
+        with self.lock:
+            return self.samples[-1][3] if self.samples else None
 
     def _summary(self):
         return {'observed_frames': self.observed_count, 'samples_taken': self.samples_taken,
