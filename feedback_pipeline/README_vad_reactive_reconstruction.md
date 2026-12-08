@@ -41,6 +41,34 @@ Use the matching CARLA egg, ScenarioRunner, checkpoint workspace scripts, VAD
 environment and compiled MMCV extensions, and a dedicated rendered server. The
 probe reloads the world and spawns and destroys actors and sensors.
 
+## Recording the controlled continuation mutations
+
+`--record-continuation-journal` extends the existing controlled mutation
+recorder past the original boundary. For each source continuation tick it
+records the two explicitly routed road-speed calls, the ego control batch and
+its acknowledgement, and the resulting frame. It projects the combined
+prefix and continuation into the restricted journal and checks that the
+original prefix is unchanged and the projected continuation controls and
+speeds match the source observations. The files are
+`source_extended_observations.json` and `projected_extended_journal.json`.
+This option requires the reactive two-traffic-actor setup.
+
+The saved journal covers only calls explicitly routed through the controlled
+harness. The ordinary same-control reconstruction still reruns the restricted
+road behavior; it does not yet reconstruct from a continuation candidate or
+replay this extended journal. It does not record arbitrary benchmark scenario
+mutations, complete TM or simulator state, sensor queues, or collision state.
+
+In `outputs/feedback_closed_loop/vad_continuation_journal_20261207/`, the
+extended journal covers the 21-tick controlled prefix and 60 VAD continuation
+ticks. Reconstructing the boundary and applying the same VAD controls produced
+exact sampled prefix and continuation states, road-speed and traffic-control
+observations, and provider values for this run. Navigation observations also
+matched; all 120 requested controls matched their next-frame readings. The
+six-camera audit and `vad_source_reconstructed.mp4` compare actual rendered
+frames; pixel-identical rendering is not assumed. This remains a controlled
+scene and does not establish full simulator or benchmark determinism.
+
 ## Controlled result on 2026-12-07
 
 In `outputs/feedback_closed_loop/vad_tm_reconstruction_20261207/`, the agent

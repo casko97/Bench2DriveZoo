@@ -89,9 +89,13 @@ def configure_road(world, ego, traffic, tm):
 
 
 def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False,
-                 after_tick=None, control_for_tick=None, observe_control=None):
+                 after_tick=None, control_for_tick=None, observe_control=None, recorder=None,
+                 normalize_recorded_control=None):
     output = []
     for index in range(count):
+        if recorder is not None:
+            action = expert_control if control_for_tick is None else control_for_tick(index)
+            recorder.begin_tick(normalize_recorded_control(action) if normalize_recorded_control else action)
         location = CarlaDataProvider.get_location(actors['traffic'])
         waypoint = world.get_map().get_waypoint(location)
         if waypoint is None or waypoint.lane_width < behavior._lane_width_threshold:
@@ -112,9 +116,21 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
                 raise RuntimeError('unexpected desired-speed commands')
             desired_speed = behavior._tm.calls[0]
         percentage = behavior._actors_speed_perc[actors['traffic']]
-        action = expert_control if control_for_tick is None else control_for_tick(index)
+        if recorder is None:
+            action = expert_control if control_for_tick is None else control_for_tick(index)
         frame_before = world.get_snapshot().frame
-        sampled = record_step(client, world, actors, action)
+        if recorder is None:
+            sampled = record_step(client, world, actors, action)
+        else:
+            import vehicle_physics_checkpoint as vehicle
+            recorder.apply_control_and_tick(client, actors['expert'])
+            states = {label: vehicle.sample(world, actor) for label, actor in actors.items()}
+            distance = math.dist(states['expert']['location'], states['traffic']['location'])
+            if distance < 6.0:
+                raise RuntimeError('stopped before a close vehicle approach (center distance below 6 m)')
+            control = actors['traffic'].get_control()
+            sampled = {'states': states, 'traffic_control': {key: getattr(control, key) for key in common.CONTROL_FIELDS},
+                       'center_distance_m': distance}
         if observe_control is not None:
             frame_after = world.get_snapshot().frame
             observed = actors['expert'].get_control()

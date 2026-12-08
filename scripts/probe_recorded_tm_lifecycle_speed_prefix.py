@@ -36,6 +36,7 @@ from feedback_pipeline.earlier_policy_alignment import align_source
 from feedback_pipeline.controlled_prefix_extension import extend_prefix
 from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
 from feedback_pipeline.controlled_candidate_schedule import ControlledCandidateSchedule
+from feedback_pipeline.controlled_continuation_journal import validate_extended_journal
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
@@ -59,6 +60,20 @@ class RecordedTrafficManager:
             raise RuntimeError('traffic actor is absent or ambiguous')
         return self.recorder.invoke('set_desired_speed', labels[0], {'actor_id': actor.id, 'speed': speed},
                                     lambda: self.tm.set_desired_speed(actor, speed))
+
+
+class JournaledMultiTrafficManagerSink(MultiTrafficManagerSink):
+    """Record only the two controlled road-speed calls routed through this sink."""
+    def __init__(self, tm, traffic, auxiliary, recorder):
+        super().__init__(tm, traffic, auxiliary)
+        self.recorder = recorder
+        self.labels = {traffic.id: 'traffic_new', auxiliary.id: 'batch_aux'}
+
+    def set_desired_speed(self, actor, speed):
+        if actor.id not in self.labels:
+            raise RuntimeError('unexpected traffic actor')
+        return self.recorder.invoke('set_desired_speed', self.labels[actor.id],
+            {'actor_id': actor.id, 'speed': speed}, lambda: super(JournaledMultiTrafficManagerSink, self).set_desired_speed(actor, speed))
 
 
 def sync_provider_actors(before, actors):
@@ -120,6 +135,8 @@ def main():
                         help='record CARLA next-frame ego controls alongside requested continuation commands')
     parser.add_argument('--persist-controlled-boundary', action='store_true',
                         help='save and reload the restricted reactive boundary inputs')
+    parser.add_argument('--record-continuation-journal', action='store_true',
+                        help='extend the restricted mutation journal across the controlled source continuation')
     trigger_group = parser.add_mutually_exclusive_group()
     trigger_group.add_argument('--synthetic-trigger-after-ticks', type=int,
                         help='inject one synthetic lane callback this many continuation ticks after the candidate')
@@ -155,6 +172,8 @@ def main():
         parser.error('--pdm-python requires a VAD source and its recorded route')
     if args.persist_controlled_boundary and not args.batch_road_reactive:
         parser.error('--persist-controlled-boundary requires --batch-road-reactive')
+    if args.record_continuation_journal and not args.batch_road_reactive:
+        parser.error('--record-continuation-journal requires --batch-road-reactive')
     if args.synthetic_trigger_after_ticks is not None and (not args.persist_controlled_boundary or
             not 1 <= args.synthetic_trigger_after_ticks <= args.suffix_frames):
         parser.error('--synthetic-trigger-after-ticks requires a persisted boundary and a tick within the continuation')
@@ -524,7 +543,9 @@ def main():
                     adapter.reset({'synthetic': True, 'scope': 'controlled reactive boundary'})
                     adapter.on_trigger = coordinator.trigger
                     coordinator.observe(journal['frames'][-1]['control'])
-        behavior._tm = (MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
+        behavior._tm = (JournaledMultiTrafficManagerSink(tm, survivor, batch_aux, recorder)
+                        if args.record_continuation_journal else
+                        MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         vad_actions = []
@@ -556,7 +577,20 @@ def main():
                                      source_after_tick if cameras is not None or coordinator is not None else None,
                                      next_vad_control if agent is not None else None,
                                      (lambda before, after, requested, observed: source_control_observations.append(
-                                         observe_control(before, after, requested, observed))) if args.observe_ego_controls else None)
+                                         observe_control(before, after, requested, observed))) if args.observe_ego_controls else None,
+                                     recorder if args.record_continuation_journal else None,
+                                     journalable_vad_control if agent is not None and args.record_continuation_journal else None)
+        if args.record_continuation_journal:
+            extended_trace = recorder.export()
+            extended_journal = project_with_batch(extended_trace, batch_records, planned['actors'], planned['initial'],
+                source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+            expected_controls = ([journalable_vad_control(action) for action in vad_actions] if agent is not None
+                                 else [expert_control] * args.suffix_frames)
+            validate_extended_journal(journal, extended_journal, source_suffix, expected_controls)
+            common.atomic_create(args.output_dir / 'source_extended_observations.json', extended_trace)
+            common.atomic_create(args.output_dir / 'projected_extended_journal.json', extended_journal)
+            report.update(continuation_journal_ticks=args.suffix_frames,
+                          continuation_journal_scope='controlled ego control and two routed road-speed calls only')
         if args.observe_ego_controls:
             common.atomic_create(args.output_dir / 'source_ego_controls.json', {'observations': source_control_observations})
         if agent is not None:
