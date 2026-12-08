@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Record a controlled root with background actor lifecycle and speed calls."""
 import argparse
+import copy
 import json
 from pathlib import Path
 import sys
@@ -30,6 +31,7 @@ from feedback_pipeline.controlled_scenario_parallel import capture_running_paral
 from feedback_pipeline.controlled_scenario_sequence import (build_scenario_sequence, capture_scenario_sequence,
                                                              restore_scenario_sequence)
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
+from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.running_scenario_triggerer import (capture_running_triggerer, restore_running_triggerer,
@@ -69,7 +71,9 @@ def main():
             'no full background update, other TM operations, sensors, VAD/PDM or collision validation',
             'matching sampled observations do not prove hidden simulator or TM state equality']}
     try:
+        print('Preparing source episode', flush=True)
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0)
+        print('Source episode prepared', flush=True)
         source_episode, weather = world.id, common.get_weather(world)
         source_props, identity = fixed_props.canonical(guard['records']), common.fingerprint('Town02')
         attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
@@ -86,7 +90,7 @@ def main():
         planned['frames'] += [{'events': [], 'control': action} for action in history[len(planned['frames']):]]
         for frame, action in zip(planned['frames'], history):
             frame['control'] = action
-        frames, root, start_evidence = [], None, None
+        frames, root, start_evidence, root_observations = [], None, None, []
         criterion_route = 'feedback_controlled_scenario_active'
         for index, control in enumerate(history):
             print('Source prefix tick {}'.format(index + 1), flush=True)
@@ -138,6 +142,8 @@ def main():
                 road = configure_road(world, actors['expert'], actors['traffic'], tm)
                 road._tm = RecordedTrafficManager(recorder, tm, actors)
                 background_node.attach(road, {'traffic': actors['traffic']})
+            root_observations.append({'tick': index + 1, 'root_status': root.status.name,
+                                      'background': copy.deepcopy(background_node.last)})
             frames.append(sample(world, actors, catalog))
         trace = recorder.export()
         print('Capturing controlled root boundary', flush=True)
@@ -145,6 +151,10 @@ def main():
                                           planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
         common.atomic_create(args.output_dir / 'source_observations.json', trace)
         common.atomic_create(args.output_dir / 'projected_journal.json', journal)
+        evidence_summary = validate_root_lifecycle_evidence(journal, root_observations)
+        common.atomic_create(args.output_dir / 'source_root_observations.json', {'observations': root_observations,
+                                                                               'summary': evidence_summary})
+        report['source_root_evidence'] = evidence_summary
         if len(journal['frames']) != 60 or sum(len(frame['events']) for frame in journal['frames']) != 2:
             raise RuntimeError('expected 60 controlled ticks and two lifecycle events')
         source_ids = {name: actor.id for name, actor in actors.items()}
