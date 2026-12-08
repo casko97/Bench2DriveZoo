@@ -18,9 +18,20 @@ In `outputs/feedback_closed_loop/root_journal_synthetic_trigger_20261208/`, the 
 
 With `--replay-selected-boundary --replay-live-root --continue-live-root`, the probe reloads the selected candidate, validates its digest and journal, reconstructs the recorded prefix up to that boundary, and compares its sampled actor/provider state and supported root snapshots. It then continues the same live root using the recorded source ego controls and journal-checked road-speed requests through the rest of the original prefix, followed by the controlled continuation. The callback is synthetic.
 
-Current candidates also store the restricted Town02 bootstrap: weather, fixed-prop records, world identity, actor attributes, actor catalog and TM settings in the journal, plus the 13 route transforms and trigger registry. The target validates and reloads these fields, creates new route objects, and checks its assets and attributes. Capture and reconstruction still run in the same process.
+Current candidates also store the restricted Town02 bootstrap: weather, fixed-prop records, world identity, actor attributes, actor catalog and TM settings in the journal, plus the 13 route transforms and trigger registry. The target validates and reloads these fields, creates new route objects, and checks its assets and attributes.
 
-For selected-boundary runs, `controlled_root_reconstruction_bundle.json` now persists the selected candidate, complete controlled journal (including post-boundary controls and expected speed requests), source prefix and root observations, source continuation, final controlled state and restricted tree parameters. The bundle has a payload digest and validates that its candidate, journal, observations and trigger position agree. The current probe reloads it and uses its contents for the target reconstruction and comparison. This removes those data dependencies on in-memory source objects but has only been exercised inside the same process; there is not yet a separate reconstruction entry point.
+For selected-boundary runs, `controlled_root_reconstruction_bundle.json` persists the selected candidate, complete controlled journal (including post-boundary controls and expected speed requests), source prefix and root observations, source continuation, final controlled state and restricted tree parameters. The bundle has a payload digest and validates that its candidate, journal, observations and trigger position agree. The capture probe reloads it for an in-process comparison. `scripts/reconstruct_controlled_root_bundle.py` also loads this bundle in a fresh process, creates a new episode and compares the selected boundary, recorded suffix and continuation with the saved source evidence.
+
+In `outputs/feedback_closed_loop/root_bundle_fresh_process_20261208/`, a new process and server reconstructed the earlier `root_reconstruction_bundle_20261208` artifact. The selected tick 31 boundary and all 60 prefix samples matched, as did the supported final root snapshots and all 80 continuation observations. The source and reconstructed episode IDs differed. The controlled source used a synthetic callback; the target did not reproduce a real infraction.
+
+Run the separate-process check with the same local dependencies and a dedicated checkpoint-enabled server:
+
+```sh
+python scripts/reconstruct_controlled_root_bundle.py --bundle /path/to/controlled_root_reconstruction_bundle.json \
+  --port 38000 --tm-port 8800 --confirm-dedicated-server --output-dir /path/to/new-output
+```
+
+The command reloads the world and creates and destroys actors. The bundle is scoped to the manually assembled controlled tree and recorded controls, not arbitrary Bench2Drive events or a complete simulator snapshot.
 
 In `outputs/feedback_closed_loop/root_reconstruction_bundle_20261208/`, the saved bundle was reloaded and used in the existing capture/reconstruction process. The selected tick 31 boundary and all compared continuation observations matched, including the 29 recorded post-boundary prefix ticks and 80 later continuation ticks. The synthetic callback remains source-only.
 

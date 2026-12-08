@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Reconstruct one restricted controlled root bundle in a fresh process."""
+import argparse
+import copy
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import carla
+import py_trees
+import checkpoint_fixed_props as fixed_props
+import checkpoint_scenario_bundle as common
+import checkpoint_tm_lifecycle_experiment as lifecycle
+import checkpoint_tm_mutation_recorder as mutation
+import checkpoint_tm_prefix_reconstruction as prefix
+from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
+from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTriggerer, ScenarioTimeout
+from srunner.scenariomanager.scenarioatomics.atomic_criteria import ScenarioTimeoutTest
+from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance
+from srunner.scenariomanager.timer import GameTime
+from feedback_pipeline.controlled_lifecycle_road import ControlledLifecycleRoad
+from feedback_pipeline.controlled_root_bootstrap import restore_route
+from feedback_pipeline.controlled_root_continuation import require_matching_continuation
+from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
+from feedback_pipeline.controlled_root_reconstruction_bundle import validate_bundle
+from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
+from feedback_pipeline.controlled_route_root import build_controlled_route_root
+from feedback_pipeline.controlled_scenario_sequence import build_scenario_sequence
+from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
+from feedback_pipeline.running_scenario_triggerer import validate_triggerer_environment
+from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start,
+    summarize_route_root)
+from scripts.probe_reactive_tm_road_reconstruction import configure_road, reset_provider
+from scripts.probe_recorded_tm_lifecycle_speed_prefix import LifecycleTrafficManagerSink, sample, sync_provider_actors
+from scripts.probe_reconstructed_scenario_triggerer import continuation
+from scripts.probe_root_recorded_lifecycle_prefix import capture_semantic_root_snapshots
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bundle', required=True, type=Path)
+    parser.add_argument('--port', required=True, type=int)
+    parser.add_argument('--tm-port', required=True, type=int)
+    parser.add_argument('--output-dir', required=True, type=Path)
+    parser.add_argument('--confirm-dedicated-server', required=True, action='store_true')
+    args = parser.parse_args()
+    bundle = validate_bundle(json.loads(args.bundle.read_text()))
+    payload = bundle['payload']
+    candidate, journal, tree = payload['candidate'], payload['full_journal'], payload['tree_spec']
+    bootstrap, expected = candidate['bootstrap'], payload['final_state']
+    selected_tick = len(candidate['journal']['frames'])
+    declared = {'actors': journal['actors'], 'initial': journal['initial'], 'tm_config': journal['tm_config'],
+                'frames': [{'events': frame['events'], 'control': frame['control']} for frame in journal['frames']]}
+    catalog, _ = lifecycle.validate_journal(declared, bootstrap['map'])
+    route, registry = restore_route(bootstrap, lambda point: carla.Transform(
+        carla.Location(x=point['x'], y=point['y'], z=point['z']),
+        carla.Rotation(pitch=point['pitch'], yaw=point['yaw'], roll=point['roll'])))
+    names = [name for name, _ in registry]
+    if names[0] != tree['route_variable']:
+        raise ValueError('controlled route variable differs from trigger registry')
+    args.output_dir.mkdir(parents=True, exist_ok=False)
+    report = {'scope': 'separate-process controlled root reconstruction; not a benchmark checkpoint',
+              'bundle_sha256': bundle['payload_sha256'], 'failure': None,
+              'limitations': ['controlled tree and one-lane traffic subset only; lifecycle/provider updates are manual',
+                  'recorded ego controls and journal-checked traffic speed requests are reused',
+                  'no full ScenarioRunner worker, actual infraction, sensors, VAD/PDM or alternate policy',
+                  'matching observations do not establish hidden simulator or Traffic Manager state']}
+    client = carla.Client('127.0.0.1', args.port)
+    client.set_timeout(360)
+    actors, tm = {}, None
+    original_settings = client.get_world().get_settings()
+    try:
+        specs = [spec for spec in journal['actors'] if spec['id'] in journal['initial']]
+        config = {name: journal['tm_config'][name] for name in journal['initial'] if name != 'expert'}
+        world, guard, _, actors, tm = prefix.setup(client, bootstrap['map'], args.tm_port, bootstrap['tm_seed'],
+                                                   specs, bootstrap['weather'], config)
+        if (world.id == expected['source_episode'] or fixed_props.canonical(guard['records']) != bootstrap['fixed_props'] or
+                common.fingerprint(bootstrap['map']) != bootstrap['identity']):
+            raise RuntimeError('fresh episode, fixed props or world identity differs')
+        initial_ids = {name: actor.id for name, actor in actors.items()}
+        attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
+        reset_provider(world, actors)
+        CarlaDataProvider._map = world.get_map()
+        board = py_trees.blackboard.Blackboard()
+        for key in names + ['ScenarioTimeout_' + tree['scenario_name'], 'AC_SwitchActorBlockedTest']:
+            board.__dict__.pop(key, None)
+        GameTime.restart()
+        recorder = mutation.MutationRecorder(world)
+        rows, root_rows, live_root = [], [], None
+        plan = candidate['journal']['frames'] + journal['frames'][selected_tick:]
+        for index, frame in enumerate(plan):
+            recorder.begin_tick(frame['control'])
+            previous = dict(actors)
+            lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, journal['tm_config'], frame['events'], recorder.invoke)
+            sync_provider_actors(previous, actors)
+            for name, actor in actors.items():
+                attributes.setdefault(name, dict(actor.attributes))
+            if live_root is not None:
+                active = {name: actors[name] for name in lifecycle.active_traffic(actors, catalog)}
+                sink.actors = actors
+                road._road_dict['probe-lane'].actors = list(active.values())
+                road._actors_speed_perc = {actor: road._actors_speed_perc.get(actor, 50.) for actor in active.values()}
+                if list(background.actors.items()) != list(active.items()):
+                    background.replace_actors(active)
+                sink.begin_frame(frame['speed_updates'])
+                live_root.tick_once()
+                sink.finish_frame()
+            elif frame['speed_updates']:
+                raise RuntimeError('first replay tick must have no background requests')
+            recorder.apply_control_and_tick(client, actors['expert'])
+            CarlaDataProvider.on_carla_tick()
+            GameTime.on_carla_tick(world.get_snapshot().timestamp)
+            if GameTime.get_frame() != world.get_snapshot().frame:
+                raise RuntimeError('GameTime frame does not match the sampled world frame')
+            if live_root is None:
+                distance = DriveDistance(actors['expert'], tree['distance_m'])
+                timeout = ScenarioTimeout(tree['timeout_seconds'], tree['scenario_name'])
+                parallel = py_trees.composites.Parallel('controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
+                parallel.add_children([distance, timeout])
+                sequence = build_scenario_sequence(parallel, tree['route_variable'])
+                for name in names[1:]:
+                    board.set(name, False)
+                triggerer = ScenarioTriggerer(actors['expert'], route, list(registry), tree['trigger_distance_m'])
+                validate_triggerer_environment(triggerer, board)
+                criterion = ScenarioTimeoutTest(actors['expert'], tree['scenario_name'])
+                background = ControlledLifecycleRoad()
+                live_root = build_controlled_route_root(triggerer, sequence, criterion, tree['route_variable'], background)
+                live_root.tick_once()
+                road = configure_road(world, actors['expert'], actors['traffic'], tm)
+                sink = ControlledRootReplaySink(recorder, tm, actors)
+                road._tm = sink
+                background.attach(road, {'traffic': actors['traffic']})
+            root_rows.append({'tick': index + 1, 'root_status': live_root.status.name,
+                              'background': copy.deepcopy(background.last)})
+            rows.append(sample(world, actors, catalog))
+            if index + 1 == selected_tick:
+                current_frame = world.get_snapshot().frame
+                projected = project_lifecycle_speed(recorder.export(), journal['actors'], journal['initial'], initial_ids,
+                                                    journal['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+                boundary = {'sample': rows[-1], 'root_snapshots': capture_semantic_root_snapshots(
+                    live_root, triggerer, distance, timeout, parallel, sequence, board, tree['route_variable'])}
+                if (projected != candidate['journal'] or root_rows != candidate['root_observations'] or
+                        boundary != candidate['boundary_state'] or world.get_snapshot().frame != current_frame):
+                    report['boundary_difference'] = {'expected': candidate['boundary_state'], 'actual': boundary}
+                    raise RuntimeError('selected boundary does not match saved source')
+                report.update(selected_boundary_exact=True, selected_tick=selected_tick,
+                              selected_target_frame=current_frame,
+                              trigger_after_selected_ticks=payload['trigger_frame'] - candidate['frame'])
+        trace = recorder.export()
+        common.atomic_create(args.output_dir / 'replay_observations.json', trace)
+        common.atomic_create(args.output_dir / 'replay_root_observations.json', {'observations': root_rows})
+        projected = project_lifecycle_speed(trace, journal['actors'], journal['initial'], initial_ids,
+                                            journal['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+        validate_root_lifecycle_evidence(journal, root_rows)
+        if (projected != journal or attributes != bootstrap['actor_attributes'] or
+                rows != payload['prefix_samples'] or root_rows != payload['root_observations']):
+            raise RuntimeError('reconstructed prefix or actor attributes differ from saved evidence')
+        final = capture_semantic_root_snapshots(live_root, triggerer, distance, timeout, parallel, sequence, board, tree['route_variable'])
+        source_final = {key: copy.deepcopy(expected[key]) for key in ('triggerer', 'distance', 'timeout', 'parallel', 'sequence', 'criterion', 'root')}
+        del source_final['timeout']['source_game_time']
+        if final != source_final:
+            report['final_boundary_difference'] = {'expected': source_final, 'actual': final}
+            raise RuntimeError('final controlled root snapshots differ')
+        road._tm = LifecycleTrafficManagerSink(tm, actors['traffic_new'])
+        target = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
+            triggerer, board, len(payload['continuation']), distance, parallel, timeout,
+            live_root.children[1].children[1], criterion, tree['route_variable'], sequence,
+            True, live_root, background, root_before_step=True)
+        source = payload['continuation']
+        summary = summarize_continuations(source, target, names)
+        del summary['completed_first_scenario_remained_inactive']
+        summary.update(summarize_linked_start(source, target, tree['route_variable']))
+        summary.update(summarize_drive_distance(source, target))
+        summary.update(summarize_scenario_timeout(source, target))
+        summary.update(summarize_timeout_criterion(source, target))
+        summary.update(summarize_scenario_sequence(source, target))
+        summary.update(summarize_route_root(source, target))
+        summary['background_road_exact'] = [row['background_road'] for row in source] == [row['background_road'] for row in target]
+        report.update(summary=summary, reconstructed=target, reconstructed_prefix=rows)
+        require_matching_continuation(summary, len(source))
+        fixed_props.validate_current(world, guard)
+        report.update(prefix_exact=True, final_boundary_exact=True, continuation_exact=True,
+                      prefix_ticks=len(rows), continuation_ticks=len(target),
+                      source_episode=expected['source_episode'], reconstructed_episode=world.id,
+                      reconstructed_actor_ids={name: actor.id for name, actor in actors.items()})
+        print(json.dumps({key: report[key] for key in ('selected_tick', 'prefix_exact', 'continuation_exact', 'summary')}, indent=2))
+    except Exception as exc:
+        report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
+        raise
+    finally:
+        try:
+            prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors else None)
+            client.get_world().apply_settings(original_settings)
+        finally:
+            common.atomic_create(args.output_dir / 'report.json', report)
+
+
+if __name__ == '__main__':
+    main()
