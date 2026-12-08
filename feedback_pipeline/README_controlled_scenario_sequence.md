@@ -41,3 +41,31 @@ ScenarioRunner route worker or behavior tree, VAD/PDM, sensor suite or actual
 benchmark event. Backend boundary checks cover sampled state, not all hidden
 simulator or Traffic Manager state. A successful process exit only means the
 probe ran; inspect its report and comparison fields.
+
+## Trigger-linked start
+
+The additional `--trigger-scenario-start` option links the controlled scenario
+start variable to a real `ScenarioTriggerer` tick during the prefix. The
+`BasicScenario` trigger constructor initializes the flag to false; the
+triggerer then sets it true, the scenario's start waiter succeeds, and the
+behavior and criterion subtrees start. At the boundary the triggerer is
+already RUNNING and records the scenario as triggered. The controlled
+triggerer lifecycle adapter preserves that status, cursor, triggered list and
+registered flags; it rejects waypoint-follower blackboard state rather than
+claiming to restore it.
+
+In the 2026-12-08 Town02 run, the triggerer raised the start flag during the
+prefix and the start waiter entered SUCCESS. After prefix reconstruction, all
+80 sampled triggerer, scenario-sequence, timeout, criterion, distance,
+provider and physics records matched. Both end sequences cleared the flag at
+continuation frame 23; neither triggerer reactivated it afterwards. Both
+criteria emitted the timeout event at boundary-relative world-frame offset 24.
+The expert moved about 6.07 m; source expert/traffic IDs 223/224 became
+336/337. The report and comparison summary are under
+`outputs/feedback_closed_loop/scenario_triggered_start_reactive_20261208/`.
+
+The triggerer is ticked individually, not as part of a restored benchmark
+root tree. The route and trigger registry are manually assembled and reused,
+and the behavior subtree remains controlled. There is no benchmark scenario
+worker, sensor suite, VAD/PDM or actual benchmark event. The backend checks
+sampled boundary state, not every hidden simulator or Traffic Manager field.

@@ -25,10 +25,12 @@ from feedback_pipeline.controlled_scenario_sequence import (build_scenario_seque
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
 from feedback_pipeline.scenario_timeout_checkpoint import capture_scenario_timeout, restore_scenario_timeout
 from feedback_pipeline.scenario_timeout_criterion import capture_timeout_criterion, restore_timeout_criterion
+from feedback_pipeline.running_scenario_triggerer import (capture_running_triggerer, restore_running_triggerer,
+                                                            validate_triggerer_environment)
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.scenario_triggerer_checkpoint import capture_triggerer, restore_triggerer
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
-    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence)
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start)
 from scripts.probe_reactive_tm_road_reconstruction import reset_provider, provider_by_label
 
 
@@ -55,11 +57,16 @@ def make_criterion_tree(actor, scenario_name, route_variable):
 
 
 def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None,
-                 timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None):
+                 timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None,
+                 running_triggerer=False):
     rows = []
     boundary_frame = world.get_snapshot().frame
     for _ in range(count):
-        status = str(triggerer.update())
+        if running_triggerer:
+            triggerer.tick_once()
+            status = str(triggerer.status)
+        else:
+            status = str(triggerer.update())
         state = capture_triggerer(triggerer, board)
         provider = provider_by_label(actors)
         physics = record_step(client, world, actors, {'throttle': 0.4})
@@ -129,6 +136,8 @@ def main():
                         help='also restore a running event-free timeout criterion subtree')
     parser.add_argument('--scenario-end', action='store_true',
                         help='use the actual BasicScenario trigger and end sequence')
+    parser.add_argument('--trigger-scenario-start', action='store_true',
+                        help='start the controlled scenario through a running ScenarioTriggerer during the prefix')
     args = parser.parse_args()
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
@@ -138,6 +147,8 @@ def main():
         raise ValueError('timeout criterion requires --scenario-timeout')
     if args.scenario_end and not args.timeout_criterion:
         raise ValueError('scenario end requires --timeout-criterion')
+    if args.trigger_scenario_start and not args.scenario_end:
+        raise ValueError('triggered scenario start requires --scenario-end')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
@@ -146,7 +157,7 @@ def main():
     report = {'scope': 'controlled reactive prefix and ScenarioTriggerer; not a benchmark checkpoint',
               'failure': None, 'limitations': ['declared initialization and manually controlled prefix',
                   'manual route and trigger registry reused across both episodes',
-                  'shared global blackboard and separately invoked triggerer update',
+                  'shared global blackboard and individually ticked triggerer, not a restored root tree',
                   'no full ScenarioRunner tree, worker, sensors, VAD/PDM or collision validation',
                   'backend boundary checks sampled state, not all hidden simulator or TM state']}
     if args.timeout_criterion:
@@ -160,12 +171,14 @@ def main():
         initial_weather = common.get_weather(world)
         source_distance = source_timeout = source_tree = source_sequence = None
         source_criterion_tree = source_criterion = None
+        source = route = registry = names = None
+        start_evidence = None
         criterion_route = 'feedback_controlled_scenario_active'
         board = py_trees.blackboard.Blackboard()
         if args.scenario_timeout:
             GameTime.restart()
             board.__dict__.pop('ScenarioTimeout_feedback_controlled_timeout', None)
-        if args.timeout_criterion:
+        if args.timeout_criterion and not args.trigger_scenario_start:
             board.set(criterion_route, True, overwrite=True)
         if args.drive_distance:
             reset_provider(world, actors)
@@ -189,33 +202,61 @@ def main():
                         source_tree.add_children([source_distance, source_timeout])
                         if args.scenario_end:
                             source_sequence = build_scenario_sequence(source_tree, criterion_route)
-                            # The actual trigger builder initializes this key to False.
-                            board.set(criterion_route, True, overwrite=True)
+                            if not args.trigger_scenario_start:
+                                # The actual trigger builder initializes this key to False.
+                                board.set(criterion_route, True, overwrite=True)
                         if args.timeout_criterion:
                             source_criterion_tree, source_criterion = make_criterion_tree(
                                 actors['expert'], 'feedback_controlled_timeout', criterion_route)
+                if args.trigger_scenario_start:
+                    if source is None:
+                        route = make_route(world, actors['expert'])
+                        names = [criterion_route, 'feedback_reconstructed_trigger_b', 'feedback_reconstructed_trigger_c']
+                        registry = [(name, route[index][0].location) for name, index in zip(names, (0, 2, 4))]
+                        for name in names[1:]:
+                            board.set(name, False)
+                        source = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+                        validate_triggerer_environment(source, board)
+                    before = board.get(criterion_route)
+                    source.tick_once()
+                    if start_evidence is None:
+                        start_evidence = {'frame': world.get_snapshot().frame, 'flag_before': before,
+                            'flag_after': board.get(criterion_route), 'triggerer_status': source.status.name,
+                            'triggered_scenarios': list(source._triggered_scenarios)}
+                        if before is not False or start_evidence['flag_after'] is not True or criterion_route not in source._triggered_scenarios:
+                            raise RuntimeError('triggerer did not start the controlled scenario')
                 if source_tree is not None:
                     (source_sequence if source_sequence is not None else source_tree).tick_once()
                     if source_criterion_tree is not None:
                         source_criterion_tree.tick_once()
+                    if start_evidence is not None and 'sequence_status' not in start_evidence:
+                        start_evidence['sequence_status'] = source_sequence.status.name
+                        start_evidence['start_waiter_status'] = source_sequence.children[0].status.name
                 else:
                     source_distance.tick_once()
         reset_provider(world, actors)
         CarlaDataProvider._map = world.get_map()
         CarlaDataProvider.on_carla_tick()
         source_ids = {name: actor.id for name, actor in actors.items()}
-        route = make_route(world, actors['expert'])
-        names = ['feedback_reconstructed_trigger_a', 'feedback_reconstructed_trigger_b',
-                 'feedback_reconstructed_trigger_c']
-        registry = [(name, route[index][0].location) for name, index in zip(names, (0, 2, 4))]
-        for name in names:
-            board.set(name, False)
-        source = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
-        source.update()
-        if source._triggered_scenarios != [names[0]]:
-            raise RuntimeError('controlled boundary did not trigger only the first scenario')
-        board.set(names[0], False)
-        triggerer_snapshot = capture_triggerer(source, board)
+        lifecycle_snapshot = None
+        if args.trigger_scenario_start:
+            if source is None or board.get(criterion_route) is not True or criterion_route not in source._triggered_scenarios:
+                raise RuntimeError('controlled scenario is not active at the boundary')
+            lifecycle_snapshot = capture_running_triggerer(source, board)
+            triggerer_snapshot = lifecycle_snapshot['triggerer']
+        else:
+            route = make_route(world, actors['expert'])
+            names = ['feedback_reconstructed_trigger_a', 'feedback_reconstructed_trigger_b',
+                     'feedback_reconstructed_trigger_c']
+            registry = [(name, route[index][0].location) for name, index in zip(names, (0, 2, 4))]
+            for name in names:
+                board.set(name, False)
+            source = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+            source.update()
+            if source._triggered_scenarios != [names[0]]:
+                raise RuntimeError('controlled boundary did not trigger only the first scenario')
+            board.set(names[0], False)
+            triggerer_snapshot = capture_triggerer(source, board)
         if source_distance is not None:
             report['prefix_distance_observation'] = {'status': source_distance.status.name,
                 'distance': source_distance._distance, 'target_distance': source_distance._target_distance}
@@ -236,7 +277,8 @@ def main():
             raise RuntimeError('world advanced during capture')
         original = continuation(client, world, actors, source, board, args.suffix_frames,
                                 source_distance, source_tree, source_timeout,
-                                source_criterion_tree, source_criterion, criterion_route, source_sequence)
+                                source_criterion_tree, source_criterion, criterion_route, source_sequence,
+                                args.trigger_scenario_start)
         fixed_props.validate_current(world, guard)
         prefix.close(tm, actors, args.tm_port)
         actors, tm = {}, None
@@ -247,7 +289,10 @@ def main():
         CarlaDataProvider._map = world.get_map()
         restore_provider_cache(CarlaDataProvider, cache, mapping, carla)
         target = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
-        restore_triggerer(target, board, triggerer_snapshot)
+        if lifecycle_snapshot is not None:
+            restore_running_triggerer(target, board, lifecycle_snapshot)
+        else:
+            restore_triggerer(target, board, triggerer_snapshot)
         target_distance = None
         if distance_snapshot is not None:
             target_distance = DriveDistance(actors['expert'], distance_snapshot['target_distance'])
@@ -272,10 +317,20 @@ def main():
             restore_timeout_criterion(target_criterion_tree, board, criterion_snapshot)
         if sequence_snapshot is not None:
             restore_scenario_sequence(target_sequence, board, sequence_snapshot)
+        if lifecycle_snapshot is not None and capture_running_triggerer(target, board) != lifecycle_snapshot:
+            raise RuntimeError('running triggerer differs after restoring the scenario sequence')
         reconstructed = continuation(client, world, actors, target, board, args.suffix_frames,
                                      target_distance, target_tree, target_timeout,
-                                     target_criterion_tree, target_criterion, criterion_route, target_sequence)
+                                     target_criterion_tree, target_criterion, criterion_route, target_sequence,
+                                     args.trigger_scenario_start)
         summary = summarize_continuations(original, reconstructed, names)
+        if lifecycle_snapshot is not None:
+            # The first scenario is active at the boundary; inactivity is checked after its real end sequence.
+            del summary['completed_first_scenario_remained_inactive']
+            summary.update(summarize_linked_start(original, reconstructed, criterion_route))
+            summary['triggerer_started_scenario_in_prefix'] = bool(start_evidence and
+                start_evidence['flag_before'] is False and start_evidence['flag_after'] is True and
+                criterion_route in start_evidence['triggered_scenarios'])
         if distance_snapshot is not None:
             summary.update(summarize_drive_distance(original, reconstructed))
         if timeout_snapshot is not None:
@@ -290,6 +345,7 @@ def main():
                       scenario_timeout_snapshot=timeout_snapshot, controlled_parallel_snapshot=parallel_snapshot,
                       timeout_criterion_snapshot=criterion_snapshot,
                       scenario_sequence_snapshot=sequence_snapshot,
+                      triggerer_lifecycle_snapshot=lifecycle_snapshot, scenario_start_evidence=start_evidence,
                       restored_game_time_at_boundary=target_game_time,
                       source=original, reconstructed=reconstructed, summary=summary)
         print(json.dumps(summary, indent=2))

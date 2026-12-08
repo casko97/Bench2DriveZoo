@@ -2,7 +2,7 @@ import copy
 import pytest
 
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
-    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence)
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start)
 
 
 def row(x, triggered):
@@ -80,3 +80,14 @@ def test_scenario_sequence_comparison_detects_different_end_frame():
     assert result['scenario_sequence_equal_frames'] == 1
     assert result['scenario_end_first_frame'] == 1
     assert result['restored_scenario_end_first_frame'] == 0
+
+
+def test_linked_start_detects_reactivation_after_end():
+    def linked(sequence_flag, triggerer_flag):
+        return {'scenario_sequence': {'route_flag': sequence_flag},
+                'triggerer_state': {'blackboard': {'scenario': triggerer_flag}}}
+    source = [linked(True, True), linked(False, True), linked(False, False)]
+    target = copy.deepcopy(source)
+    assert summarize_linked_start(source, target, 'scenario')['source_start_flag_stays_false_after_end']
+    target[2]['triggerer_state']['blackboard']['scenario'] = True
+    assert not summarize_linked_start(source, target, 'scenario')['restored_start_flag_stays_false_after_end']

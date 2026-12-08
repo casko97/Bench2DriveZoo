@@ -84,3 +84,16 @@ def summarize_scenario_sequence(source, restored):
             'restored_scenario_end_first_frame': first_end(restored),
             'source_final_scenario_sequence': source[-1]['scenario_sequence'],
             'restored_final_scenario_sequence': restored[-1]['scenario_sequence']}
+
+
+def summarize_linked_start(source, restored, route_variable):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    def stays_ended(rows):
+        end = next((index for index, row in enumerate(rows) if row['scenario_sequence']['route_flag'] is False), None)
+        if end is None or end + 1 >= len(rows):
+            return False
+        return (all(row['scenario_sequence']['route_flag'] is False for row in rows[end:]) and
+                all(row['triggerer_state']['blackboard'][route_variable] is False for row in rows[end + 1:]))
+    return {'source_start_flag_stays_false_after_end': stays_ended(source),
+            'restored_start_flag_stays_false_after_end': stays_ended(restored)}
