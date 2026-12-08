@@ -1,0 +1,26 @@
+"""Summarize controlled triggerer continuation observations."""
+import math
+
+
+def summarize_continuations(source, restored, names):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    if not isinstance(names, list) or len(names) != 3 or len(set(names)) != 3:
+        raise ValueError('expected three distinct trigger names')
+    triggerer_equal = [a['triggerer_status'] == b['triggerer_status'] and
+                       a['triggerer_state'] == b['triggerer_state'] for a, b in zip(source, restored)]
+    distances = [math.dist(a['physics']['states']['expert']['location'], b['physics']['states']['expert']['location'])
+                 for a, b in zip(source, restored)]
+    first = source[0]['physics']['states']['expert']['location']
+    last = source[-1]['physics']['states']['expert']['location']
+    first_inactive = all(row['triggerer_state']['blackboard'][names[0]] is False for row in source + restored)
+    future_triggered = all(name in rows[-1]['triggerer_state']['triggered_scenarios']
+                           for rows in (source, restored) for name in names[1:])
+    return {'frames': len(source), 'triggerer_equal_frames': sum(triggerer_equal),
+            'physics_equal_frames': sum(a['physics'] == b['physics'] for a, b in zip(source, restored)),
+            'provider_equal_frames': sum(a['provider'] == b['provider'] for a, b in zip(source, restored)),
+            'max_expert_position_error_m': max(distances), 'expert_displacement_m': math.dist(first, last),
+            'source_triggered_scenarios': source[-1]['triggerer_state']['triggered_scenarios'],
+            'reconstructed_triggered_scenarios': restored[-1]['triggerer_state']['triggered_scenarios'],
+            'completed_first_scenario_remained_inactive': first_inactive,
+            'both_future_scenarios_triggered': future_triggered}

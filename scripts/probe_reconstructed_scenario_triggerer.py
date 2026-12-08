@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Compare a moving ScenarioTriggerer across a reactive-prefix reconstruction."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import carla
+import py_trees
+import checkpoint_fixed_props as fixed_props
+import checkpoint_live_vehicles as live
+import checkpoint_scenario_bundle as common
+import checkpoint_tm_prefix_reconstruction as prefix
+from checkpoint_tm_reactive_probe import record_step
+from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
+from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTriggerer
+from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
+from feedback_pipeline.scenario_triggerer_checkpoint import capture_triggerer, restore_triggerer
+from feedback_pipeline.scenario_triggerer_compare import summarize_continuations
+from scripts.probe_reactive_tm_road_reconstruction import reset_provider, provider_by_label
+
+
+def make_route(world, actor):
+    waypoint = world.get_map().get_waypoint(CarlaDataProvider.get_location(actor))
+    if waypoint is None:
+        raise RuntimeError('expert waypoint unavailable')
+    waypoints = [waypoint]
+    for _ in range(12):
+        options = waypoints[-1].next(1.0)
+        if not options:
+            raise RuntimeError('route ended during controlled setup')
+        same = [w for w in options if w.road_id == waypoints[-1].road_id and w.lane_id == waypoints[-1].lane_id]
+        waypoints.append((same or options)[0])
+    return [(waypoint.transform, None) for waypoint in waypoints]
+
+
+def continuation(client, world, actors, triggerer, board, count):
+    rows = []
+    for _ in range(count):
+        status = str(triggerer.update())
+        state = capture_triggerer(triggerer, board)
+        provider = provider_by_label(actors)
+        physics = record_step(client, world, actors, {'throttle': 0.4})
+        CarlaDataProvider.on_carla_tick()
+        rows.append({'triggerer_status': status, 'triggerer_state': state,
+                     'provider': provider, 'physics': physics})
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--tm-port', type=int, required=True)
+    parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
+    parser.add_argument('--suffix-frames', type=int, default=80)
+    args = parser.parse_args()
+    if not 1 <= args.suffix_frames <= 100:
+        raise ValueError('suffix frames must be between 1 and 100')
+    args.output_dir.mkdir(parents=True, exist_ok=False)
+    client = carla.Client('127.0.0.1', args.port)
+    client.set_timeout(360)
+    original_settings = client.get_world().get_settings()
+    actors, tm = {}, None
+    report = {'scope': 'controlled reactive prefix and ScenarioTriggerer; not a benchmark checkpoint',
+              'failure': None, 'limitations': ['declared initialization and manually controlled prefix',
+                  'manual route and trigger registry reused across both episodes',
+                  'shared global blackboard and separately invoked triggerer update',
+                  'no full ScenarioRunner tree, worker, sensors, VAD/PDM or collision validation',
+                  'backend boundary checks sampled state, not all hidden simulator or TM state']}
+    try:
+        world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 17)
+        initial_weather = common.get_weather(world)
+        history = [{'brake': 1.0} for _ in range(60)]
+        for action in history:
+            record_step(client, world, actors, action)
+        reset_provider(world, actors)
+        CarlaDataProvider._map = world.get_map()
+        CarlaDataProvider.on_carla_tick()
+        source_ids = {name: actor.id for name, actor in actors.items()}
+        route = make_route(world, actors['expert'])
+        names = ['feedback_reconstructed_trigger_a', 'feedback_reconstructed_trigger_b',
+                 'feedback_reconstructed_trigger_c']
+        registry = [(name, route[index][0].location) for name, index in zip(names, (0, 2, 4))]
+        board = py_trees.blackboard.Blackboard()
+        for name in names:
+            board.set(name, False)
+        source = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+        source.update()
+        if source._triggered_scenarios != [names[0]]:
+            raise RuntimeError('controlled boundary did not trigger only the first scenario')
+        board.set(names[0], False)
+        triggerer_snapshot = capture_triggerer(source, board)
+        cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
+        frame = world.get_snapshot().frame
+        recipe_path = args.output_dir / 'tm_recipe.json'
+        live.capture_reactive_traffic(client, world, tm, actors, guard, specs, 17, history, initial_weather, recipe_path)
+        if world.get_snapshot().frame != frame:
+            raise RuntimeError('world advanced during capture')
+        original = continuation(client, world, actors, source, board, args.suffix_frames)
+        fixed_props.validate_current(world, guard)
+        prefix.close(tm, actors, args.tm_port)
+        actors, tm = {}, None
+        world, actors, tm, _, _ = live.restore_reactive_traffic(client, recipe_path, args.tm_port)
+        target_ids = {name: actor.id for name, actor in actors.items()}
+        mapping = {source_ids[name]: actors[name] for name in source_ids}
+        reset_provider(world, actors)
+        CarlaDataProvider._map = world.get_map()
+        restore_provider_cache(CarlaDataProvider, cache, mapping, carla)
+        target = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+        restore_triggerer(target, board, triggerer_snapshot)
+        reconstructed = continuation(client, world, actors, target, board, args.suffix_frames)
+        summary = summarize_continuations(original, reconstructed, names)
+        report.update(source_actor_ids=source_ids, reconstructed_actor_ids=target_ids,
+                      tm_boundary_verified_by_backend=True, triggerer_snapshot=triggerer_snapshot,
+                      source=original, reconstructed=reconstructed, summary=summary)
+        print(json.dumps(summary, indent=2))
+    except Exception as exc:
+        report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
+        raise
+    finally:
+        try:
+            prefix.close(tm, actors, args.tm_port)
+            client.get_world().apply_settings(original_settings)
+        finally:
+            with (args.output_dir / 'report.json').open('x', encoding='utf-8') as stream:
+                json.dump(report, stream, indent=2, allow_nan=False)
+                stream.write('\n')
+
+
+if __name__ == '__main__':
+    main()

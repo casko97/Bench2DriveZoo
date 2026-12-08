@@ -53,6 +53,42 @@ python scripts/probe_live_scenario_triggerer.py --port PORT \
   --output /path/to/new-report.json --confirm-dedicated-server
 ```
 
+## Moving continuation after a reconstructed boundary
+
+`scripts/probe_reconstructed_scenario_triggerer.py` combines this triggerer
+subset with the existing reactive Traffic Manager prefix reconstruction. It
+sets up a controlled Town02 scene, records a 60-tick braked prefix and saves
+the triggerer and provider cache at that boundary. The expert then drives
+under throttle for 80 ticks while the actual triggerer is invoked each tick.
+The probe reloads the world, replays the declared prefix, checks the backend
+boundary, maps source actors to newly spawned actors, restores the provider
+cache and triggerer, and repeats the same controls.
+
+On 2026-12-08 the backend accepted the reconstructed boundary; source expert
+and traffic IDs 223/224 became 336/337. All 80 sampled triggerer states,
+vehicle/TM physics observations and provider records matched. The expert
+travelled about 4.13 m. A previously completed scenario stayed inactive and
+both subsequent triggers fired in each continuation. The source and restored
+samples and their limits are in
+`outputs/feedback_closed_loop/scenario_triggerer_reactive_20261208/report.json`,
+with a recomputed summary alongside it.
+
+This is one controlled scenario: the route and trigger registry are manually
+created and reused, the triggerer is called separately from a behavior tree,
+and the blackboard is shared. There is no benchmark event, moving scenario
+worker, sensor suite, VAD/PDM policy or collision validation. The backend
+checks sampled boundary state and does not establish equality of hidden TM or
+physics state. A successful process exit means the experiment ran; inspect
+the report's summary rather than treating it as proof of reconstruction.
+
+With a dedicated checkpoint-enabled CARLA server and the CARLA branch's
+`checkpoint-workspace/scripts` and `PythonAPI/examples` on `PYTHONPATH`, run:
+
+```sh
+python scripts/probe_reconstructed_scenario_triggerer.py --port PORT --tm-port TM_PORT \
+  --suffix-frames 80 --output-dir /path/to/new-output --confirm-dedicated-server
+```
+
 To run the controlled test with the local CARLA bindings and ScenarioRunner:
 
 ```sh
