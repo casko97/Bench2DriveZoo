@@ -33,14 +33,14 @@ def _check_sources():
         raise ValueError('unsupported route root implementation')
 
 
-def build_controlled_route_root(triggerer, scenario_sequence, criterion, route_variable):
+def build_controlled_route_root(triggerer, scenario_sequence, criterion, route_variable, background=None):
     import py_trees
     from leaderboard.scenarios.route_scenario import RouteScenario
     if not isinstance(route_variable, str) or not route_variable:
         raise ValueError('route variable must be nonempty')
     _check_sources()
     behavior = py_trees.composites.Parallel('controlled route behavior', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ALL)
-    behavior.add_children([triggerer, scenario_sequence])
+    behavior.add_children([triggerer] + ([background] if background is not None else []) + [scenario_sequence])
     scenario = SimpleNamespace(name='controlled scenario', config=SimpleNamespace(route_var_name=route_variable))
     # This builder does not use self; avoid constructing or destroying a real RouteScenario.
     criteria = RouteScenario._create_criterion_tree(None, scenario, [criterion])
@@ -60,7 +60,7 @@ def _validate(root, board, route_variable, *, source):
     expected = py_trees.common.Status.RUNNING if source else py_trees.common.Status.INVALID
     if (root.status != expected or root.policy != py_trees.common.ParallelPolicy.SUCCESS_ON_ONE or
             type(behavior) is not py_trees.composites.Parallel or behavior.status != expected or
-            behavior.policy != py_trees.common.ParallelPolicy.SUCCESS_ON_ALL or len(behavior.children) != 2 or
+            behavior.policy != py_trees.common.ParallelPolicy.SUCCESS_ON_ALL or len(behavior.children) not in (2, 3) or
             type(criteria) is not py_trees.composites.Sequence or criteria.status != expected or
             criteria.current_index != (1 if source else -1) or len(criteria.children) != 3):
         raise ValueError('route root parents are not in the supported boundary state')
@@ -70,25 +70,35 @@ def _validate(root, board, route_variable, *, source):
             type(idle) is not Idle or idle.status != py_trees.common.Status.INVALID or
             idle._duration != math.inf or idle._start_time != 0):
         raise ValueError('route criteria wrapper is not in the supported boundary state')
-    triggerer, scenario = behavior.children
+    triggerer, scenario = behavior.children[0], behavior.children[-1]
+    background = None
+    if len(behavior.children) == 3:
+        from .controlled_background_road import capture_background_lifecycle
+        background = capture_background_lifecycle(behavior.children[1])
     capture_running_triggerer(triggerer, board)
     capture_scenario_sequence(scenario, board, route_variable)
     capture_timeout_criterion(criterion_tree, board, route_variable)
-    return behavior, criteria, start
+    return behavior, criteria, start, background
 
 
 def capture_controlled_route_root(root, board, route_variable):
-    _validate(root, board, route_variable, source=True)
-    return {'schema': SCHEMA, 'route_variable': route_variable, 'criteria_index': 1}
+    _, _, _, background = _validate(root, board, route_variable, source=True)
+    result = {'schema': SCHEMA, 'route_variable': route_variable, 'criteria_index': 1}
+    if background is not None:
+        result['background'] = background
+    return result
 
 
 def restore_controlled_route_root(root, board, snapshot):
     import py_trees
-    if (not isinstance(snapshot, dict) or set(snapshot) != {'schema', 'route_variable', 'criteria_index'} or
+    if (not isinstance(snapshot, dict) or set(snapshot) not in ({'schema', 'route_variable', 'criteria_index'},
+                                                                {'schema', 'route_variable', 'criteria_index', 'background'}) or
             snapshot['schema'] != SCHEMA or type(snapshot['criteria_index']) is not int or snapshot['criteria_index'] != 1 or
             not isinstance(snapshot['route_variable'], str) or not snapshot['route_variable']):
         raise ValueError('invalid route root snapshot')
-    behavior, criteria, start = _validate(root, board, snapshot['route_variable'], source=False)
+    behavior, criteria, start, background = _validate(root, board, snapshot['route_variable'], source=False)
+    if snapshot.get('background') != background:
+        raise ValueError('incompatible controlled background road adapter')
     start.status = py_trees.common.Status.SUCCESS
     criteria.current_index = 1
     criteria.status = behavior.status = root.status = py_trees.common.Status.RUNNING

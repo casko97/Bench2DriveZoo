@@ -3,7 +3,7 @@ import pytest
 
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
     summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start,
-    summarize_route_root)
+    summarize_route_root, summarize_background_road)
 
 
 def row(x, triggered):
@@ -100,3 +100,13 @@ def test_route_root_summary_detects_parent_or_idle_differences():
     result = summarize_route_root(source, target)
     assert result['route_root_equal_frames'] == 0
     assert result['source_final_route_root']['idle_status'] == 'RUNNING'
+
+
+def test_background_road_summary_reports_speed_and_membership_mismatches():
+    source = [{'background_road': {'desired_speed': 5.0, 'lane_actor_counts': {'lane': 1}}},
+              {'background_road': {'desired_speed': 7.0, 'lane_actor_counts': {'lane': 1}}}]
+    target = copy.deepcopy(source)
+    target[1]['background_road']['desired_speed'] = 7.5
+    result = summarize_background_road(source, target)
+    assert result == {'background_road_equal_frames': 1, 'max_desired_speed_error': .5,
+                      'source_desired_speed_range': [5.0, 7.0]}

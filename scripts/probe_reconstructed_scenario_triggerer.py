@@ -19,6 +19,11 @@ from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTim
 from srunner.scenariomanager.scenarioatomics.atomic_criteria import ScenarioTimeoutTest
 from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance, WaitForBlackboardVariable
 from srunner.scenariomanager.timer import GameTime
+from srunner.scenarios.background_activity import BackgroundBehavior
+from feedback_pipeline.background_road_membership_probe import capture_road_membership, restore_road_membership
+from feedback_pipeline.background_road_speed_probe import capture_road_speed_inputs, build_road_speed_probe
+from feedback_pipeline.controlled_background_road import (ControlledBackgroundRoad, capture_background_lifecycle,
+                                                           restore_background_lifecycle)
 from feedback_pipeline.controlled_route_root import (build_controlled_route_root, capture_controlled_route_root,
                                                      restore_controlled_route_root)
 from feedback_pipeline.controlled_scenario_parallel import capture_running_parallel, restore_running_parallel
@@ -33,8 +38,9 @@ from feedback_pipeline.provider_cache_probe import capture_provider_cache, resto
 from feedback_pipeline.scenario_triggerer_checkpoint import capture_triggerer, restore_triggerer
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
     summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start,
-    summarize_route_root)
-from scripts.probe_reactive_tm_road_reconstruction import reset_provider, provider_by_label
+    summarize_route_root, summarize_background_road)
+from scripts.probe_reactive_tm_road_reconstruction import (reset_provider, provider_by_label, configure_road,
+                                                            TrafficManagerSink)
 
 
 def make_route(world, actor):
@@ -61,7 +67,7 @@ def make_criterion_tree(actor, scenario_name, route_variable):
 
 def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None,
                  timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None,
-                 running_triggerer=False, route_root=None):
+                 running_triggerer=False, route_root=None, background_node=None):
     rows = []
     boundary_frame = world.get_snapshot().frame
     for _ in range(count):
@@ -137,6 +143,11 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
                 'criteria_status': criteria.status.name, 'criteria_index': criteria.current_index,
                 'criteria_start_status': criteria.children[0].status.name,
                 'idle_status': criteria.children[2].status.name, 'triggerer_status': triggerer.status.name}
+            if background_node is not None:
+                row['route_root']['background_status'] = background_node.status.name
+                if background_node.last is None:
+                    raise RuntimeError('background road adapter did not produce an observation')
+                row['background_road'] = dict(background_node.last)
         rows.append(row)
     return rows
 
@@ -160,6 +171,8 @@ def main():
                         help='start the controlled scenario through a running ScenarioTriggerer during the prefix')
     parser.add_argument('--route-root', action='store_true',
                         help='tick triggerer, scenario and criteria through a controlled route root')
+    parser.add_argument('--background-road', action='store_true',
+                        help='add a restricted background road-speed adapter to the controlled root')
     args = parser.parse_args()
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
@@ -173,6 +186,8 @@ def main():
         raise ValueError('triggered scenario start requires --scenario-end')
     if args.route_root and not args.trigger_scenario_start:
         raise ValueError('controlled route root requires --trigger-scenario-start')
+    if args.background_road and not args.route_root:
+        raise ValueError('background road adapter requires --route-root')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
@@ -191,12 +206,15 @@ def main():
             report['limitations'].append('scenario end flag is set by the probe, not a restored scenario end sequence')
         else:
             report['limitations'].append('BasicScenario trigger and end wrap a manually assembled behavior, not a full scenario')
+    if args.background_road:
+        report['limitations'].extend(['background adapter is inert during prefix and uses synthetic road membership',
+                                      'only two BackgroundBehavior road-speed methods run; not its full update'])
     try:
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 17)
         initial_weather = common.get_weather(world)
         source_distance = source_timeout = source_tree = source_sequence = None
         source_criterion_tree = source_criterion = None
-        source_root = None
+        source_root = source_background_node = None
         source = route = registry = names = None
         start_evidence = None
         criterion_route = 'feedback_controlled_scenario_active'
@@ -234,6 +252,8 @@ def main():
                         if args.timeout_criterion:
                             if args.route_root:
                                 source_criterion = ScenarioTimeoutTest(actors['expert'], 'feedback_controlled_timeout')
+                            if args.background_road:
+                                source_background_node = ControlledBackgroundRoad()
                             else:
                                 source_criterion_tree, source_criterion = make_criterion_tree(
                                     actors['expert'], 'feedback_controlled_timeout', criterion_route)
@@ -247,7 +267,8 @@ def main():
                         source = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
                         validate_triggerer_environment(source, board)
                         if args.route_root:
-                            source_root = build_controlled_route_root(source, source_sequence, source_criterion, criterion_route)
+                            source_root = build_controlled_route_root(source, source_sequence, source_criterion,
+                                                                      criterion_route, source_background_node)
                             source_criterion_tree = source_root.children[1].children[1]
                     before = board.get(criterion_route)
                     (source_root if source_root is not None else source).tick_once()
@@ -304,10 +325,21 @@ def main():
         sequence_snapshot = (capture_scenario_sequence(source_sequence, board, criterion_route)
                              if source_sequence is not None else None)
         route_root_snapshot = (capture_controlled_route_root(source_root, board, criterion_route)
-                               if source_root is not None else None)
+                               if source_root is not None and source_background_node is None else None)
         if distance_snapshot is not None and distance_snapshot['accumulated_distance'] <= 1e-6:
             raise RuntimeError('DriveDistance prefix did not produce movement')
         cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
+        background_snapshot = None
+        if source_background_node is not None:
+            road = configure_road(world, actors['expert'], actors['traffic'], tm)
+            source_background_node.attach(road, actors['traffic'])
+            location = CarlaDataProvider.get_location(actors['traffic'])
+            background_snapshot = json.loads(json.dumps({'lifecycle': capture_background_lifecycle(source_background_node),
+                'membership': capture_road_membership(road),
+                'inputs': capture_road_speed_inputs(road, actors['traffic'], location, 1.0,
+                                                   CarlaDataProvider.get_velocity(actors['expert']))}, allow_nan=False))
+            # The root snapshot validates the newly attached background child.
+            route_root_snapshot = capture_controlled_route_root(source_root, board, criterion_route)
         frame = world.get_snapshot().frame
         recipe_path = args.output_dir / 'tm_recipe.json'
         live.capture_reactive_traffic(client, world, tm, actors, guard, specs, 17, history, initial_weather, recipe_path)
@@ -316,7 +348,7 @@ def main():
         original = continuation(client, world, actors, source, board, args.suffix_frames,
                                 source_distance, source_tree, source_timeout,
                                 source_criterion_tree, source_criterion, criterion_route, source_sequence,
-                                args.trigger_scenario_start, source_root)
+                                args.trigger_scenario_start, source_root, source_background_node)
         fixed_props.validate_current(world, guard)
         prefix.close(tm, actors, args.tm_port)
         actors, tm = {}, None
@@ -336,7 +368,7 @@ def main():
             target_distance = DriveDistance(actors['expert'], distance_snapshot['target_distance'])
             restore_drive_distance(target_distance, distance_snapshot, carla.Location)
         target_tree = target_timeout = target_sequence = None
-        target_criterion_tree = target_criterion = target_root = None
+        target_criterion_tree = target_criterion = target_root = target_background_node = None
         target_game_time = None
         if timeout_snapshot is not None:
             GameTime.restart()
@@ -352,7 +384,17 @@ def main():
         if criterion_snapshot is not None:
             if route_root_snapshot is not None:
                 target_criterion = ScenarioTimeoutTest(actors['expert'], criterion_snapshot['scenario_name'])
-                target_root = build_controlled_route_root(target, target_sequence, target_criterion, criterion_route)
+                if background_snapshot is not None:
+                    road, _, _, _ = build_road_speed_probe(background_snapshot['inputs'], BackgroundBehavior,
+                                                            carla, actors['expert'])
+                    restore_road_membership(road, background_snapshot['membership'], mapping)
+                    road._map, road._lane_width_threshold, road.debug = world.get_map(), 2.25, False
+                    road._tm = TrafficManagerSink(tm, actors['traffic'])
+                    target_background_node = ControlledBackgroundRoad()
+                    target_background_node.attach(road, actors['traffic'])
+                    restore_background_lifecycle(target_background_node, background_snapshot['lifecycle'])
+                target_root = build_controlled_route_root(target, target_sequence, target_criterion,
+                                                          criterion_route, target_background_node)
                 target_criterion_tree = target_root.children[1].children[1]
             else:
                 target_criterion_tree, target_criterion = make_criterion_tree(
@@ -367,7 +409,7 @@ def main():
         reconstructed = continuation(client, world, actors, target, board, args.suffix_frames,
                                      target_distance, target_tree, target_timeout,
                                      target_criterion_tree, target_criterion, criterion_route, target_sequence,
-                                     args.trigger_scenario_start, target_root)
+                                     args.trigger_scenario_start, target_root, target_background_node)
         summary = summarize_continuations(original, reconstructed, names)
         if lifecycle_snapshot is not None:
             # The first scenario is active at the boundary; inactivity is checked after its real end sequence.
@@ -386,6 +428,8 @@ def main():
             summary.update(summarize_scenario_sequence(original, reconstructed))
         if route_root_snapshot is not None:
             summary.update(summarize_route_root(original, reconstructed))
+        if background_snapshot is not None:
+            summary.update(summarize_background_road(original, reconstructed))
         report.update(source_actor_ids=source_ids, reconstructed_actor_ids=target_ids,
                       tm_boundary_verified_by_backend=True, triggerer_snapshot=triggerer_snapshot,
                       drive_distance_snapshot=distance_snapshot,
@@ -393,6 +437,7 @@ def main():
                       timeout_criterion_snapshot=criterion_snapshot,
                       scenario_sequence_snapshot=sequence_snapshot,
                       controlled_route_root_snapshot=route_root_snapshot,
+                      controlled_background_road_snapshot=background_snapshot,
                       triggerer_lifecycle_snapshot=lifecycle_snapshot, scenario_start_evidence=start_evidence,
                       restored_game_time_at_boundary=target_game_time,
                       source=original, reconstructed=reconstructed, summary=summary)

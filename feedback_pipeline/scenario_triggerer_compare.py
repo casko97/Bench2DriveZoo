@@ -105,3 +105,18 @@ def summarize_route_root(source, restored):
     return {'route_root_equal_frames': sum(a['route_root'] == b['route_root'] for a, b in zip(source, restored)),
             'source_final_route_root': source[-1]['route_root'],
             'restored_final_route_root': restored[-1]['route_root']}
+
+
+def summarize_background_road(source, restored):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    errors = []
+    for left, right in zip(source, restored):
+        values = (left['background_road']['desired_speed'], right['background_road']['desired_speed'])
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+            raise ValueError('desired speeds must be finite')
+        errors.append(abs(values[0] - values[1]))
+    speeds = [row['background_road']['desired_speed'] for row in source]
+    return {'background_road_equal_frames': sum(a['background_road'] == b['background_road']
+                                                for a, b in zip(source, restored)),
+            'max_desired_speed_error': max(errors), 'source_desired_speed_range': [min(speeds), max(speeds)]}

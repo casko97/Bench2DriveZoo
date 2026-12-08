@@ -40,3 +40,7 @@ and real benchmark event. Route and trigger data are manually assembled and
 reused. The backend checks sampled boundary state, not all hidden simulator or
 Traffic Manager state. A successful process exit only means the probe ran;
 inspect its report and comparison fields.
+
+An opt-in restricted road-speed adapter can also be added to this root; its
+scope and separate results are documented in
+[README_controlled_background_road.md](README_controlled_background_road.md).
