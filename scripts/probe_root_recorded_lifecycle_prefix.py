@@ -39,6 +39,7 @@ from feedback_pipeline.controlled_root_journal_buffer import (ControlledRootJour
                                                               validate_root_journal_candidate, BOOTSTRAP_SCHEMA)
 from feedback_pipeline.controlled_reactive_boundary import canonical_bytes
 from feedback_pipeline.controlled_root_bootstrap import make_bootstrap, restore_route
+from feedback_pipeline.controlled_root_reconstruction_bundle import TREE_SPEC, make_bundle, validate_bundle
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
@@ -268,14 +269,41 @@ def main():
         original = continuation(client, world, continuation_actors, triggerer, board, args.suffix_frames,
             distance, parallel, timeout, criterion_tree, criterion, criterion_route, sequence,
             True, root, background_node, root_before_step=True)
+        if args.replay_selected_boundary:
+            saved_candidate = validate_root_journal_candidate(json.loads(
+                (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
+            final_state = {'source_episode': source_episode, 'source_actor_ids': source_ids,
+                'start_evidence': start_evidence, 'triggerer': lifecycle_snapshot, 'distance': distance_snapshot,
+                'timeout': timeout_snapshot, 'parallel': parallel_snapshot, 'sequence': sequence_snapshot,
+                'criterion': criterion_snapshot, 'root': root_snapshot, 'provider_cache': cache,
+                'background': background_snapshot}
+            bundle = make_bundle({'candidate': saved_candidate, 'full_journal': journal, 'prefix_samples': frames,
+                'root_observations': root_observations, 'continuation': original, 'final_state': final_state,
+                'tree_spec': TREE_SPEC, 'trigger_frame': report['trigger_frame']})
+            common.atomic_create(args.output_dir / 'controlled_root_reconstruction_bundle.json', bundle)
+            loaded = validate_bundle(json.loads((args.output_dir / 'controlled_root_reconstruction_bundle.json').read_text()))
+            if loaded != bundle:
+                raise RuntimeError('saved controlled reconstruction bundle differs from source')
+            persisted = loaded['payload']
+            journal, frames, root_observations, original = (persisted['full_journal'], persisted['prefix_samples'],
+                                                             persisted['root_observations'], persisted['continuation'])
+            final_state, tree_spec = persisted['final_state'], persisted['tree_spec']
+            source_episode, source_ids, start_evidence = (final_state['source_episode'], final_state['source_actor_ids'],
+                                                          final_state['start_evidence'])
+            lifecycle_snapshot, distance_snapshot, timeout_snapshot = (final_state['triggerer'], final_state['distance'],
+                                                                        final_state['timeout'])
+            parallel_snapshot, sequence_snapshot, criterion_snapshot, root_snapshot = (final_state['parallel'],
+                final_state['sequence'], final_state['criterion'], final_state['root'])
+            cache, background_snapshot = final_state['provider_cache'], final_state['background']
+            report.update(controlled_bundle_reloaded=True, controlled_bundle_sha256=loaded['payload_sha256'],
+                          controlled_bundle_scope='controlled evidence and inputs, not a simulator snapshot')
         fixed_props.validate_current(world, guard)
         print('Reconstructing recorded prefix', flush=True)
         prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog))
         actors, tm = {}, None
 
         if args.replay_selected_boundary:
-            selected_candidate = validate_root_journal_candidate(json.loads(
-                (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
+            selected_candidate = persisted['candidate']
             selected_tick = len(selected_candidate['journal']['frames'])
             expected_candidate_journal = copy.deepcopy(journal)
             expected_candidate_journal['frames'] = expected_candidate_journal['frames'][:selected_tick]
@@ -357,16 +385,19 @@ def main():
             if args.replay_live_root:
                 GameTime.on_carla_tick(world.get_snapshot().timestamp)
                 if live_root is None:
-                    live_distance = DriveDistance(actors['expert'], 5.0)
-                    live_timeout = ScenarioTimeout(4.12, 'feedback_controlled_timeout')
+                    live_distance = DriveDistance(actors['expert'], tree_spec['distance_m'] if args.replay_selected_boundary else 5.0)
+                    live_timeout = ScenarioTimeout(tree_spec['timeout_seconds'] if args.replay_selected_boundary else 4.12,
+                        tree_spec['scenario_name'] if args.replay_selected_boundary else 'feedback_controlled_timeout')
                     live_parallel = py_trees.composites.Parallel('controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
                     live_parallel.add_children([live_distance, live_timeout])
                     live_sequence = build_scenario_sequence(live_parallel, criterion_route)
                     for name in names[1:]:
                         board.set(name, False)
-                    live_triggerer = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+                    live_triggerer = ScenarioTriggerer(actors['expert'], route, list(registry),
+                        tree_spec['trigger_distance_m'] if args.replay_selected_boundary else 1.5)
                     validate_triggerer_environment(live_triggerer, board)
-                    live_criterion = ScenarioTimeoutTest(actors['expert'], 'feedback_controlled_timeout')
+                    live_criterion = ScenarioTimeoutTest(actors['expert'], tree_spec['scenario_name']
+                                                        if args.replay_selected_boundary else 'feedback_controlled_timeout')
                     live_background = ControlledLifecycleRoad()
                     live_root = build_controlled_route_root(live_triggerer, live_sequence, live_criterion,
                                                             criterion_route, live_background)
