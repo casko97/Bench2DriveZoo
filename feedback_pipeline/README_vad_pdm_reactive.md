@@ -33,6 +33,34 @@ the route-aligned rerun avoids that condition and the observed extreme turn.
 The runs are separate executions, so they do not prove that route alignment was
 the sole cause. Neither run is a benchmark event or training-ready correction.
 
+## Trigger-selected continuation candidates
+
+For a synthetic continuation callback, replace the explicit candidate tick with
+`--continuation-candidate-interval 5 --synthetic-trigger-after-ticks 40
+--trigger-lookback-seconds 1`. With 20 Hz and `--suffix-frames 80`, candidates
+are captured every five ticks, the callback occurs two seconds after the
+original boundary, and the most recent eligible candidate should be one
+second before it. The selected candidate is reconstructed and PDM takes over;
+the callback and candidate are marked in the video. The bounded in-memory
+buffer may evict candidates, while the controlled experiment persists each
+candidate for auditing. Selection fails if the trigger cannot select a usable
+continuation candidate.
+
+This explicitly instrumented, synthetic path is not a production rolling
+checkpoint or a complete benchmark scenario reconstruction. It captures only
+the restricted journal and sampled state described above.
+
+In `outputs/feedback_closed_loop/vad_pdm_continuation_trigger_20261208/`,
+the callback selected continuation tick 20, one simulated second before its
+frame. The audit checked 17 candidate records, including candidates captured
+after the callback, and verified the latest eligible selection. The rebuilt
+41-frame sampled history and boundary navigation matched. The marked video
+`vad_pdm_trigger_candidate.mp4` shows two seconds of VAD history and three
+seconds of VAD/PDM continuation. The audit checked 1,212 images and all 120
+next-frame ego-control readings. The maximum measured ego separation was
+4.34 m; it is not a safety or preference score. The callback and route are
+synthetic, and this result does not validate a benchmark event.
+
 `probe_recorded_tm_lifecycle_speed_prefix.py` accepts `--pdm-python` in
 addition to `--vad-checkpoint`. The source uses VAD for its continuation after
 a scripted warm-up prefix. The reconstruction then checks that the recorded

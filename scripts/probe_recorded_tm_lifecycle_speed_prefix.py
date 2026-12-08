@@ -144,6 +144,8 @@ def main():
                         help='reload and apply recorded continuation controls and road-speed calls during reconstruction')
     parser.add_argument('--continuation-candidate-ticks', type=int,
                         help='capture and reconstruct a controlled candidate after this many continuation ticks')
+    parser.add_argument('--continuation-candidate-interval', type=int,
+                        help='periodically capture continuation candidates for a synthetic trigger')
     trigger_group = parser.add_mutually_exclusive_group()
     trigger_group.add_argument('--synthetic-trigger-after-ticks', type=int,
                         help='inject one synthetic lane callback this many continuation ticks after the candidate')
@@ -193,6 +195,12 @@ def main():
             trigger_enabled or not args.vad_prefix_control or not args.observe_ego_controls or
             not 1 <= args.continuation_candidate_ticks < args.suffix_frames):
         parser.error('continuation candidate requires recorded journal, persisted boundary, VAD prefix control, observed controls, and journal replay or PDM; no trigger')
+    if args.continuation_candidate_interval is not None and (not args.record_continuation_journal or
+            not args.persist_controlled_boundary or not args.pdm_python or not args.vad_prefix_control or
+            not args.observe_ego_controls or args.synthetic_trigger_after_ticks is None or
+            args.continuation_candidate_ticks is not None or args.earlier_candidate_ticks or args.additional_candidate_ticks or
+            not 1 <= args.continuation_candidate_interval <= args.suffix_frames):
+        parser.error('periodic continuation candidates require VAD, PDM, recorded journal, observed controls and a continuation trigger; no explicit offsets')
     rolling_schedule = None
     if args.synthetic_trigger_prefix_index is not None:
         if (not args.persist_controlled_boundary or not args.vad_prefix_control or
@@ -567,6 +575,7 @@ def main():
         source_control_observations, replay_control_observations = [], []
         source_tick_count = [0]
         continuation_boundary_sha256 = None
+        selected_continuation_ticks = args.continuation_candidate_ticks
         original_prefix_ticks = len(journal['frames'])
         def source_after_tick(snapshot):
             nonlocal continuation_boundary_sha256
@@ -576,10 +585,13 @@ def main():
             if agent is not None and len(vad_actions) < args.suffix_frames:
                 nonlocal_vad_action[0] = infer_vad(snapshot, 'continuation')
             source_tick_count[0] += 1
-            if (args.continuation_candidate_ticks is not None and
-                    source_tick_count[0] <= args.continuation_candidate_ticks):
+            if (args.continuation_candidate_interval is not None or
+                    (args.continuation_candidate_ticks is not None and source_tick_count[0] <= args.continuation_candidate_ticks)):
                 source_frames.append(sample(world, actors, catalog, batch_aux, True, behavior))
-                if source_tick_count[0] == args.continuation_candidate_ticks:
+                capture_candidate = (source_tick_count[0] == args.continuation_candidate_ticks or
+                    (args.continuation_candidate_interval is not None and
+                     source_tick_count[0] % args.continuation_candidate_interval == 0))
+                if capture_candidate:
                     partial_trace = recorder.export()
                     partial = project_with_batch(partial_trace, batch_records, planned['actors'], planned['initial'],
                         source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
@@ -594,8 +606,15 @@ def main():
                         identity=identity, actor_attributes=source_attributes)
                     if world.get_snapshot().frame != snapshot.frame:
                         raise RuntimeError('world advanced during continuation candidate capture')
-                    continuation_boundary_sha256 = boundary_digest(candidate)
-                    common.atomic_create(args.output_dir / 'continuation_controlled_boundary.json', candidate)
+                    if args.continuation_candidate_interval is None:
+                        continuation_boundary_sha256 = boundary_digest(candidate)
+                        common.atomic_create(args.output_dir / 'continuation_controlled_boundary.json', candidate)
+                    else:
+                        item = backend.add(candidate)
+                        name = 'controlled_boundary_continuation_{}.json'.format(source_tick_count[0])
+                        common.atomic_create(args.output_dir / name, candidate)
+                        trigger_candidates.append({'frame': item.frame, 'elapsed_seconds': item.elapsed_seconds,
+                                                   'sha256': item.sha256, 'file': name})
             if coordinator is not None:
                 coordinator.observe(vad_actions[-1] if agent is not None else expert_control)
                 if source_tick_count[0] == args.synthetic_trigger_after_ticks:
@@ -648,7 +667,20 @@ def main():
                           trigger_phase='prefix' if rolling_schedule is not None else 'continuation',
                           trigger_requested_before_seconds=args.trigger_lookback_seconds,
                           trigger_actual_before_seconds=selected['actual_before_seconds'])
-            if selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
+            if args.continuation_candidate_interval is not None:
+                selected_continuation_ticks = selected['frame'] - durable['frame']
+                if not 1 <= selected_continuation_ticks < args.suffix_frames:
+                    raise RuntimeError('trigger did not select a usable continuation candidate')
+                entries = [item for item in trigger_candidates if item['frame'] == selected['frame'] and item['sha256'] == selected['sha256']]
+                if len(entries) != 1 or not entries[0]['file'].startswith('controlled_boundary_continuation_'):
+                    raise RuntimeError('selected continuation candidate file is missing or ambiguous')
+                saved_candidate = validate_boundary(json.loads((args.output_dir / entries[0]['file']).read_text()))
+                if boundary_digest(saved_candidate) != selected['sha256']:
+                    raise RuntimeError('selected continuation candidate differs from the event')
+                continuation_boundary_sha256 = selected['sha256']
+                common.atomic_create(args.output_dir / 'continuation_controlled_boundary.json', saved_candidate)
+                report['selected_boundary_sha256'] = selected['sha256']
+            elif selected['sha256'] != durable_sha256 or selected['frame'] != durable['frame']:
                 if args.vad_checkpoint and not args.vad_prefix_control:
                     raise RuntimeError('earlier candidate replay requires a VAD-driven prefix')
                 if args.pdm_python and not args.observe_ego_controls:
@@ -671,24 +703,24 @@ def main():
                        if trigger_enabled else stored)
             if boundary_digest(stored) != durable_sha256:
                 raise RuntimeError('controlled boundary file changed after capture')
-            expected_digest = selected['sha256'] if earlier_selected else durable_sha256
+            expected_digest = selected['sha256'] if trigger_enabled else durable_sha256
             if boundary_digest(durable) != expected_digest:
                 raise RuntimeError('controlled boundary changed after capture')
-            if args.continuation_candidate_ticks is not None:
+            if selected_continuation_ticks is not None:
                 durable = validate_boundary(json.loads((args.output_dir / 'continuation_controlled_boundary.json').read_text()))
                 if continuation_boundary_sha256 is None or boundary_digest(durable) != continuation_boundary_sha256:
                     raise RuntimeError('continuation candidate changed after capture')
                 source_suffix, source_control_observations, expected_controls = select_continuation_candidate(
-                    stored, durable, args.continuation_candidate_ticks, source_suffix,
+                    stored, durable, selected_continuation_ticks, source_suffix,
                     source_control_observations, expected_controls)
                 if args.pdm_python:
                     common.atomic_create(args.output_dir / 'source_selected_actions.json',
-                        {'actions': vad_actions[args.continuation_candidate_ticks:]})
+                        {'actions': vad_actions[selected_continuation_ticks:]})
                     common.atomic_create(args.output_dir / 'source_selected_ego_controls.json',
                         {'observations': source_control_observations})
                     report.update(continuation_pdm_takeover=True, source_capture_prefix_ticks=original_prefix_ticks)
                 report.update(continuation_candidate_frame=durable['frame'],
-                              continuation_candidate_ticks=args.continuation_candidate_ticks,
+                              continuation_candidate_ticks=selected_continuation_ticks,
                               continuation_candidate_sha256=continuation_boundary_sha256,
                               continuation_candidate_scope='controlled journal and sampled inputs, not a simulator snapshot')
             if earlier_selected:
@@ -797,7 +829,7 @@ def main():
                                         behavior if args.batch_road_lifecycle and index > 0 else None))
             if cameras is not None:
                 observe_sensors(world.get_snapshot(), 'continuation' if
-                    args.continuation_candidate_ticks is not None and index >= original_prefix_ticks else 'prefix')
+                    selected_continuation_ticks is not None and index >= original_prefix_ticks else 'prefix')
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         if args.include_batch:
@@ -854,11 +886,11 @@ def main():
             snapshot = world.get_snapshot()
             source_boundary_nav, replay_boundary_nav = source_navigation['frames'][len(journal['frames']) - 1], navigation.rows[-1]
             validate_boundary_navigation(source_boundary_nav, replay_boundary_nav, snapshot.frame,
-                                         phase='continuation' if args.continuation_candidate_ticks is not None else 'prefix')
+                                         phase='continuation' if selected_continuation_ticks is not None else 'prefix')
             pdm_worker.initialize(ego_id=actors['expert'].id,
                 actor_ids=[actor.id for actor in actors.values()] + [batch_aux.id],
                 route=args.output_dir.resolve() / 'vad_route.json', frame=snapshot.frame,
-                align_route=args.continuation_candidate_ticks is not None)
+                align_route=selected_continuation_ticks is not None)
             if world.get_snapshot().frame != snapshot.frame:
                 raise RuntimeError('world advanced during PDM worker startup')
             report.update(replay_policy='PDM-Lite', pdm_provenance=pdm_worker.provenance,
@@ -894,7 +926,7 @@ def main():
             report.update(continuation_journal_replayed=True,
                           continuation_journal_file_sha256=hashlib.sha256(saved_bytes).hexdigest(),
                           continuation_journal_replay_scope='recorded controls and road-speed calls; restricted worker checked live')
-        comparison_suffix_ticks = args.suffix_frames - (args.continuation_candidate_ticks or 0)
+        comparison_suffix_ticks = args.suffix_frames - (selected_continuation_ticks or 0)
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
                                      restored, comparison_suffix_ticks, expert_control, batch_aux, args.batch_road_reactive,
                                      (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None,

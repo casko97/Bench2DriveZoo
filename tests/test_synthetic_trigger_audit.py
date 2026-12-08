@@ -107,7 +107,9 @@ def test_selects_middle_of_three_candidates_and_checks_all_digests():
 
 
 @pytest.mark.parametrize('name', ['../controlled_boundary.json', 'controlled_boundary_offset_8.json',
-                                  'controlled_boundary_offset_01.json', 'controlled_boundary_prefix_41.json', None])
+                                  'controlled_boundary_offset_01.json', 'controlled_boundary_prefix_41.json',
+                                  'controlled_boundary_continuation_0.json', 'controlled_boundary_continuation_201.json',
+                                  'controlled_boundary_continuation_01.json', None])
 def test_candidate_filenames_rejects_unexpected_paths(name):
     with pytest.raises(ValueError, match='candidate file list'):
         candidate_filenames({'trigger_candidates': [{'file': name}]})
@@ -116,3 +118,21 @@ def test_candidate_filenames_rejects_unexpected_paths(name):
 def test_periodic_candidate_filename_is_accepted():
     assert candidate_filenames({'trigger_candidates': [{'file': 'controlled_boundary_prefix_20.json'}]}) == [
         'controlled_boundary_prefix_20.json']
+
+
+def test_trigger_selects_continuation_candidate_not_later_captures():
+    report, event, selected, rows = sample()
+    before, after = deepcopy(selected), deepcopy(selected)
+    before['frame'], before['elapsed_seconds'] = 9, .45
+    after['frame'], after['elapsed_seconds'] = 13, .65
+    rows.insert(0, {'frame': 9, 'elapsed_seconds': .45})
+    rows.append({'frame': 13, 'elapsed_seconds': .65})
+    records = {'controlled_boundary.json': before, 'controlled_boundary_continuation_5.json': selected,
+               'controlled_boundary_continuation_10.json': after}
+    report.update(trigger_scope='synthetic callback with explicitly captured controlled candidates',
+                  selected_boundary_sha256=digest(selected))
+    report['trigger_candidates'] = [dict(frame=value['frame'], elapsed_seconds=value['elapsed_seconds'],
+                                         sha256=digest(value), file=name) for name, value in records.items()]
+    assert len(candidate_filenames(report)) == 3
+    result = audit_synthetic_trigger(report, event, selected, rows, 2, records)
+    assert result['boundary_frame'] == 10 and result['candidate_count'] == 3
