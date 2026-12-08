@@ -40,3 +40,13 @@ def test_camera_comparison_validates_digest_and_encodes_video(tmp_path):
     rows['front']['path'] = '../outside'
     with pytest.raises(ValueError, match='escapes'):
         read_image(source, rows['front'])
+
+
+def test_camera_comparison_rejects_out_of_range_markers_before_encoding(tmp_path):
+    source, replay = tmp_path / 'source', tmp_path / 'replay'
+    make_recording(source, 10, 0)
+    make_recording(replay, 20, 1)
+    video = tmp_path / 'comparison.mp4'
+    with pytest.raises(ValueError, match='markers'):
+        compare(source, replay, video, markers={1: 'BOUNDARY'})
+    assert not video.exists()

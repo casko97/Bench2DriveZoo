@@ -44,7 +44,7 @@ def read_image(directory, info, size=(640, 360)):
     return image
 
 
-def compare(source_dir, replay_dir, video_path):
+def compare(source_dir, replay_dir, video_path, markers=None):
     source, replay = load_manifest(source_dir), load_manifest(replay_dir)
     if (source['cameras'] != replay['cameras'] or source['fov'] != replay['fov'] or
             source['sensor_tick'] != replay['sensor_tick'] or len(source['frames']) != len(replay['frames'])):
@@ -52,6 +52,10 @@ def compare(source_dir, replay_dir, video_path):
     first_a, first_b = source['frames'][0]['elapsed_seconds'], replay['frames'][0]['elapsed_seconds']
     if video_path.exists():
         raise FileExistsError(video_path)
+    markers = {} if markers is None else markers
+    if (not isinstance(markers, dict) or any(type(index) is not int or not 0 <= index < len(source['frames']) or
+            not isinstance(label, str) or not label or len(label) > 80 for index, label in markers.items())):
+        raise ValueError('invalid camera comparison markers')
     args = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24',
             '-s', '1280x720', '-r', '20', '-i', '-', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
             '-movflags', '+faststart', str(video_path)]
@@ -71,7 +75,14 @@ def compare(source_dir, replay_dir, video_path):
                     cv2.putText(image, label, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, .65, (0, 0, 0), 4, cv2.LINE_AA)
                     cv2.putText(image, label, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, .65, (255, 255, 255), 2, cv2.LINE_AA)
                 panels[name] = np.hstack((left, right))
-            process.stdin.write(np.vstack((panels['front'], panels['overhead'])).tobytes())
+            image = np.vstack((panels['front'], panels['overhead']))
+            labels = [label for start, label in markers.items() if start <= index < start + 5]
+            for offset, label in enumerate(labels):
+                (width, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, .7, 2)
+                x, y = max(0, (image.shape[1] - width) // 2), 340 + offset * 28
+                cv2.putText(image, label, (x, y), cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 0, 0), 5, cv2.LINE_AA)
+                cv2.putText(image, label, (x, y), cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 255, 255), 2, cv2.LINE_AA)
+            process.stdin.write(image.tobytes())
         process.stdin.close()
         message = process.stderr.read().decode('utf-8', errors='replace')
         if process.wait() != 0:

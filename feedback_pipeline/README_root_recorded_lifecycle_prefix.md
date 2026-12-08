@@ -28,6 +28,16 @@ For a GPU-rendered server, add `--record-cameras` to the capture probe and to th
 
 In `outputs/feedback_closed_loop/root_camera_one_second_source_20261208/` and `outputs/feedback_closed_loop/root_camera_one_second_fresh_20261208/`, source and fresh-process reconstruction each captured 110 frames per camera. The H.264 `source_vs_reconstruction_annotated.mp4` in the latter directory places the selected boundary at 1.0 seconds and the synthetic source-only callback at 2.2 seconds. It shows the front cameras in the upper row and overhead cameras below, source on the left. The saved frame comparison found mean absolute RGB differences of 3.714 (front) and 0.023 (overhead) on a 0–255 scale; no frames were pixel-identical. Both captures had no duplicate callbacks for their target frames, and the sampled prefix and continuation states matched. The remaining footage after the selected boundary is approximately 4.45 seconds.
 
+`scripts/render_controlled_root_comparison.py` produces the same kind of side-by-side video using positions derived from the validated bundle, reports and camera manifests instead of manually specified times. It checks matching bundle identifiers, successful reconstruction reports, target frame counts, the selected boundary and trigger frame associations, and 20 Hz timestamps. The existing camera comparison checks image hashes and phases and measures pixel differences before adding labels. The resulting JSON records marker positions, pixel statistics and input/report/manifest hashes. These checks do not prove independent capture-time alignment or authenticate the source images.
+
+```sh
+python scripts/render_controlled_root_comparison.py --bundle /path/to/controlled_root_reconstruction_bundle.json \
+  --source /path/to/source-run --replay /path/to/fresh-process-run \
+  --video /path/to/new-video.mp4 --output /path/to/new-comparison.json
+```
+
+The `verified_root_comparison.mp4` and `verified_root_comparison.json` artifacts in the fresh-process directory were generated with this command from the preceding source and reconstruction. The report-derived markers occur at frame indexes 20 and 44 (1.0 and 2.2 seconds).
+
 Camera frame IDs remain CARLA-reported associations; this experiment does not independently verify capture-time alignment or reconstruct sensor internals. It remains a controlled scenario with a synthetic trigger, recorded ego controls and no VAD/PDM rollout.
 
 Run the separate-process check with the same local dependencies and a dedicated checkpoint-enabled server:
