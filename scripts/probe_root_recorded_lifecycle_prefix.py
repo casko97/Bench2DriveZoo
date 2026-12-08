@@ -42,6 +42,8 @@ from feedback_pipeline.controlled_root_bootstrap import make_bootstrap, restore_
 from feedback_pipeline.controlled_root_reconstruction_bundle import TREE_SPEC, make_bundle, validate_bundle
 from feedback_pipeline.controlled_root_camera_plan import camera_plan
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
+from feedback_pipeline.controlled_root_policy_route import make_policy_route, carla_route_alignment
+from feedback_pipeline.controlled_route import serialize_dense_route
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
@@ -87,6 +89,8 @@ def main():
                         help='reconstruct the selected journal boundary and simulate its recorded suffix')
     parser.add_argument('--record-cameras', action='store_true',
                         help='record synchronized source and replay RGB footage in a rendered CARLA server')
+    parser.add_argument('--record-policy-route', action='store_true',
+                        help='persist a synthetic dense GPS/world route for a future policy takeover')
     parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0)
     args = parser.parse_args()
     if args.continue_live_root and not args.replay_live_root:
@@ -95,6 +99,8 @@ def main():
         parser.error('--replay-selected-boundary requires the synthetic trigger, live replay and live continuation')
     if args.record_cameras and not args.replay_selected_boundary:
         parser.error('--record-cameras requires --replay-selected-boundary')
+    if args.record_policy_route and not args.replay_selected_boundary:
+        parser.error('--record-policy-route requires --replay-selected-boundary')
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
     args.output_dir.mkdir(parents=True, exist_ok=False)
@@ -196,6 +202,13 @@ def main():
                 road = configure_road(world, actors['expert'], actors['traffic'], tm)
                 road._tm = RecordedTrafficManager(recorder, tm, actors)
                 background_node.attach(road, {'traffic': actors['traffic']})
+                if args.record_policy_route:
+                    from scripts.probe_vad_checkpoint_source import route_for_ego
+                    route_frame = world.get_snapshot().frame
+                    gps_route, world_route = route_for_ego(world, actors['expert'])
+                    policy_route = make_policy_route(serialize_dense_route(gps_route, world_route))
+                    if world.get_snapshot().frame != route_frame:
+                        raise RuntimeError('world advanced during policy route construction')
             root_observations.append({'tick': index + 1, 'root_status': root.status.name,
                                       'background': copy.deepcopy(background_node.last)})
             frames.append(sample(world, actors, catalog))
@@ -298,6 +311,8 @@ def main():
                 'tree_spec': TREE_SPEC, 'trigger_frame': report['trigger_frame']}
             if args.record_cameras:
                 bundle_payload['camera_plan'] = camera_plan()
+            if args.record_policy_route:
+                bundle_payload['policy_route'] = policy_route
             bundle = make_bundle(bundle_payload)
             common.atomic_create(args.output_dir / 'controlled_root_reconstruction_bundle.json', bundle)
             loaded = validate_bundle(json.loads((args.output_dir / 'controlled_root_reconstruction_bundle.json').read_text()))
@@ -452,6 +467,14 @@ def main():
                               selected_boundary_target_frame=target_boundary_frame,
                               selected_boundary_following_recorded_ticks=len(journal['frames']) - selected_tick,
                               selected_boundary_to_trigger_ticks=report['trigger_frame'] - report['trigger_selected_frame'])
+                if 'policy_route' in persisted:
+                    policy_route = persisted['policy_route']
+                    alignment = carla_route_alignment(policy_route, actors['expert'].get_transform(), carla)
+                    if world.get_snapshot().frame != target_boundary_frame:
+                        raise RuntimeError('world advanced during policy route validation')
+                    common.atomic_create(args.output_dir / 'policy_route.json', policy_route['points'])
+                    report.update(policy_route_scope=policy_route['scope'], policy_route_points=len(policy_route['points']),
+                                  policy_route_alignment=alignment)
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         replay_journal = project_lifecycle_speed(replay_trace, planned['actors'], planned['initial'], target_initial_ids,

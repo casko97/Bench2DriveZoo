@@ -38,6 +38,10 @@ python scripts/render_controlled_root_comparison.py --bundle /path/to/controlled
 
 The `verified_root_comparison.mp4` and `verified_root_comparison.json` artifacts in the fresh-process directory were generated with this command from the preceding source and reconstruction. The report-derived markers occur at frame indexes 20 and 44 (1.0 and 2.2 seconds).
 
+For future PDM-Lite takeover experiments, `--record-policy-route` adds a separately generated dense GPS/world route to the controlled bundle. It is generated at the first source tick using the existing controlled route helper; it is not the short trigger route and is not a recovered Bench2Drive route. The in-process and separate-process reconstructors validate and align it to the ego at the selected boundary, without advancing the world, and export `policy_route.json` in the format expected by the isolated PDM worker. This step does not start PDM or capture its IMU input.
+
+In `outputs/feedback_closed_loop/root_policy_route_source_20261208/` and `outputs/feedback_closed_loop/root_policy_route_fresh_20261208/`, both reconstructions loaded the same 111-point policy route and produced byte-identical route files. At the selected boundary the nearest route point was about 0.43 m from the ego with a 0.13-degree heading difference. The controlled boundary and the compared continuation still matched.
+
 Camera frame IDs remain CARLA-reported associations; this experiment does not independently verify capture-time alignment or reconstruct sensor internals. It remains a controlled scenario with a synthetic trigger, recorded ego controls and no VAD/PDM rollout.
 
 Run the separate-process check with the same local dependencies and a dedicated checkpoint-enabled server:

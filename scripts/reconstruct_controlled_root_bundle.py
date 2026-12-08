@@ -26,6 +26,7 @@ from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_l
 from feedback_pipeline.controlled_root_reconstruction_bundle import validate_bundle
 from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
+from feedback_pipeline.controlled_root_policy_route import carla_route_alignment
 from feedback_pipeline.controlled_route_root import build_controlled_route_root
 from feedback_pipeline.controlled_scenario_sequence import build_scenario_sequence
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
@@ -159,6 +160,14 @@ def main():
                 report.update(selected_boundary_exact=True, selected_tick=selected_tick,
                               selected_target_frame=current_frame,
                               trigger_after_selected_ticks=payload['trigger_frame'] - candidate['frame'])
+                if 'policy_route' in payload:
+                    policy_route = payload['policy_route']
+                    alignment = carla_route_alignment(policy_route, actors['expert'].get_transform(), carla)
+                    if world.get_snapshot().frame != current_frame:
+                        raise RuntimeError('world advanced during policy route validation')
+                    common.atomic_create(args.output_dir / 'policy_route.json', policy_route['points'])
+                    report.update(policy_route_scope=policy_route['scope'], policy_route_points=len(policy_route['points']),
+                                  policy_route_alignment=alignment)
         trace = recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', trace)
         common.atomic_create(args.output_dir / 'replay_root_observations.json', {'observations': root_rows})

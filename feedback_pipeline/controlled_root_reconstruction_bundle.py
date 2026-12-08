@@ -9,6 +9,7 @@ from .controlled_reactive_boundary import canonical_bytes, digest
 from .controlled_root_journal_buffer import BOOTSTRAP_SCHEMA, validate_root_journal_candidate
 from .controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from .controlled_root_camera_plan import validate_camera_plan
+from .controlled_root_policy_route import validate_policy_route
 
 SCHEMA = 'controlled-root-reconstruction-bundle-v1'
 SCOPE = 'controlled journal reconstruction inputs; not a simulator checkpoint'
@@ -31,6 +32,8 @@ def validate_bundle(value):
             'final_state', 'tree_spec', 'trigger_frame'}
     if 'camera_plan' in payload:
         keys.add('camera_plan')
+    if 'policy_route' in payload:
+        keys.add('policy_route')
     if set(payload) != keys:
         raise ValueError('invalid controlled reconstruction payload')
     candidate = validate_root_journal_candidate(payload['candidate'])
@@ -44,6 +47,8 @@ def validate_bundle(value):
     count = len(candidate['journal']['frames'])
     if 'camera_plan' in payload:
         validate_camera_plan(payload['camera_plan'], len(journal['frames']), count)
+    if 'policy_route' in payload:
+        validate_policy_route(payload['policy_route'])
     expected = copy.deepcopy(journal)
     expected['frames'] = expected['frames'][:count]
     if (not 1 <= count < len(journal['frames']) or expected != candidate['journal'] or

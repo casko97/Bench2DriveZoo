@@ -4,6 +4,7 @@ import pytest
 from feedback_pipeline.controlled_root_journal_buffer import make_root_journal_candidate
 from feedback_pipeline.controlled_root_reconstruction_bundle import TREE_SPEC, make_bundle, validate_bundle
 from feedback_pipeline.controlled_reactive_boundary import digest
+from feedback_pipeline.controlled_root_policy_route import make_policy_route
 
 
 def payload():
@@ -58,4 +59,18 @@ def test_bundle_rejects_inconsistent_evidence_even_with_recomputed_digest(kind):
         item['root_observations'][1]['root_status'] = 'SUCCESS'
     bundle['payload_sha256'] = digest(item)
     with pytest.raises(ValueError):
+        validate_bundle(bundle)
+
+
+def test_bundle_preserves_optional_synthetic_policy_route():
+    data = payload()
+    points = [{'gps': {'lat': float(i), 'lon': 0., 'z': 0.}, 'road_option': 4,
+               'location': {'x': float(i), 'y': 0., 'z': 0.},
+               'rotation': {'pitch': 0., 'yaw': 0., 'roll': 0.}} for i in range(20)]
+    data['policy_route'] = make_policy_route(points)
+    bundle = make_bundle(data)
+    assert len(validate_bundle(bundle)['payload']['policy_route']['points']) == 20
+    bundle['payload']['policy_route']['points'][0]['road_option'] = 999
+    bundle['payload_sha256'] = digest(bundle['payload'])
+    with pytest.raises(ValueError, match='route point'):
         validate_bundle(bundle)
