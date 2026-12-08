@@ -23,6 +23,8 @@ from srunner.scenarios.background_activity import BackgroundBehavior
 from feedback_pipeline.background_road_membership_probe import capture_road_membership, restore_road_membership
 from feedback_pipeline.background_road_speed_probe import capture_road_speed_inputs, build_road_speed_probe
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
+from feedback_pipeline.controlled_lifecycle_road import (ControlledLifecycleRoad, capture_lifecycle_road,
+                                                         restore_lifecycle_road)
 from feedback_pipeline.controlled_tm_settings_journal import SETTINGS, project_lifecycle_settings_speed
 from feedback_pipeline.controlled_tm_batch_prefix import project as project_with_batch
 from feedback_pipeline.benchmark_provider_batch_fix_trace import ProviderBatchFixTrace
@@ -56,13 +58,16 @@ from scripts.probe_reactive_tm_road_reconstruction import (TrafficManagerSink, M
 class RecordedTrafficManager:
     def __init__(self, recorder, tm, actors):
         self.recorder, self.tm, self.actors = recorder, tm, actors
+        self.calls = []
 
     def set_desired_speed(self, actor, speed):
         labels = [label for label, item in self.actors.items() if label != 'expert' and item.id == actor.id]
         if len(labels) != 1:
             raise RuntimeError('traffic actor is absent or ambiguous')
-        return self.recorder.invoke('set_desired_speed', labels[0], {'actor_id': actor.id, 'speed': speed},
-                                    lambda: self.tm.set_desired_speed(actor, speed))
+        result = self.recorder.invoke('set_desired_speed', labels[0], {'actor_id': actor.id, 'speed': speed},
+                                      lambda: self.tm.set_desired_speed(actor, speed))
+        self.calls.append((actor.id, speed))
+        return result
 
 
 class JournaledMultiTrafficManagerSink(MultiTrafficManagerSink):
@@ -77,6 +82,15 @@ class JournaledMultiTrafficManagerSink(MultiTrafficManagerSink):
             raise RuntimeError('unexpected traffic actor')
         return self.recorder.invoke('set_desired_speed', self.labels[actor.id],
             {'actor_id': actor.id, 'speed': speed}, lambda: super(JournaledMultiTrafficManagerSink, self).set_desired_speed(actor, speed))
+
+
+class LifecycleTrafficManagerSink(TrafficManagerSink):
+    def set_desired_speed(self, actor, speed):
+        if actor.id != self.traffic.id:
+            raise RuntimeError('unexpected traffic actor')
+        result = self.tm.set_desired_speed(actor, speed)
+        self.calls.append((actor.id, speed))
+        return result
 
 
 def sync_provider_actors(before, actors):
@@ -124,6 +138,8 @@ def main():
     parser.add_argument('--include-batch', action='store_true', help='include one traced partial provider batch')
     parser.add_argument('--batch-road-lifecycle', action='store_true', help='place batch actor on road, update speed, then destroy it')
     parser.add_argument('--batch-road-reactive', action='store_true', help='keep the batch actor on the road for the continuation')
+    parser.add_argument('--lifecycle-road-adapter', action='store_true',
+                        help='exercise the controlled lifecycle road adapter during the recorded prefix')
     parser.add_argument('--stationary-expert', action='store_true', help='hold the expert stationary during the continuation')
     parser.add_argument('--suffix-frames', type=int, default=80)
     camera_group = parser.add_mutually_exclusive_group()
@@ -162,6 +178,14 @@ def main():
     parser.add_argument('--prefix-extra-ticks', type=int, default=0,
                         help='extend the controlled prefix by up to 20 event-free ticks')
     args = parser.parse_args()
+    if args.lifecycle_road_adapter and (args.include_settings or args.include_batch or args.batch_road_lifecycle or
+            args.batch_road_reactive or args.persist_controlled_boundary or args.vad_checkpoint or args.pdm_python or
+            args.record_cameras or args.record_vad_cameras or args.record_navigation or args.vad_prefix_control or
+            args.record_continuation_journal or args.observe_ego_controls or args.stationary_expert or
+            args.synthetic_trigger_after_ticks is not None or args.synthetic_trigger_prefix_index is not None or
+            args.earlier_candidate_ticks or args.additional_candidate_ticks or args.continuation_candidate_ticks is not None or
+            args.continuation_candidate_interval is not None):
+        parser.error('--lifecycle-road-adapter supports only the basic controlled lifecycle experiment')
     if args.include_batch and not args.include_settings:
         parser.error('--include-batch requires --include-settings')
     if args.batch_road_lifecycle and not args.include_batch:
@@ -402,6 +426,7 @@ def main():
         recorder = mutation.MutationRecorder(world)
         projector = project_lifecycle_settings_speed if args.include_settings else project_lifecycle_speed
         source_frames, source_prefix_road_percentages, behavior = [], [], None
+        lifecycle_node, lifecycle_observations = None, []
         backend = (ControlledBoundaryBuffer(world, args.trigger_lookback_seconds) if trigger_enabled else None)
         trigger_candidates = []
         if rolling_schedule is not None:
@@ -460,8 +485,18 @@ def main():
                         waypoint = world.get_map().get_waypoint(location)
                         if waypoint is None or waypoint.lane_width < behavior._lane_width_threshold:
                             raise RuntimeError('probe requires the ordinary-width road branch')
-                behavior._update_road_actors()
-                behavior._set_actors_speed()
+                if args.lifecycle_road_adapter:
+                    labels = {label: actors[label] for label in lifecycle.active_traffic(actors, catalog)}
+                    if lifecycle_node is None:
+                        lifecycle_node = ControlledLifecycleRoad()
+                        lifecycle_node.attach(behavior, labels)
+                    elif list(lifecycle_node.actors.items()) != list(labels.items()):
+                        lifecycle_node.replace_actors(labels)
+                    lifecycle_node.tick_once()
+                    lifecycle_observations.append(lifecycle_node.last)
+                else:
+                    behavior._update_road_actors()
+                    behavior._set_actors_speed()
             recorder.apply_control_and_tick(client, actors['expert'])
             CarlaDataProvider.on_carla_tick()
             source_frames.append(sample(world, actors, catalog, batch_aux, args.include_batch,
@@ -536,6 +571,13 @@ def main():
         cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, cache_ids), allow_nan=False))
         road = json.loads(json.dumps(capture_road_membership(behavior), allow_nan=False))
         survivor = actors['traffic_new']
+        if args.lifecycle_road_adapter:
+            lifecycle_snapshot = capture_lifecycle_road(lifecycle_node)
+            common.atomic_create(args.output_dir / 'lifecycle_road_observations.json', {
+                'source_prefix': lifecycle_observations, 'boundary': lifecycle_snapshot})
+            report.update(lifecycle_road_boundary=lifecycle_snapshot,
+                          lifecycle_road_prefix_ticks=len(lifecycle_observations),
+                          lifecycle_road_active_counts=[len(row['requests']) for row in lifecycle_observations])
         inputs = json.loads(json.dumps(capture_road_speed_inputs(behavior, survivor,
                     CarlaDataProvider.get_location(survivor), 1., CarlaDataProvider.get_velocity(actors['expert'])),
                     allow_nan=False))
@@ -569,6 +611,7 @@ def main():
         behavior._tm = (JournaledMultiTrafficManagerSink(tm, survivor, batch_aux, recorder)
                         if args.record_continuation_journal else
                         MultiTrafficManagerSink(tm, survivor, batch_aux) if args.batch_road_reactive
+                        else LifecycleTrafficManagerSink(tm, survivor) if args.lifecycle_road_adapter
                         else TrafficManagerSink(tm, survivor))
         expert_control = {'brake': 1.0} if args.stationary_expert else {'throttle': .4}
         vad_actions = []
@@ -636,7 +679,8 @@ def main():
                                      (lambda before, after, requested, observed: source_control_observations.append(
                                          observe_control(before, after, requested, observed))) if args.observe_ego_controls else None,
                                      recorder if args.record_continuation_journal else None,
-                                     journalable_vad_control if agent is not None and args.record_continuation_journal else None)
+                                     journalable_vad_control if agent is not None and args.record_continuation_journal else None,
+                                     road_adapter=lifecycle_node if args.lifecycle_road_adapter else None)
         if args.record_continuation_journal:
             extended_trace = recorder.export()
             extended_journal = project_with_batch(extended_trace, batch_records, planned['actors'], planned['initial'],
@@ -856,7 +900,18 @@ def main():
         restored, _, _, _ = build_road_speed_probe(inputs, BackgroundBehavior, carla, actors['expert'])
         restore_road_membership(restored, road, mapping)
         restored._map, restored._lane_width_threshold, restored.debug = world.get_map(), 2.25, False
+        if args.lifecycle_road_adapter:
+            # The target tree is not run during journal replay. Restore its
+            # limited state only after the recorded boundary is reconstructed.
+            restored._tm = LifecycleTrafficManagerSink(tm, actors['traffic_new'])
+            target_node = ControlledLifecycleRoad()
+            target_node.attach(restored, {'traffic_new': actors['traffic_new']})
+            restore_lifecycle_road(target_node, lifecycle_snapshot)
+            if capture_lifecycle_road(target_node) != lifecycle_snapshot:
+                raise RuntimeError('restored lifecycle road state differs')
+            report['lifecycle_road_restored_exact'] = True
         restored._tm = (MultiTrafficManagerSink(tm, actors['traffic_new'], batch_aux) if args.batch_road_reactive
+                        else LifecycleTrafficManagerSink(tm, actors['traffic_new']) if args.lifecycle_road_adapter
                         else TrafficManagerSink(tm, actors['traffic_new']))
         if bridge is not None and not args.pdm_python:
             bridge_samples = []
@@ -934,7 +989,14 @@ def main():
                                      ((lambda index: vad_actions[index]) if agent is not None else None),
                                      (lambda before, after, requested, observed: replay_control_observations.append(
                                          observe_control(before, after, requested, observed))) if args.observe_ego_controls else None,
-                                     journal_replay=journal_replay)
+                                     journal_replay=journal_replay,
+                                     road_adapter=target_node if args.lifecycle_road_adapter else None)
+        if args.lifecycle_road_adapter:
+            source_road = [row['lifecycle_road'] for row in source_suffix]
+            replay_road = [row['lifecycle_road'] for row in replay_suffix]
+            report['lifecycle_road_continuation_exact'] = source_road == replay_road
+            if source_road != replay_road:
+                raise RuntimeError('lifecycle road continuation observations differ')
         if journal_replay is not None and journal_replay.index != comparison_suffix_ticks:
             raise RuntimeError('continuation journal replay ended early')
         if args.observe_ego_controls:

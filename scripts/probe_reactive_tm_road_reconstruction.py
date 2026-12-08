@@ -90,7 +90,7 @@ def configure_road(world, ego, traffic, tm):
 
 def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False,
                  after_tick=None, control_for_tick=None, observe_control=None, recorder=None,
-                 normalize_recorded_control=None, journal_replay=None):
+                 normalize_recorded_control=None, journal_replay=None, road_adapter=None):
     output = []
     for index in range(count):
         if recorder is not None:
@@ -105,8 +105,13 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
                 raise ValueError('continuation replay requires its own traffic-manager sink')
             journal_replay.begin_tick(index)
         behavior._tm.calls.clear()
-        behavior._update_road_actors()
-        behavior._set_actors_speed()
+        if road_adapter is None:
+            behavior._update_road_actors()
+            behavior._set_actors_speed()
+        else:
+            if extra_road_actor or journal_replay is not None or recorder is not None or road_adapter.background is not behavior:
+                raise ValueError('controlled road adapter requires its own single-actor continuation')
+            road_adapter.tick_once()
         if journal_replay is not None:
             journal_replay.finish_tick()
         if extra_road_actor:
@@ -120,7 +125,7 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
         else:
             if len(behavior._tm.calls) != 1:
                 raise RuntimeError('unexpected desired-speed commands')
-            desired_speed = behavior._tm.calls[0]
+            desired_speed = behavior._tm.calls[0][1] if road_adapter is not None else behavior._tm.calls[0]
         percentage = behavior._actors_speed_perc[actors['traffic']]
         if recorder is None:
             action = expert_control if control_for_tick is None else control_for_tick(index)
@@ -149,6 +154,8 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
                        'center_distance_m': sampled['center_distance_m'],
                        'provider': provider_by_label(actors), 'road_percentage': percentage,
                        'desired_speed': desired_speed}
+        if road_adapter is not None:
+            row['lifecycle_road'] = road_adapter.last
         if extra_actor is not None:
             from scripts.probe_provider_batch_reconstruction import sample as sample_batch_actor
             row['batch_aux'] = {'state': sample_batch_actor(extra_actor),
