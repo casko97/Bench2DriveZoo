@@ -34,11 +34,14 @@ class ControlledBoundaryBuffer:
         self.last_frame, self.last_time, self.episode_id = None, None, None
         self.lock = threading.RLock()
 
-    def add(self, boundary):
+    def _encode_candidate(self, boundary):
         value = validate_boundary(boundary)
         if value['schema'] != SCHEMA:
             raise ValueError('timed selection requires a timed boundary')
-        encoded = canonical_bytes(value)
+        return value, canonical_bytes(value)
+
+    def add(self, boundary):
+        value, encoded = self._encode_candidate(boundary)
         with self.lock:
             snapshot = self.world.get_snapshot()
             if (self.world.id != value['episode_id'] or snapshot.frame != value['frame'] or

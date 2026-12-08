@@ -2,6 +2,7 @@
 """Record a controlled root with background actor lifecycle and speed calls."""
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -34,6 +35,9 @@ from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_life
 from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
 from feedback_pipeline.controlled_root_continuation import require_matching_continuation
+from feedback_pipeline.controlled_root_journal_buffer import ControlledRootJournalBuffer, make_root_journal_candidate
+from feedback_pipeline.checkpoint_events import CheckpointEvents
+from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.running_scenario_triggerer import (capture_running_triggerer, restore_running_triggerer,
@@ -60,6 +64,9 @@ def main():
                         help='also reconstruct and tick the controlled root during prefix replay')
     parser.add_argument('--continue-live-root', action='store_true',
                         help='continue the replayed root instead of restoring a separate root at the boundary')
+    parser.add_argument('--synthetic-prefix-trigger', action='store_true',
+                        help='select a timed root journal candidate using a synthetic trigger')
+    parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0)
     args = parser.parse_args()
     if args.continue_live_root and not args.replay_live_root:
         parser.error('--continue-live-root requires --replay-live-root')
@@ -100,6 +107,14 @@ def main():
         board.__dict__.pop('ScenarioTimeout_feedback_controlled_timeout', None)
         GameTime.restart()
         recorder = mutation.MutationRecorder(world)
+        coordinator, trigger_adapter, trigger_backend, emitted, candidates = None, None, None, [], []
+        if args.synthetic_prefix_trigger:
+            from scripts.probe_feedback_checkpoint import SyntheticLaneEvent
+            trigger_backend = ControlledRootJournalBuffer(world, args.trigger_lookback_seconds)
+            coordinator = CheckpointEvents(world, trigger_backend, {}, emitted.append)
+            trigger_adapter = CarlaTriggerAdapter(str(args.output_dir / 'synthetic_triggers.jsonl'))
+            trigger_adapter.reset({'synthetic': True, 'scope': 'controlled root journal evidence'})
+            trigger_adapter.on_trigger = coordinator.trigger
         history = [{'brake': 1.0} for _ in range(40)] + [{'throttle': .4} for _ in range(20)]
         planned['frames'] += [{'events': [], 'control': action} for action in history[len(planned['frames']):]]
         for frame, action in zip(planned['frames'], history):
@@ -159,6 +174,43 @@ def main():
             root_observations.append({'tick': index + 1, 'root_status': root.status.name,
                                       'background': copy.deepcopy(background_node.last)})
             frames.append(sample(world, actors, catalog))
+            if coordinator is not None:
+                if index in (20, 30, 40, 50):
+                    partial_trace = recorder.export()
+                    partial_journal = project_lifecycle_speed(partial_trace, planned['actors'], planned['initial'],
+                        source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+                    snapshot = world.get_snapshot()
+                    candidate = trigger_backend.add(make_root_journal_candidate(episode_id=world.id,
+                        frame=snapshot.frame, elapsed_seconds=snapshot.timestamp.elapsed_seconds,
+                        journal=partial_journal, root_observations=root_observations))
+                    candidates.append({'tick': index + 1, 'frame': candidate.frame, 'sha256': candidate.sha256})
+                coordinator.observe(control)
+                if index == 54:
+                    snapshot = world.get_snapshot()
+                    trigger_adapter.benchmark_event(SyntheticLaneEvent(), 'updated', snapshot.frame,
+                                                    snapshot.timestamp.elapsed_seconds)
+        if coordinator is not None:
+            coordinator.close()
+            if len(emitted) != 1 or emitted[0].get('_checkpoint', {}).get('status') != 'captured':
+                raise RuntimeError('synthetic trigger did not select a root journal candidate')
+            event = emitted[0]
+            selected = event.pop('_checkpoint')
+            selected_bytes = selected.pop('recipe_bytes')
+            if hashlib.sha256(selected_bytes).hexdigest() != selected['sha256']:
+                raise RuntimeError('selected root journal candidate hash differs')
+            candidate = json.loads(selected_bytes)
+            matching = [item for item in candidates if item['frame'] == selected['frame'] and item['sha256'] == selected['sha256']]
+            if len(matching) != 1 or len(candidate['journal']['frames']) != matching[0]['tick']:
+                raise RuntimeError('selected root journal candidate does not match recorded candidates')
+            selected['status'] = 'selected'
+            event['_controlled_journal_candidate'] = selected
+            common.atomic_create(args.output_dir / 'selected_root_journal_candidate.json', candidate)
+            common.atomic_create(args.output_dir / 'synthetic_trigger_selection.json', event)
+            report.update(trigger_scope='synthetic callback selects controlled journal evidence, not a simulator checkpoint',
+                          trigger_frame=event['frame'], trigger_selected_frame=selected['frame'],
+                          trigger_selected_tick=matching[0]['tick'], trigger_requested_before_seconds=args.trigger_lookback_seconds,
+                          trigger_actual_before_seconds=selected['actual_before_seconds'], trigger_candidates=candidates,
+                          trigger_candidate_used_for_replay=False)
         trace = recorder.export()
         print('Capturing controlled root boundary', flush=True)
         journal = project_lifecycle_speed(trace, planned['actors'], planned['initial'], source_initial_ids,
