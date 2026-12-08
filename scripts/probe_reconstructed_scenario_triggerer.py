@@ -67,12 +67,18 @@ def make_criterion_tree(actor, scenario_name, route_variable):
 
 def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None,
                  timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None,
-                 running_triggerer=False, route_root=None, background_node=None):
+                 running_triggerer=False, route_root=None, background_node=None, root_before_step=False):
     rows = []
     boundary_frame = world.get_snapshot().frame
     for _ in range(count):
         if route_root is not None:
-            status = state = None  # The root ticks the triggerer after the world step below.
+            if root_before_step:
+                if route_root.status != py_trees.common.Status.RUNNING:
+                    raise RuntimeError('controlled route root stopped before continuation ended')
+                route_root.tick_once()
+                status, state = str(triggerer.status), capture_triggerer(triggerer, board)
+            else:
+                status = state = None  # The root ticks the triggerer after the world step below.
         elif running_triggerer:
             triggerer.tick_once()
             status = str(triggerer.status)
@@ -87,7 +93,7 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
             GameTime.on_carla_tick(world.get_snapshot().timestamp)
             if GameTime.get_frame() != world.get_snapshot().frame:
                 raise RuntimeError('GameTime frame does not match the sampled world frame')
-        if route_root is not None:
+        if route_root is not None and not root_before_step:
             if route_root.status != py_trees.common.Status.RUNNING:
                 raise RuntimeError('controlled route root stopped before continuation ended')
             route_root.tick_once()

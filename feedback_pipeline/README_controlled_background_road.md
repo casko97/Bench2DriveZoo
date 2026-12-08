@@ -45,3 +45,7 @@ inspect the report and comparisons.
 
 Run the controlled route-root probe on a dedicated checkpoint-enabled server
 with the existing flags plus `--background-road`.
+
+A later controlled experiment records these speed calls during the prefix;
+its different initialization and replay scope are described in
+[README_root_recorded_background_prefix.md](README_root_recorded_background_prefix.md).

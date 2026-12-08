@@ -10,7 +10,6 @@ def test_controlled_road_adapter_runs_only_attached_subset(monkeypatch):
     from feedback_pipeline import controlled_background_road as controlled
     from feedback_pipeline.controlled_background_road import (ControlledBackgroundRoad,
         capture_background_lifecycle, restore_background_lifecycle)
-    traffic = SimpleNamespace(id=7)
     monkeypatch.setattr(background_module.CarlaDataProvider, 'get_location', lambda actor: object())
     road = object.__new__(background_module.BackgroundBehavior)
     road._tm = SimpleNamespace(calls=[])
@@ -42,6 +41,7 @@ def test_controlled_road_adapter_runs_only_attached_subset(monkeypatch):
     assert calls == ['road', 'speed']
     assert source.last == {'status': 'RUNNING', 'desired_speed': 12.5, 'road_percentage': 50.0,
                            'lane_actor_counts': {'lane': 1}}
+    populated_snapshot = capture_background_lifecycle(source)
     target = ControlledBackgroundRoad()
     target.attach(road, traffic)
     with pytest.raises(ValueError, match='snapshot'):
@@ -55,3 +55,7 @@ def test_controlled_road_adapter_runs_only_attached_subset(monkeypatch):
     restore_background_lifecycle(target, snapshot)
     target.tick_once()
     assert target.last == source.last
+    second = ControlledBackgroundRoad()
+    second.attach(road, traffic)
+    restore_background_lifecycle(second, populated_snapshot)
+    assert second.last == source.last
