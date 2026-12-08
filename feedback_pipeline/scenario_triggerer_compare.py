@@ -35,3 +35,22 @@ def summarize_drive_distance(source, restored):
                                                for a, b in zip(source, restored)),
             'drive_distance_first_success_frame': first_success(source),
             'restored_drive_distance_first_success_frame': first_success(restored)}
+
+
+def summarize_scenario_timeout(source, restored):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    def semantic(row):
+        return {key: value for key, value in row['scenario_timeout'].items() if key != 'elapsed_seconds'}
+    def first_success(rows):
+        return next((index for index, row in enumerate(rows) if row['scenario_timeout']['status'] == 'SUCCESS'), None)
+    errors = []
+    for left, right in zip(source, restored):
+        values = (left['scenario_timeout']['elapsed_seconds'], right['scenario_timeout']['elapsed_seconds'])
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+            raise ValueError('timeout elapsed times must be finite')
+        errors.append(abs(values[0] - values[1]))
+    return {'timeout_semantic_equal_frames': sum(semantic(a) == semantic(b) for a, b in zip(source, restored)),
+            'max_timeout_elapsed_error_seconds': max(errors),
+            'timeout_first_success_frame': first_success(source),
+            'restored_timeout_first_success_frame': first_success(restored)}

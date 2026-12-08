@@ -15,11 +15,16 @@ import checkpoint_tm_prefix_reconstruction as prefix
 from checkpoint_tm_reactive_probe import record_step
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTriggerer
+from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTimeout
 from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance
+from srunner.scenariomanager.timer import GameTime
+from feedback_pipeline.controlled_scenario_parallel import capture_running_parallel, restore_running_parallel
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
+from feedback_pipeline.scenario_timeout_checkpoint import capture_scenario_timeout, restore_scenario_timeout
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.scenario_triggerer_checkpoint import capture_triggerer, restore_triggerer
-from feedback_pipeline.scenario_triggerer_compare import summarize_continuations, summarize_drive_distance
+from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
+                                                           summarize_scenario_timeout)
 from scripts.probe_reactive_tm_road_reconstruction import reset_provider, provider_by_label
 
 
@@ -37,7 +42,7 @@ def make_route(world, actor):
     return [(waypoint.transform, None) for waypoint in waypoints]
 
 
-def continuation(client, world, actors, triggerer, board, count, distance_node=None):
+def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None, timeout_node=None):
     rows = []
     for _ in range(count):
         status = str(triggerer.update())
@@ -45,15 +50,26 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
         provider = provider_by_label(actors)
         physics = record_step(client, world, actors, {'throttle': 0.4})
         CarlaDataProvider.on_carla_tick()
+        if timeout_node is not None:
+            GameTime.on_carla_tick(world.get_snapshot().timestamp)
         row = {'triggerer_status': status, 'triggerer_state': state,
                'provider': provider, 'physics': physics}
         if distance_node is not None:
-            if distance_node.status == py_trees.common.Status.RUNNING:
+            if condition_tree is not None and condition_tree.status == py_trees.common.Status.RUNNING:
+                condition_tree.tick_once()
+            elif condition_tree is None and distance_node.status == py_trees.common.Status.RUNNING:
                 distance_node.tick_once()
             location = distance_node._location
             row['drive_distance'] = {'status': distance_node.status.name,
                 'distance': distance_node._distance,
                 'previous_location': [location.x, location.y, location.z] if location is not None else None}
+        if timeout_node is not None:
+            timeout_key = 'ScenarioTimeout_' + timeout_node._scenario_name
+            row['scenario_timeout'] = {'tree_status': condition_tree.status.name,
+                'status': timeout_node.status.name, 'elapsed_seconds': GameTime.get_time() - timeout_node._start_time,
+                'scenario_timeout': timeout_node._scenario_timeout, 'terminated': timeout_node._terminated,
+                'blocked_switch': board.get('AC_SwitchActorBlockedTest'),
+                'timeout_flag_present': timeout_key in board.__dict__, 'timeout_flag': board.get(timeout_key)}
         rows.append(row)
     return rows
 
@@ -67,9 +83,13 @@ def main():
     parser.add_argument('--suffix-frames', type=int, default=80)
     parser.add_argument('--drive-distance', action='store_true',
                         help='also restore a running DriveDistance node with a moving prefix')
+    parser.add_argument('--scenario-timeout', action='store_true',
+                        help='also restore a running timeout and two-child parallel tree')
     args = parser.parse_args()
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
+    if args.scenario_timeout and not args.drive_distance:
+        raise ValueError('scenario timeout requires --drive-distance')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
@@ -84,7 +104,11 @@ def main():
     try:
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 17)
         initial_weather = common.get_weather(world)
-        source_distance = None
+        source_distance = source_timeout = source_tree = None
+        board = py_trees.blackboard.Blackboard()
+        if args.scenario_timeout:
+            GameTime.restart()
+            board.__dict__.pop('ScenarioTimeout_feedback_controlled_timeout', None)
         if args.drive_distance:
             reset_provider(world, actors)
             CarlaDataProvider._map = world.get_map()
@@ -94,11 +118,21 @@ def main():
             record_step(client, world, actors, action)
             if args.drive_distance:
                 CarlaDataProvider.on_carla_tick()
+                if args.scenario_timeout:
+                    GameTime.on_carla_tick(world.get_snapshot().timestamp)
                 # The actor's initial proxy location can be stale until the
                 # first tick. Start the condition only after the cache refresh.
                 if source_distance is None:
                     source_distance = DriveDistance(actors['expert'], 5.0)
-                source_distance.tick_once()
+                    if args.scenario_timeout:
+                        source_timeout = ScenarioTimeout(4.12, 'feedback_controlled_timeout')
+                        source_tree = py_trees.composites.Parallel(
+                            'controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
+                        source_tree.add_children([source_distance, source_timeout])
+                if source_tree is not None:
+                    source_tree.tick_once()
+                else:
+                    source_distance.tick_once()
         reset_provider(world, actors)
         CarlaDataProvider._map = world.get_map()
         CarlaDataProvider.on_carla_tick()
@@ -107,7 +141,6 @@ def main():
         names = ['feedback_reconstructed_trigger_a', 'feedback_reconstructed_trigger_b',
                  'feedback_reconstructed_trigger_c']
         registry = [(name, route[index][0].location) for name, index in zip(names, (0, 2, 4))]
-        board = py_trees.blackboard.Blackboard()
         for name in names:
             board.set(name, False)
         source = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
@@ -120,6 +153,8 @@ def main():
             report['prefix_distance_observation'] = {'status': source_distance.status.name,
                 'distance': source_distance._distance, 'target_distance': source_distance._target_distance}
         distance_snapshot = capture_drive_distance(source_distance) if source_distance is not None else None
+        timeout_snapshot = capture_scenario_timeout(source_timeout, board) if source_timeout is not None else None
+        parallel_snapshot = capture_running_parallel(source_tree) if source_tree is not None else None
         if distance_snapshot is not None and distance_snapshot['accumulated_distance'] <= 1e-6:
             raise RuntimeError('DriveDistance prefix did not produce movement')
         cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
@@ -128,7 +163,8 @@ def main():
         live.capture_reactive_traffic(client, world, tm, actors, guard, specs, 17, history, initial_weather, recipe_path)
         if world.get_snapshot().frame != frame:
             raise RuntimeError('world advanced during capture')
-        original = continuation(client, world, actors, source, board, args.suffix_frames, source_distance)
+        original = continuation(client, world, actors, source, board, args.suffix_frames,
+                                source_distance, source_tree, source_timeout)
         fixed_props.validate_current(world, guard)
         prefix.close(tm, actors, args.tm_port)
         actors, tm = {}, None
@@ -144,13 +180,29 @@ def main():
         if distance_snapshot is not None:
             target_distance = DriveDistance(actors['expert'], distance_snapshot['target_distance'])
             restore_drive_distance(target_distance, distance_snapshot, carla.Location)
-        reconstructed = continuation(client, world, actors, target, board, args.suffix_frames, target_distance)
+        target_tree = target_timeout = None
+        target_game_time = None
+        if timeout_snapshot is not None:
+            GameTime.restart()
+            GameTime.on_carla_tick(world.get_snapshot().timestamp)
+            target_game_time = GameTime.get_time()
+            target_timeout = ScenarioTimeout(timeout_snapshot['duration'], timeout_snapshot['scenario_name'])
+            restore_scenario_timeout(target_timeout, board, timeout_snapshot)
+            target_tree = py_trees.composites.Parallel('controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
+            target_tree.add_children([target_distance, target_timeout])
+            restore_running_parallel(target_tree, parallel_snapshot)
+        reconstructed = continuation(client, world, actors, target, board, args.suffix_frames,
+                                     target_distance, target_tree, target_timeout)
         summary = summarize_continuations(original, reconstructed, names)
         if distance_snapshot is not None:
             summary.update(summarize_drive_distance(original, reconstructed))
+        if timeout_snapshot is not None:
+            summary.update(summarize_scenario_timeout(original, reconstructed))
         report.update(source_actor_ids=source_ids, reconstructed_actor_ids=target_ids,
                       tm_boundary_verified_by_backend=True, triggerer_snapshot=triggerer_snapshot,
                       drive_distance_snapshot=distance_snapshot,
+                      scenario_timeout_snapshot=timeout_snapshot, controlled_parallel_snapshot=parallel_snapshot,
+                      restored_game_time_at_boundary=target_game_time,
                       source=original, reconstructed=reconstructed, summary=summary)
         print(json.dumps(summary, indent=2))
     except Exception as exc:

@@ -1,7 +1,8 @@
 import copy
 import pytest
 
-from feedback_pipeline.scenario_triggerer_compare import summarize_continuations, summarize_drive_distance
+from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
+                                                           summarize_scenario_timeout)
 
 
 def row(x, triggered):
@@ -41,3 +42,18 @@ def test_distance_comparison_reports_different_completion_frames():
                       'restored_drive_distance_first_success_frame': None}
     with pytest.raises(ValueError, match='nonempty'):
         summarize_drive_distance([], [])
+
+
+def test_timeout_comparison_separates_elapsed_error_from_termination_difference():
+    source = [{'scenario_timeout': {'status': 'RUNNING', 'elapsed_seconds': 1.0, 'flag': False}},
+              {'scenario_timeout': {'status': 'SUCCESS', 'elapsed_seconds': 2.0, 'flag': True}}]
+    restored = [{'scenario_timeout': {'status': 'RUNNING', 'elapsed_seconds': 1.1, 'flag': False}},
+                {'scenario_timeout': {'status': 'RUNNING', 'elapsed_seconds': 2.0, 'flag': False}}]
+    result = summarize_scenario_timeout(source, restored)
+    assert result['timeout_semantic_equal_frames'] == 1
+    assert result['max_timeout_elapsed_error_seconds'] == pytest.approx(.1)
+    assert result['timeout_first_success_frame'] == 1
+    assert result['restored_timeout_first_success_frame'] is None
+    restored[0]['scenario_timeout']['elapsed_seconds'] = float('nan')
+    with pytest.raises(ValueError, match='finite'):
+        summarize_scenario_timeout(source, restored)
