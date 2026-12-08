@@ -2,7 +2,7 @@ import copy
 import pytest
 
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
-                                                           summarize_scenario_timeout)
+                                                           summarize_scenario_timeout, summarize_timeout_criterion)
 
 
 def row(x, triggered):
@@ -57,3 +57,15 @@ def test_timeout_comparison_separates_elapsed_error_from_termination_difference(
     restored[0]['scenario_timeout']['elapsed_seconds'] = float('nan')
     with pytest.raises(ValueError, match='finite'):
         summarize_scenario_timeout(source, restored)
+
+
+def test_criterion_comparison_uses_relative_event_frames():
+    source = [{'timeout_criterion': {'status': 'FAILURE', 'events': [{'frame': 123, 'relative_frame': 23,
+                                                                      'type': 'SCENARIO_TIMEOUT'}]}}]
+    target = [{'timeout_criterion': {'status': 'FAILURE', 'events': [{'frame': 623, 'relative_frame': 23,
+                                                                      'type': 'SCENARIO_TIMEOUT'}]}}]
+    result = summarize_timeout_criterion(source, target)
+    assert result['criterion_semantic_equal_frames'] == 1
+    assert result['source_events'][0]['frame'] == 123 and result['restored_events'][0]['frame'] == 623
+    target[0]['timeout_criterion']['events'][0]['relative_frame'] = 24
+    assert summarize_timeout_criterion(source, target)['criterion_semantic_equal_frames'] == 0

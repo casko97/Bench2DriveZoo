@@ -54,3 +54,20 @@ def summarize_scenario_timeout(source, restored):
             'max_timeout_elapsed_error_seconds': max(errors),
             'timeout_first_success_frame': first_success(source),
             'restored_timeout_first_success_frame': first_success(restored)}
+
+
+def summarize_timeout_criterion(source, restored):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    def semantic(row):
+        criterion = row['timeout_criterion']
+        return {**{key: value for key, value in criterion.items() if key != 'events'},
+                'events': [{key: value for key, value in event.items() if key != 'frame'}
+                           for event in criterion['events']]}
+    def first_event(rows):
+        return next((index for index, row in enumerate(rows) if row['timeout_criterion']['events']), None)
+    return {'criterion_semantic_equal_frames': sum(semantic(a) == semantic(b) for a, b in zip(source, restored)),
+            'criterion_first_event_frame': first_event(source),
+            'restored_criterion_first_event_frame': first_event(restored),
+            'source_events': source[-1]['timeout_criterion']['events'],
+            'restored_events': restored[-1]['timeout_criterion']['events']}
