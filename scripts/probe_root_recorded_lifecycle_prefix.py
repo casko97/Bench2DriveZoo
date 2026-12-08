@@ -36,8 +36,9 @@ from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_l
 from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
 from feedback_pipeline.controlled_root_continuation import require_matching_continuation
 from feedback_pipeline.controlled_root_journal_buffer import (ControlledRootJournalBuffer, make_root_journal_candidate,
-                                                              validate_root_journal_candidate, BOUNDARY_SCHEMA)
+                                                              validate_root_journal_candidate, BOOTSTRAP_SCHEMA)
 from feedback_pipeline.controlled_reactive_boundary import canonical_bytes
+from feedback_pipeline.controlled_root_bootstrap import make_bootstrap, restore_route
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
@@ -199,9 +200,12 @@ def main():
                     snapshot = world.get_snapshot()
                     boundary_state = {'sample': frames[-1], 'root_snapshots': capture_semantic_root_snapshots(
                         root, triggerer, distance, timeout, parallel, sequence, board, criterion_route)}
+                    bootstrap = make_bootstrap(map_name='Town02', tm_seed=0, weather=weather, fixed_props=source_props,
+                        identity=identity, actor_attributes=attributes, route=route, registry=registry)
                     candidate = trigger_backend.add(make_root_journal_candidate(episode_id=world.id,
                         frame=snapshot.frame, elapsed_seconds=snapshot.timestamp.elapsed_seconds,
-                        journal=partial_journal, root_observations=root_observations, boundary_state=boundary_state))
+                        journal=partial_journal, root_observations=root_observations, boundary_state=boundary_state,
+                        bootstrap=bootstrap))
                     candidates.append({'tick': index + 1, 'frame': candidate.frame, 'sha256': candidate.sha256})
                 coordinator.observe(control)
                 if index == 54:
@@ -269,11 +273,40 @@ def main():
         prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog))
         actors, tm = {}, None
 
+        if args.replay_selected_boundary:
+            selected_candidate = validate_root_journal_candidate(json.loads(
+                (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
+            selected_tick = len(selected_candidate['journal']['frames'])
+            expected_candidate_journal = copy.deepcopy(journal)
+            expected_candidate_journal['frames'] = expected_candidate_journal['frames'][:selected_tick]
+            if (selected_candidate['schema'] != BOOTSTRAP_SCHEMA or
+                    hashlib.sha256(canonical_bytes(selected_candidate)).hexdigest() != selected['sha256'] or
+                    selected_candidate['journal'] != expected_candidate_journal or
+                    selected_candidate['root_observations'] != root_observations[:selected_tick] or
+                    not 1 <= selected_tick < len(journal['frames'])):
+                raise RuntimeError('selected candidate does not match the recorded controlled prefix')
+            bootstrap = selected_candidate['bootstrap']
+            route, registry = restore_route(bootstrap, lambda point: carla.Transform(
+                carla.Location(x=point['x'], y=point['y'], z=point['z']),
+                carla.Rotation(pitch=point['pitch'], yaw=point['yaw'], roll=point['roll'])))
+            if [name for name, _ in registry] != names:
+                raise RuntimeError('saved trigger registry differs from the controlled route')
+            weather, source_props, identity, attributes = (bootstrap['weather'], bootstrap['fixed_props'],
+                                                          bootstrap['identity'], bootstrap['actor_attributes'])
+            planned['actors'], planned['initial'], planned['tm_config'] = (selected_candidate['journal']['actors'],
+                selected_candidate['journal']['initial'], selected_candidate['journal']['tm_config'])
+            declared = {'actors': planned['actors'], 'initial': planned['initial'], 'tm_config': planned['tm_config'],
+                        'frames': [{'events': frame['events'], 'control': frame['control']}
+                                   for frame in selected_candidate['journal']['frames']]}
+            catalog, _ = lifecycle.validate_journal(declared, bootstrap['map'])
+            report.update(selected_bootstrap_reloaded=True, selected_bootstrap_route_points=len(route))
         initial_specs = [spec for spec in planned['actors'] if spec['id'] in planned['initial']]
         initial_config = {label: planned['tm_config'][label] for label in planned['initial'] if label != 'expert'}
-        world, guard, _, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0, initial_specs, weather, initial_config)
+        target_map = bootstrap['map'] if args.replay_selected_boundary else 'Town02'
+        target_seed = bootstrap['tm_seed'] if args.replay_selected_boundary else 0
+        world, guard, _, actors, tm = prefix.setup(client, target_map, args.tm_port, target_seed, initial_specs, weather, initial_config)
         if (world.id == source_episode or fixed_props.canonical(guard['records']) != source_props or
-                common.fingerprint('Town02') != identity):
+                common.fingerprint(target_map) != identity):
             raise RuntimeError('fresh episode, selected assets, fixed props or actor attributes differ')
         target_initial_ids = {name: actor.id for name, actor in actors.items()}
         target_attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
@@ -283,17 +316,6 @@ def main():
         replay_frames, replay_root_observations = [], []
         live_root = live_sink = None
         if args.replay_selected_boundary:
-            selected_candidate = validate_root_journal_candidate(json.loads(
-                (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
-            selected_tick = len(selected_candidate['journal']['frames'])
-            expected_candidate_journal = copy.deepcopy(journal)
-            expected_candidate_journal['frames'] = expected_candidate_journal['frames'][:selected_tick]
-            if (selected_candidate['schema'] != BOUNDARY_SCHEMA or
-                    hashlib.sha256(canonical_bytes(selected_candidate)).hexdigest() != selected['sha256'] or
-                    selected_candidate['journal'] != expected_candidate_journal or
-                    selected_candidate['root_observations'] != root_observations[:selected_tick] or
-                    not 1 <= selected_tick < len(journal['frames'])):
-                raise RuntimeError('selected candidate does not match the recorded controlled prefix')
             replay_plan = selected_candidate['journal']['frames'] + journal['frames'][selected_tick:]
         else:
             selected_tick = None

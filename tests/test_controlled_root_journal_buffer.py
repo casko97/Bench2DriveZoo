@@ -73,3 +73,31 @@ def test_boundary_candidate_preserves_sample_and_root_snapshots():
     del enriched['boundary_state']['root_snapshots']['timeout']
     with pytest.raises(ValueError, match='boundary observations'):
         validate_root_journal_candidate(enriched)
+
+
+def test_candidate_rejects_bootstrap_without_boundary_observations():
+    world = World()
+    legacy = candidate(world)
+    with pytest.raises(ValueError, match='requires boundary'):
+        make_root_journal_candidate(episode_id=world.id, frame=world.frame,
+            elapsed_seconds=world.get_snapshot().timestamp.elapsed_seconds, journal=legacy['journal'],
+            root_observations=legacy['root_observations'], bootstrap={})
+
+
+def test_candidate_checks_bootstrap_actor_catalog():
+    world = World()
+    legacy = candidate(world)
+    legacy['journal']['actors'] = [{'id': name} for name in ('expert', 'traffic', 'traffic_new')]
+    state = {'sample': {'provider': {}, 'boundary': {}, 'vehicle_lights': {}}, 'root_snapshots': {key: {} for key in
+        ('triggerer', 'distance', 'timeout', 'parallel', 'sequence', 'criterion', 'root')}}
+    bootstrap = {'schema': 'controlled-root-bootstrap-v1', 'map': 'Town02', 'tm_seed': 0, 'weather': {},
+        'fixed_props': [], 'identity': {}, 'actor_attributes': {name: {} for name in ('expert', 'traffic', 'traffic_new')},
+        'route': [{'x': float(i), 'y': 0., 'z': 0., 'pitch': 0., 'yaw': 0., 'roll': 0.} for i in range(13)],
+        'registry': [{'name': name, 'route_index': i} for i, name in enumerate(('a', 'b', 'c'))]}
+    value = make_root_journal_candidate(episode_id=world.id, frame=world.frame,
+        elapsed_seconds=world.get_snapshot().timestamp.elapsed_seconds, journal=legacy['journal'],
+        root_observations=legacy['root_observations'], boundary_state=state, bootstrap=bootstrap)
+    assert value['schema'] == 'controlled-root-journal-candidate-v3'
+    value['bootstrap']['actor_attributes']['extra'] = {}
+    with pytest.raises(ValueError):
+        validate_root_journal_candidate(value)
