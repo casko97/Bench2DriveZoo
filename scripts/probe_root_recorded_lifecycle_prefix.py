@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Record a controlled root with background actor lifecycle and speed calls."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import carla
+import py_trees
+import checkpoint_fixed_props as fixed_props
+import checkpoint_scenario_bundle as common
+import checkpoint_tm_mutation_recorder as mutation
+import checkpoint_tm_lifecycle_experiment as lifecycle
+import checkpoint_tm_prefix_reconstruction as prefix
+from probe_checkpoint_tm_lifecycle import build_journal
+from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
+from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTriggerer, ScenarioTimeout
+from srunner.scenariomanager.scenarioatomics.atomic_criteria import ScenarioTimeoutTest
+from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance
+from srunner.scenariomanager.timer import GameTime
+from srunner.scenarios.background_activity import BackgroundBehavior
+from feedback_pipeline.background_road_membership_probe import capture_road_membership, restore_road_membership
+from feedback_pipeline.background_road_speed_probe import capture_road_speed_inputs, build_road_speed_probe
+from feedback_pipeline.controlled_lifecycle_road import (ControlledLifecycleRoad, capture_lifecycle_road,
+                                                         restore_lifecycle_road)
+from feedback_pipeline.controlled_route_root import (build_controlled_route_root, capture_controlled_route_root,
+                                                     restore_controlled_route_root)
+from feedback_pipeline.controlled_scenario_parallel import capture_running_parallel, restore_running_parallel
+from feedback_pipeline.controlled_scenario_sequence import (build_scenario_sequence, capture_scenario_sequence,
+                                                             restore_scenario_sequence)
+from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
+from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
+from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
+from feedback_pipeline.running_scenario_triggerer import (capture_running_triggerer, restore_running_triggerer,
+                                                            validate_triggerer_environment)
+from feedback_pipeline.scenario_timeout_checkpoint import capture_scenario_timeout, restore_scenario_timeout
+from feedback_pipeline.scenario_timeout_criterion import capture_timeout_criterion, restore_timeout_criterion
+from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start,
+    summarize_route_root)
+from scripts.probe_reactive_tm_road_reconstruction import configure_road, reset_provider
+from scripts.probe_recorded_tm_lifecycle_speed_prefix import (RecordedTrafficManager, LifecycleTrafficManagerSink,
+    sample, sync_provider_actors)
+from scripts.probe_reconstructed_scenario_triggerer import continuation, make_route
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--tm-port', type=int, required=True)
+    parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
+    parser.add_argument('--suffix-frames', type=int, default=80)
+    args = parser.parse_args()
+    if not 1 <= args.suffix_frames <= 100:
+        raise ValueError('suffix frames must be between 1 and 100')
+    args.output_dir.mkdir(parents=True, exist_ok=False)
+    client = carla.Client('127.0.0.1', args.port)
+    client.set_timeout(360)
+    original_settings = client.get_world().get_settings()
+    actors, tm, catalog = {}, None, None
+    report = {'scope': 'controlled root and recorded lifecycle-speed prefix; not a benchmark checkpoint', 'failure': None,
+        'limitations': ['only explicitly routed lifecycle, desired-speed and expert-control operations are recorded',
+            'root and background road subset are manually assembled; no dynamic scenario worker',
+            'actor lifecycle, provider registration and road membership are manually synchronized',
+            'first prefix tick has no road speed command; background is attached after provider refresh',
+            'route and trigger registry are reused; the target tree is restored rather than replayed during prefix',
+            'no full background update, other TM operations, sensors, VAD/PDM or collision validation',
+            'matching sampled observations do not prove hidden simulator or TM state equality']}
+    try:
+        world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0)
+        source_episode, weather = world.id, common.get_weather(world)
+        source_props, identity = fixed_props.canonical(guard['records']), common.fingerprint('Town02')
+        attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
+        planned = build_journal(world, specs, close_following=True)
+        catalog, _ = lifecycle.validate_journal(planned)
+        source_initial_ids = {name: actors[name].id for name in planned['initial']}
+        reset_provider(world, actors)
+        CarlaDataProvider._map = world.get_map()
+        board = py_trees.blackboard.Blackboard()
+        board.__dict__.pop('ScenarioTimeout_feedback_controlled_timeout', None)
+        GameTime.restart()
+        recorder = mutation.MutationRecorder(world)
+        history = [{'brake': 1.0} for _ in range(40)] + [{'throttle': .4} for _ in range(20)]
+        planned['frames'] += [{'events': [], 'control': action} for action in history[len(planned['frames']):]]
+        for frame, action in zip(planned['frames'], history):
+            frame['control'] = action
+        frames, root, start_evidence = [], None, None
+        criterion_route = 'feedback_controlled_scenario_active'
+        for index, control in enumerate(history):
+            print('Source prefix tick {}'.format(index + 1), flush=True)
+            recorder.begin_tick(control)
+            before_actors = dict(actors)
+            lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, planned['tm_config'],
+                                   planned['frames'][index]['events'], recorder.invoke)
+            sync_provider_actors(before_actors, actors)
+            for name, actor in actors.items():
+                attributes.setdefault(name, dict(actor.attributes))
+            if root is not None:
+                active = {name: actors[name] for name in lifecycle.active_traffic(actors, catalog)}
+                road._tm.actors = actors
+                road._road_dict['probe-lane'].actors = list(active.values())
+                road._actors_speed_perc = {actor: road._actors_speed_perc.get(actor, 50.) for actor in active.values()}
+                if list(background_node.actors.items()) != list(active.items()):
+                    background_node.replace_actors(active)
+                root.tick_once()
+            recorder.apply_control_and_tick(client, actors['expert'])
+            CarlaDataProvider.on_carla_tick()
+            GameTime.on_carla_tick(world.get_snapshot().timestamp)
+            if GameTime.get_frame() != world.get_snapshot().frame:
+                raise RuntimeError('GameTime frame does not match the sampled world frame')
+            if index == 0:
+                distance = DriveDistance(actors['expert'], 5.0)
+                timeout = ScenarioTimeout(4.12, 'feedback_controlled_timeout')
+                parallel = py_trees.composites.Parallel('controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
+                parallel.add_children([distance, timeout])
+                sequence = build_scenario_sequence(parallel, criterion_route)
+                route = make_route(world, actors['expert'])
+                names = [criterion_route, 'feedback_reconstructed_trigger_b', 'feedback_reconstructed_trigger_c']
+                registry = [(name, route[position][0].location) for name, position in zip(names, (0, 2, 4))]
+                for name in names[1:]:
+                    board.set(name, False)
+                triggerer = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+                validate_triggerer_environment(triggerer, board)
+                criterion = ScenarioTimeoutTest(actors['expert'], 'feedback_controlled_timeout')
+                background_node = ControlledLifecycleRoad()
+                root = build_controlled_route_root(triggerer, sequence, criterion, criterion_route, background_node)
+                criterion_tree = root.children[1].children[1]
+                before = board.get(criterion_route)
+                root.tick_once()  # Background is still inert; no unrecorded TM call occurs.
+                start_evidence = {'frame': world.get_snapshot().frame, 'flag_before': before,
+                    'flag_after': board.get(criterion_route), 'triggerer_status': triggerer.status.name,
+                    'triggered_scenarios': list(triggerer._triggered_scenarios),
+                    'sequence_status': sequence.status.name, 'start_waiter_status': sequence.children[0].status.name}
+                if before is not False or board.get(criterion_route) is not True or criterion_route not in triggerer._triggered_scenarios:
+                    raise RuntimeError('triggerer did not start the controlled scenario')
+                road = configure_road(world, actors['expert'], actors['traffic'], tm)
+                road._tm = RecordedTrafficManager(recorder, tm, actors)
+                background_node.attach(road, {'traffic': actors['traffic']})
+            frames.append(sample(world, actors, catalog))
+        trace = recorder.export()
+        print('Capturing controlled root boundary', flush=True)
+        journal = project_lifecycle_speed(trace, planned['actors'], planned['initial'], source_initial_ids,
+                                          planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+        common.atomic_create(args.output_dir / 'source_observations.json', trace)
+        common.atomic_create(args.output_dir / 'projected_journal.json', journal)
+        if len(journal['frames']) != 60 or sum(len(frame['events']) for frame in journal['frames']) != 2:
+            raise RuntimeError('expected 60 controlled ticks and two lifecycle events')
+        source_ids = {name: actor.id for name, actor in actors.items()}
+        lifecycle_snapshot = capture_running_triggerer(triggerer, board)
+        distance_snapshot = capture_drive_distance(distance)
+        timeout_snapshot = capture_scenario_timeout(timeout, board)
+        parallel_snapshot = capture_running_parallel(parallel)
+        sequence_snapshot = capture_scenario_sequence(sequence, board, criterion_route)
+        criterion_snapshot = capture_timeout_criterion(criterion_tree, board, criterion_route)
+        root_snapshot = capture_controlled_route_root(root, board, criterion_route)
+        cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
+        location = CarlaDataProvider.get_location(actors['traffic_new'])
+        background_snapshot = json.loads(json.dumps({'lifecycle': capture_lifecycle_road(background_node),
+            'membership': capture_road_membership(road),
+            'inputs': capture_road_speed_inputs(road, actors['traffic_new'], location, 1.0,
+                                                CarlaDataProvider.get_velocity(actors['expert']))}, allow_nan=False))
+        if distance_snapshot['accumulated_distance'] <= 1e-6:
+            raise RuntimeError('controlled prefix did not move the distance-condition actor')
+        road._tm = LifecycleTrafficManagerSink(tm, actors['traffic_new'])
+        continuation_actors = {'expert': actors['expert'], 'traffic': actors['traffic_new']}
+        original = continuation(client, world, continuation_actors, triggerer, board, args.suffix_frames,
+            distance, parallel, timeout, criterion_tree, criterion, criterion_route, sequence,
+            True, root, background_node, root_before_step=True)
+        fixed_props.validate_current(world, guard)
+        print('Reconstructing recorded prefix', flush=True)
+        prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog))
+        actors, tm = {}, None
+
+        initial_specs = [spec for spec in planned['actors'] if spec['id'] in planned['initial']]
+        initial_config = {label: planned['tm_config'][label] for label in planned['initial'] if label != 'expert'}
+        world, guard, _, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 0, initial_specs, weather, initial_config)
+        if (world.id == source_episode or fixed_props.canonical(guard['records']) != source_props or
+                common.fingerprint('Town02') != identity):
+            raise RuntimeError('fresh episode, selected assets, fixed props or actor attributes differ')
+        target_initial_ids = {name: actor.id for name, actor in actors.items()}
+        target_attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
+        reset_provider(world, actors)
+        CarlaDataProvider._map = world.get_map()
+        replay_recorder = mutation.MutationRecorder(world)
+        replay_frames = []
+        for item in journal['frames']:
+            print('Replay prefix tick {}'.format(len(replay_frames) + 1), flush=True)
+            replay_recorder.begin_tick(item['control'])
+            before_actors = dict(actors)
+            lifecycle.apply_events(world, actors, tm, args.tm_port, catalog, planned['tm_config'],
+                                   item['events'], replay_recorder.invoke)
+            sync_provider_actors(before_actors, actors)
+            for name, actor in actors.items():
+                target_attributes.setdefault(name, dict(actor.attributes))
+            for update in item['speed_updates']:
+                actor, value = actors[update['label']], update['speed']
+                replay_recorder.invoke('set_desired_speed', update['label'], {'actor_id': actor.id, 'speed': value},
+                                       lambda: tm.set_desired_speed(actor, value))
+            replay_recorder.apply_control_and_tick(client, actors['expert'])
+            CarlaDataProvider.on_carla_tick()
+            replay_frames.append(sample(world, actors, catalog))
+        replay_trace = replay_recorder.export()
+        common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
+        replay_journal = project_lifecycle_speed(replay_trace, planned['actors'], planned['initial'], target_initial_ids,
+                                                  planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+        if replay_journal != journal or target_attributes != attributes:
+            raise RuntimeError('replayed operations do not match projected journal')
+        mismatch = next((i + 1 for i, (a, b) in enumerate(zip(frames, replay_frames)) if a != b), None)
+        report['prefix_first_difference'] = mismatch
+        if mismatch is not None:
+            report.update(first_prefix_source=frames[mismatch - 1], first_prefix_reconstructed=replay_frames[mismatch - 1])
+            raise RuntimeError('recorded prefix observations differ')
+
+        target_ids = {name: actor.id for name, actor in actors.items()}
+        mapping = {source_ids[name]: actors[name] for name in source_ids}
+        restore_provider_cache(CarlaDataProvider, cache, mapping, carla)
+        target_triggerer = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
+        restore_running_triggerer(target_triggerer, board, lifecycle_snapshot)
+        target_distance = DriveDistance(actors['expert'], distance_snapshot['target_distance'])
+        restore_drive_distance(target_distance, distance_snapshot, carla.Location)
+        GameTime.restart()
+        GameTime.on_carla_tick(world.get_snapshot().timestamp)
+        target_clock = GameTime.get_time()
+        target_timeout = ScenarioTimeout(timeout_snapshot['duration'], timeout_snapshot['scenario_name'])
+        restore_scenario_timeout(target_timeout, board, timeout_snapshot)
+        target_parallel = py_trees.composites.Parallel('controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
+        target_parallel.add_children([target_distance, target_timeout])
+        restore_running_parallel(target_parallel, parallel_snapshot)
+        target_sequence = build_scenario_sequence(target_parallel, criterion_route)
+        target_road, _, _, _ = build_road_speed_probe(background_snapshot['inputs'], BackgroundBehavior, carla, actors['expert'])
+        restore_road_membership(target_road, background_snapshot['membership'], mapping)
+        target_road._map, target_road._lane_width_threshold, target_road.debug = world.get_map(), 2.25, False
+        target_road._tm = LifecycleTrafficManagerSink(tm, actors['traffic_new'])
+        target_background = ControlledLifecycleRoad()
+        target_background.attach(target_road, {'traffic_new': actors['traffic_new']})
+        restore_lifecycle_road(target_background, background_snapshot['lifecycle'])
+        target_criterion = ScenarioTimeoutTest(actors['expert'], criterion_snapshot['scenario_name'])
+        target_root = build_controlled_route_root(target_triggerer, target_sequence, target_criterion,
+                                                   criterion_route, target_background)
+        target_criterion_tree = target_root.children[1].children[1]
+        restore_timeout_criterion(target_criterion_tree, board, criterion_snapshot)
+        restore_scenario_sequence(target_sequence, board, sequence_snapshot)
+        restore_controlled_route_root(target_root, board, root_snapshot)
+        if capture_running_triggerer(target_triggerer, board) != lifecycle_snapshot:
+            raise RuntimeError('triggerer differs after restoring target root')
+        continuation_actors = {'expert': actors['expert'], 'traffic': actors['traffic_new']}
+        reconstructed = continuation(client, world, continuation_actors, target_triggerer, board, args.suffix_frames,
+            target_distance, target_parallel, target_timeout, target_criterion_tree, target_criterion,
+            criterion_route, target_sequence, True, target_root, target_background, root_before_step=True)
+        summary = summarize_continuations(original, reconstructed, names)
+        del summary['completed_first_scenario_remained_inactive']
+        summary.update(summarize_linked_start(original, reconstructed, criterion_route))
+        summary.update(summarize_drive_distance(original, reconstructed))
+        summary.update(summarize_scenario_timeout(original, reconstructed))
+        summary.update(summarize_timeout_criterion(original, reconstructed))
+        summary.update(summarize_scenario_sequence(original, reconstructed))
+        summary.update(summarize_route_root(original, reconstructed))
+        source_road = [row['background_road'] for row in original]
+        reconstructed_road = [row['background_road'] for row in reconstructed]
+        summary['background_road_exact'] = source_road == reconstructed_road
+        report.update(source_actor_ids=source_ids, reconstructed_actor_ids=target_ids,
+            scenario_start_evidence=start_evidence, triggerer_lifecycle_snapshot=lifecycle_snapshot,
+            drive_distance_snapshot=distance_snapshot, scenario_timeout_snapshot=timeout_snapshot,
+            controlled_parallel_snapshot=parallel_snapshot, scenario_sequence_snapshot=sequence_snapshot,
+            timeout_criterion_snapshot=criterion_snapshot, controlled_route_root_snapshot=root_snapshot,
+            controlled_background_road_snapshot=background_snapshot, restored_game_time_at_boundary=target_clock,
+            prefix_ticks=len(journal['frames']),
+            lifecycle_operations=sum(len(frame['events']) for frame in journal['frames']),
+            speed_operations=sum(len(frame['speed_updates']) for frame in journal['frames']),
+            source_prefix=frames, reconstructed_prefix=replay_frames,
+            source=original, reconstructed=reconstructed, summary=summary)
+        print(json.dumps({key: report[key] for key in ('prefix_ticks', 'speed_operations', 'prefix_first_difference', 'summary')}, indent=2))
+    except Exception as exc:
+        report['failure'] = {'type': type(exc).__name__, 'message': str(exc)}
+        raise
+    finally:
+        try:
+            prefix.close(tm, actors, args.tm_port,
+                         lifecycle.active_traffic(actors, catalog) if actors and catalog else None)
+            client.get_world().apply_settings(original_settings)
+        finally:
+            common.atomic_create(args.output_dir / 'report.json', report)
+
+
+if __name__ == '__main__':
+    main()

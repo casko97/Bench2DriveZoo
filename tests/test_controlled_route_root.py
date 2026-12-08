@@ -47,7 +47,8 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
                 _scenario_stopped_actors=[], _scenario_stopped_back_actors=[],
                 _ego_target_speed=30.0, _scenario_max_speed=0)
             road._update_road_actors = lambda: None
-            road._set_actors_speed = lambda: sink.calls.append((traffic.id, 12.5) if with_background == 'lifecycle' else 12.5)
+            road._set_actors_speed = lambda: sink.calls.extend(
+                [(actor.id, 12.5) for actor in road._actors_speed_perc] if with_background == 'lifecycle' else [12.5])
             return road, traffic
 
         def make_background():
@@ -83,6 +84,19 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
         root.tick_once()
         if background is not None:
             attach_background(background, 3)
+            if with_background == 'lifecycle':
+                road = background.background
+                first = background.actors['traffic']
+                second = type('Actor', (), {'id': 5, 'location': carla.Location(x=6)})()
+                road._road_dict['lane'].actors.append(second)
+                road._actors_speed_perc[second] = 50.0
+                background.replace_actors({'traffic': first, 'new': second})
+                root.tick_once()
+                assert [item['label'] for item in background.last['requests']] == ['traffic', 'new']
+                road._road_dict['lane'].actors.remove(first)
+                del road._actors_speed_perc[first]
+                background.replace_actors({'traffic': second})
+                root.tick_once()
             background_state = (lifecycle_road.capture_lifecycle_road(background) if with_background == 'lifecycle'
                                 else controlled_road.capture_background_lifecycle(background))
         trigger_state = capture_running_triggerer(triggerer, board)
