@@ -90,6 +90,33 @@ sensor poses and timestamps matched, but no paired images were pixel-identical
 and per-camera mean absolute RGB error was 2.42–10.05 on a 0–255 scale. The
 video is `vad_journal_replay.mp4`. This remains one controlled synthetic run.
 
+## Controlled candidate during the continuation
+
+`--continuation-candidate-ticks N` captures one candidate after N source
+continuation ticks. It requires `--vad-prefix-control --observe-ego-controls`,
+the persisted boundary, and continuation journal recording and replay. The
+candidate contains the partial restricted journal, sampled actors, provider
+cache and road inputs at that frame. The probe verifies it extends the earlier
+boundary with the recorded controls, rebuilds it in a fresh episode, and
+applies the remaining saved continuation commands. Camera and navigation
+phase labels preserve the original source timeline.
+
+This explicitly timed candidate is not yet selected by a trigger or used for
+PDM takeover. It captures only this controlled scene's declared state and
+does not provide a complete simulator or ScenarioRunner checkpoint.
+
+In `outputs/feedback_closed_loop/vad_continuation_candidate_20261208/`, VAD
+drove for 20 continuation ticks before candidate capture, then another 60
+ticks. Replaying the saved history into a fresh episode reproduced all 41
+sampled frames through the candidate. The remaining 60 journal-driven ticks
+matched the sampled actor states, traffic controls, road-speed commands and
+provider observations. GNSS, IMU and sampled speed matched across all 101
+frames. The camera audit checked 1,212 images and matched camera poses and
+timestamps; rendered pixels differed. `vad_continuation_candidate.mp4` marks
+the candidate and shows two seconds of recorded history followed by three
+seconds of same-control continuation. This is a controlled synthetic result,
+not evidence that arbitrary benchmark events can be restored.
+
 ## Controlled result on 2026-12-07
 
 In `outputs/feedback_closed_loop/vad_tm_reconstruction_20261207/`, the agent

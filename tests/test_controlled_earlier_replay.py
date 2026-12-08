@@ -3,6 +3,7 @@ from copy import deepcopy
 import pytest
 
 from feedback_pipeline.controlled_earlier_replay import prepare_bridge
+from feedback_pipeline.controlled_continuation_candidate import select_continuation_candidate
 from feedback_pipeline.controlled_reactive_boundary import make_boundary
 
 
@@ -42,3 +43,31 @@ def test_bridge_rejects_unmodeled_mutation_or_unrelated_history(which):
         later['frame'] += 1
     with pytest.raises(ValueError):
         prepare_bridge(earlier, later)
+
+
+def test_continuation_candidate_aligns_observations_and_controls():
+    initial, candidate = pair()
+    rows = ['one', 'two', 'three']
+    observations = ['control1', 'control2', 'control3']
+    controls = [{'brake': 1.}, {'brake': 1.}, {'throttle': .5}]
+    assert select_continuation_candidate(initial, candidate, 2, rows, observations, controls) == (
+        ['three'], ['control3'], [{'throttle': .5}])
+
+
+@pytest.mark.parametrize('which', ['ticks', 'action', 'observation', 'empty_suffix'])
+def test_continuation_candidate_rejects_misaligned_evidence(which):
+    initial, candidate = pair()
+    rows, observations = [1, 2, 3], [1, 2, 3]
+    controls, ticks = [{'brake': 1.}, {'brake': 1.}, {'throttle': .5}], 2
+    if which == 'ticks':
+        ticks = 1
+    elif which == 'action':
+        controls[1] = {'throttle': 1.}
+    elif which == 'observation':
+        observations.pop()
+    else:
+        rows.pop()
+        observations.pop()
+        controls.pop()
+    with pytest.raises(ValueError):
+        select_continuation_candidate(initial, candidate, ticks, rows, observations, controls)

@@ -61,6 +61,13 @@ def compare(run_dir, video_path):
         raise ValueError('source and replay camera frame counts differ')
     if run.get('source_camera_frames') != len(source['frames']) or run.get('replay_camera_frames') != len(replay['frames']):
         raise ValueError('camera frame counts do not match run report')
+    candidate_frame = run.get('continuation_candidate_frame')
+    if candidate_frame is not None:
+        candidate_indices = [i for i, row in enumerate(source['frames']) if row['frame'] == candidate_frame]
+        if (type(candidate_frame) is not int or len(candidate_indices) != 1 or
+                candidate_indices[0] + 1 != run.get('prefix_ticks') or
+                source['frames'][candidate_indices[0]]['phase'] != 'continuation'):
+            raise ValueError('continuation candidate does not match the recorded camera frame')
     trigger = None
     if 'trigger_scope' in run:
         names = candidate_filenames(run)
@@ -100,7 +107,8 @@ def compare(run_dir, video_path):
                     text = '{} {} {} {}'.format(label.upper(), name, a['phase'], index + 1)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
-                    marker = ('SELECTED BOUNDARY' if trigger and a['frame'] == trigger['boundary_frame'] else
+                    marker = ('CONTINUATION CANDIDATE' if a['frame'] == candidate_frame else
+                              'SELECTED BOUNDARY' if trigger and a['frame'] == trigger['boundary_frame'] else
                               'SYNTHETIC CALLBACK' if trigger and a['frame'] == trigger['trigger_frame'] and label == 'source' else None)
                     if marker:
                         cv2.putText(panel, marker, (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 0, 0), 3, cv2.LINE_AA)
@@ -131,6 +139,7 @@ def compare(run_dir, video_path):
             'frames_per_camera': len(source['frames']),
             'prefix_frames': sum(row['phase'] == 'prefix' for row in source['frames']),
             'continuation_frames': sum(row['phase'] == 'continuation' for row in source['frames']),
+            'continuation_candidate_frame': candidate_frame,
             'synthetic_trigger': trigger,
             'decoded_and_digest_verified_images': len(source['frames']) * len(NAMES) * 2,
             'vad_agent_sha256': run['vad_camera_agent_sha256'], 'cameras': summary,
