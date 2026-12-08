@@ -24,6 +24,7 @@ if feedback_mode:
     del sys.argv[1]
     from Bench2DriveZoo.feedback_pipeline.carla_triggers import adapter_from_environment
     from Bench2DriveZoo.feedback_pipeline.carla_windows import CarlaWindowCapture, config_from_environment, control_dict
+    from Bench2DriveZoo.feedback_pipeline.post_wrapper_capture import PostWrapperCapture
     from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
     from srunner.scenariomanager.timer import GameTime
 
@@ -231,6 +232,14 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 else:
                     feedback_triggers.on_trigger = window_capture.trigger
             original_run_step = agent.run_step
+            coordinator = None
+            if window_capture is not None:
+                def capture_after_wrapper(input_data, previous, policy_command, submitted_command):
+                    if rolling_preflight is not None:
+                        rolling_preflight.observe()
+                    window_capture.capture(input_data, previous, policy_command, submitted_command)
+                coordinator = PostWrapperCapture(capture_after_wrapper)
+                self._agent_wrapper._feedback_post_wrapper_capture = coordinator
 
             def run_step_with_capture(input_data, timestamp):
                 previous = [control_dict(control) for control in getattr(agent, 'prev_control_cache', [])]
@@ -247,9 +256,7 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                     except Exception as exc:
                         benchmark_trace.emit('trace_error', operation='observation', error=str(exc))
                 if window_capture is not None:
-                    if rolling_preflight is not None:
-                        rolling_preflight.observe()
-                    window_capture.capture(input_data, previous, result)
+                    coordinator.prepare(input_data, previous, control_dict(result))
                 return result
 
             agent.run_step = run_step_with_capture
@@ -388,6 +395,15 @@ if benchmark_trace is not None:
         from Bench2DriveZoo.feedback_pipeline.benchmark_background_speed_trace import BackgroundSpeedTrace
         background_speed_trace = BackgroundSpeedTrace(benchmark_trace, trace_context)
         background_speed_trace.install(BackgroundBehavior)
+
+if feedback_mode:
+    original_agent_wrapper_call = AgentWrapper.__call__
+    def agent_wrapper_call_with_capture(self):
+        coordinator = getattr(self, '_feedback_post_wrapper_capture', None)
+        if coordinator is None:
+            return original_agent_wrapper_call(self)
+        return coordinator.call(lambda: original_agent_wrapper_call(self))
+    AgentWrapper.__call__ = agent_wrapper_call_with_capture
 
 instrument(AgentWrapper, '__call__', 'agent_total')
 instrument(SensorInterface, 'get_data', 'sensor_wait')

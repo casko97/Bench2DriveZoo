@@ -40,7 +40,8 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
     camera_unsynced = {name: 0 for name in CAMERAS}
     sensor_missing = {name: 0 for name in SENSORS}
     sensor_unsynced = {name: 0 for name in SENSORS}
-    commands_missing = observed_missing = 0
+    commands_missing = observed_missing = submitted_missing = 0
+    wrapper_changes = 0
     for frame in frames:
         sensor_frames = frame.metadata.get('sensor_frames', {})
         for name in CAMERAS:
@@ -62,12 +63,24 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
                 commands_missing += int(missing)
             else:
                 observed_missing += int(missing)
+        submitted = frame.policy_context.get('benchmark_submitted_command')
+        if not isinstance(submitted, dict) or any(field not in submitted for field in CONTROL_KEYS):
+            submitted_missing += 1
+        elif isinstance(frame.policy_context.get('policy_command'), dict):
+            wrapper_changes += int(any(frame.policy_context['policy_command'].get(field) != submitted[field]
+                                       for field in CONTROL_KEYS))
     comparison, comparison_error = None, None
     if consecutive and not commands_missing and not observed_missing and len(frames) >= 2:
         try:
             comparison = compare_observed_controls(frames)
         except ValueError as exc:
             comparison_error = str(exc)
+    submitted_comparison, submitted_comparison_error = None, None
+    if consecutive and not submitted_missing and not observed_missing and len(frames) >= 2:
+        try:
+            submitted_comparison = compare_observed_controls(frames, command_key='benchmark_submitted_command')
+        except ValueError as exc:
+            submitted_comparison_error = str(exc)
     anchor_time = frames[anchor_index].simulation_time_seconds
     history_seconds = anchor_time - frames[0].simulation_time_seconds
     future_seconds = frames[-1].simulation_time_seconds - anchor_time
@@ -100,7 +113,11 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
         'camera_missing_frames': camera_missing, 'camera_unsynchronized_frames': camera_unsynced,
         'sensor_missing_frames': sensor_missing, 'sensor_unsynchronized_frames': sensor_unsynced,
         'frames_missing_policy_command': commands_missing, 'frames_missing_observed_control': observed_missing,
+        'frames_missing_benchmark_submitted_command': submitted_missing,
+        'frames_with_wrapper_command_changes': wrapper_changes,
         'control_comparison': comparison, 'control_comparison_error': comparison_error,
+        'submitted_control_comparison': submitted_comparison,
+        'submitted_control_comparison_error': submitted_comparison_error,
         'simulator_checkpoint_present': 'simulator_checkpoint' in anchor.artifacts,
         'checkpoint_preflight': preflight,
         'preflight_candidate_window': preflight_window,

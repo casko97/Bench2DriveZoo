@@ -2,7 +2,7 @@
 import math
 
 
-def compare_observed_controls(frames, tolerance=1e-5):
+def compare_observed_controls(frames, tolerance=1e-5, *, command_key='policy_command'):
     """Summarize adjacent-frame comparisons without inferring causal application."""
     if (isinstance(tolerance, bool) or not isinstance(tolerance, (float, int)) or
             not math.isfinite(tolerance) or tolerance < 0):
@@ -19,7 +19,7 @@ def compare_observed_controls(frames, tolerance=1e-5):
                 current.simulation_time_seconds <= previous.simulation_time_seconds):
             raise ValueError('frames must be consecutive and time ordered')
         try:
-            command = previous.policy_context['policy_command']
+            command = previous.policy_context[command_key]
             observed = current.policy_context['ego_control_observed']
             differences = {}
             for key in keys:

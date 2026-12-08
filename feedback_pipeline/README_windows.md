@@ -27,8 +27,11 @@ When ego state is selected, `policy_context.ego_control_observed` records
 CARLA's ego control at the same world snapshot as the frame. When policy
 outputs are selected, `policy_context.policy_command` records the control
 returned by `run_step` for the next tick. Bench2Drive subsequently forces
-automatic gear shifting and scenario behaviors can modify control; therefore
-the policy command is not guaranteed to be the applied control. The next
+automatic gear shifting; `policy_context.benchmark_submitted_command` records
+the wrapper return value that ScenarioManager passes to `apply_control`.
+Scenario behaviors run afterwards and can modify control, so this field is
+not proof of the control ultimately applied by physics. Older windows do not
+contain it. The next
 frame's observed control is useful evidence but does not by itself prove a
 complete control history or a reconstructible simulator state.
 
@@ -38,6 +41,9 @@ saved policy command against the next frame's observed steer, throttle and
 brake. It reports differences and rejects missing controls or frame gaps.
 Agreement is evidence of alignment, not proof of the control applied by the
 simulator or of replayability.
+The benchmark-window audit also compares the wrapper's submitted commands
+with the next observations when all frames contain the newer field, and
+reports how many frames have a changed or missing wrapper command.
 
 Use empty lists or `false` to omit data. All fields are required; invalid values and unknown names are rejected. Selection affects event-window recording only, not VAD inputs or benchmark behavior. Omitting data can make a window unsuitable for training or reconstruction.
 

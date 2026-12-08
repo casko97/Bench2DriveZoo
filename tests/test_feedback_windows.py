@@ -234,13 +234,15 @@ def test_capture_distinguishes_observed_control_from_policy_command():
     import feedback_pipeline.carla_windows as windows
     from unittest.mock import patch
     with patch.object(windows, 'state', return_value={}):
-        capture.capture({}, [], command)
+        capture.capture({}, [], command, control(0.5, 0.6, 0.0, False))
     command.steer = 0.8
     context = captured[0].context
     assert context['ego_control_observed']['steer'] == -0.2
     assert context['ego_control_observed']['manual_gear_shift'] is False
     assert context['policy_command']['steer'] == 0.4
     assert context['policy_command']['manual_gear_shift'] is True
+    assert context['benchmark_submitted_command']['steer'] == 0.5
+    assert context['benchmark_submitted_command']['manual_gear_shift'] is False
 
 
 def test_control_fields_survive_event_window_persistence(tmp_path, monkeypatch):
@@ -251,6 +253,8 @@ def test_control_fields_survive_event_window_persistence(tmp_path, monkeypatch):
         reverse=False, hand_brake=False, gear=1, manual_gear_shift=False)
     command = SimpleNamespace(steer=0.3, throttle=0.4, brake=0.0,
         reverse=False, hand_brake=False, gear=1, manual_gear_shift=True)
+    submitted = SimpleNamespace(steer=0.3, throttle=0.4, brake=0.0,
+        reverse=False, hand_brake=False, gear=1, manual_gear_shift=False)
     snapshot = SimpleNamespace(frame=1, timestamp=SimpleNamespace(elapsed_seconds=0.1))
     capture = CarlaWindowCapture.__new__(CarlaWindowCapture)
     capture.config = {'actor_radius_m': 10, 'record': {'cameras': [], 'sensors': [],
@@ -262,11 +266,11 @@ def test_control_fields_survive_event_window_persistence(tmp_path, monkeypatch):
     capture.recorder = AsyncWindowRecorder(tmp_path, TrainingRound('round'),
         CollectionRun('run', round_id='round'), before=.1, after=.1, queue_size=10)
     try:
-        capture.capture({}, [], command)
+        capture.capture({}, [], command, submitted)
         capture.recorder.trigger(event(2))
         for n in (2, 3):
             snapshot.frame, snapshot.timestamp.elapsed_seconds = n, n / 10
-            capture.capture({}, [], command)
+            capture.capture({}, [], command, submitted)
     finally:
         capture.recorder.close()
     with FeedbackStore(tmp_path) as store:
@@ -276,6 +280,7 @@ def test_control_fields_survive_event_window_persistence(tmp_path, monkeypatch):
         assert saved['ego_control_observed']['steer'] == 0.1
         assert saved['policy_command']['steer'] == 0.3
         assert saved['policy_command']['manual_gear_shift'] is True
+        assert saved['benchmark_submitted_command']['manual_gear_shift'] is False
 
 
 def test_capture_records_available_seed_provenance(monkeypatch):

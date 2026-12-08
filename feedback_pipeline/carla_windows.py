@@ -133,7 +133,7 @@ class CarlaWindowCapture:
             queue_size=config['writer_queue_frames'], max_pending=config['max_pending_events'],
             align_preflight_anchor=align_preflight_anchor)
 
-    def capture(self, input_data, previous_controls, policy_command=None):
+    def capture(self, input_data, previous_controls, policy_command=None, submitted_command=None):
         snapshot = self.world.get_snapshot()
         frame = snapshot.frame
         sensors, missing, sensor_metadata = {}, [], {}
@@ -183,6 +183,10 @@ class CarlaWindowCapture:
                 # AutonomousAgent and scenario behaviors may subsequently alter
                 # this command, so retain it separately from the observation.
                 context['policy_command'] = control_dict(policy_command)
+            if submitted_command is not None:
+                # This is the wrapper's return value, before ScenarioManager
+                # applies it and ticks behaviors which can override control.
+                context['benchmark_submitted_command'] = control_dict(submitted_command)
         if record['previous_controls']:
             context['previous_controls'] = previous_controls
         self.recorder.frame(CapturedFrame(frame, snapshot.timestamp.elapsed_seconds, ego,
@@ -204,6 +208,8 @@ def plain_transform(transform):
 
 
 def control_dict(control):
+    if isinstance(control, dict):
+        return dict(control)
     return {'steer': control.steer, 'throttle': control.throttle, 'brake': control.brake,
             'reverse': control.reverse, 'hand_brake': control.hand_brake, 'gear': control.gear,
             'manual_gear_shift': control.manual_gear_shift}

@@ -46,7 +46,36 @@ def test_audit_exposes_short_history_and_absent_checkpoint_without_claiming_repl
         assert not result['simulator_checkpoint_present'] and not result['replay_verified']
         assert result['control_comparison']['compared_pairs'] == 2
         assert result['control_comparison']['mismatched_pairs'] == 0
+        assert result['frames_missing_benchmark_submitted_command'] == 3
+        assert result['submitted_control_comparison'] is None
         assert result['artifact_digests_verified']
+
+
+def test_audit_reports_wrapper_changes(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store)
+        frame = store.get('f0')
+        frame.policy_context['benchmark_submitted_command'] = dict(frame.policy_context['policy_command'])
+        frame.policy_context['benchmark_submitted_command']['manual_gear_shift'] = True
+        store.save(frame)
+        result = audit_benchmark_window(store, 'anchor')
+        assert result['frames_missing_benchmark_submitted_command'] == 2
+        assert result['frames_with_wrapper_command_changes'] == 1
+
+
+def test_audit_compares_submitted_commands_with_following_observations(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store)
+        for i in range(3):
+            frame = store.get('f{}'.format(i))
+            frame.policy_context['benchmark_submitted_command'] = dict(frame.policy_context['policy_command'])
+            if i == 0:
+                frame.policy_context['benchmark_submitted_command']['steer'] = 0.9
+            store.save(frame)
+        result = audit_benchmark_window(store, 'anchor')
+        assert result['frames_missing_benchmark_submitted_command'] == 0
+        assert result['control_comparison']['mismatched_pairs'] == 0
+        assert result['submitted_control_comparison']['mismatched_pairs'] == 1
 
 
 def test_audit_reports_gaps_unsynchronized_sensors_and_missing_controls(tmp_path):
