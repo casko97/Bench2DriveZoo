@@ -15,9 +15,11 @@ import checkpoint_tm_prefix_reconstruction as prefix
 from checkpoint_tm_reactive_probe import record_step
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from srunner.scenariomanager.scenarioatomics.atomic_behaviors import ScenarioTriggerer
+from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance
+from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.scenario_triggerer_checkpoint import capture_triggerer, restore_triggerer
-from feedback_pipeline.scenario_triggerer_compare import summarize_continuations
+from feedback_pipeline.scenario_triggerer_compare import summarize_continuations, summarize_drive_distance
 from scripts.probe_reactive_tm_road_reconstruction import reset_provider, provider_by_label
 
 
@@ -35,7 +37,7 @@ def make_route(world, actor):
     return [(waypoint.transform, None) for waypoint in waypoints]
 
 
-def continuation(client, world, actors, triggerer, board, count):
+def continuation(client, world, actors, triggerer, board, count, distance_node=None):
     rows = []
     for _ in range(count):
         status = str(triggerer.update())
@@ -43,8 +45,16 @@ def continuation(client, world, actors, triggerer, board, count):
         provider = provider_by_label(actors)
         physics = record_step(client, world, actors, {'throttle': 0.4})
         CarlaDataProvider.on_carla_tick()
-        rows.append({'triggerer_status': status, 'triggerer_state': state,
-                     'provider': provider, 'physics': physics})
+        row = {'triggerer_status': status, 'triggerer_state': state,
+               'provider': provider, 'physics': physics}
+        if distance_node is not None:
+            if distance_node.status == py_trees.common.Status.RUNNING:
+                distance_node.tick_once()
+            location = distance_node._location
+            row['drive_distance'] = {'status': distance_node.status.name,
+                'distance': distance_node._distance,
+                'previous_location': [location.x, location.y, location.z] if location is not None else None}
+        rows.append(row)
     return rows
 
 
@@ -55,6 +65,8 @@ def main():
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--confirm-dedicated-server', action='store_true', required=True)
     parser.add_argument('--suffix-frames', type=int, default=80)
+    parser.add_argument('--drive-distance', action='store_true',
+                        help='also restore a running DriveDistance node with a moving prefix')
     args = parser.parse_args()
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
@@ -72,9 +84,21 @@ def main():
     try:
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 17)
         initial_weather = common.get_weather(world)
-        history = [{'brake': 1.0} for _ in range(60)]
+        source_distance = None
+        if args.drive_distance:
+            reset_provider(world, actors)
+            CarlaDataProvider._map = world.get_map()
+        history = ([{'brake': 1.0} for _ in range(40)] + [{'throttle': 0.4} for _ in range(20)]
+                   if args.drive_distance else [{'brake': 1.0} for _ in range(60)])
         for action in history:
             record_step(client, world, actors, action)
+            if args.drive_distance:
+                CarlaDataProvider.on_carla_tick()
+                # The actor's initial proxy location can be stale until the
+                # first tick. Start the condition only after the cache refresh.
+                if source_distance is None:
+                    source_distance = DriveDistance(actors['expert'], 5.0)
+                source_distance.tick_once()
         reset_provider(world, actors)
         CarlaDataProvider._map = world.get_map()
         CarlaDataProvider.on_carla_tick()
@@ -92,13 +116,19 @@ def main():
             raise RuntimeError('controlled boundary did not trigger only the first scenario')
         board.set(names[0], False)
         triggerer_snapshot = capture_triggerer(source, board)
+        if source_distance is not None:
+            report['prefix_distance_observation'] = {'status': source_distance.status.name,
+                'distance': source_distance._distance, 'target_distance': source_distance._target_distance}
+        distance_snapshot = capture_drive_distance(source_distance) if source_distance is not None else None
+        if distance_snapshot is not None and distance_snapshot['accumulated_distance'] <= 1e-6:
+            raise RuntimeError('DriveDistance prefix did not produce movement')
         cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
         frame = world.get_snapshot().frame
         recipe_path = args.output_dir / 'tm_recipe.json'
         live.capture_reactive_traffic(client, world, tm, actors, guard, specs, 17, history, initial_weather, recipe_path)
         if world.get_snapshot().frame != frame:
             raise RuntimeError('world advanced during capture')
-        original = continuation(client, world, actors, source, board, args.suffix_frames)
+        original = continuation(client, world, actors, source, board, args.suffix_frames, source_distance)
         fixed_props.validate_current(world, guard)
         prefix.close(tm, actors, args.tm_port)
         actors, tm = {}, None
@@ -110,10 +140,17 @@ def main():
         restore_provider_cache(CarlaDataProvider, cache, mapping, carla)
         target = ScenarioTriggerer(actors['expert'], route, list(registry), 1.5)
         restore_triggerer(target, board, triggerer_snapshot)
-        reconstructed = continuation(client, world, actors, target, board, args.suffix_frames)
+        target_distance = None
+        if distance_snapshot is not None:
+            target_distance = DriveDistance(actors['expert'], distance_snapshot['target_distance'])
+            restore_drive_distance(target_distance, distance_snapshot, carla.Location)
+        reconstructed = continuation(client, world, actors, target, board, args.suffix_frames, target_distance)
         summary = summarize_continuations(original, reconstructed, names)
+        if distance_snapshot is not None:
+            summary.update(summarize_drive_distance(original, reconstructed))
         report.update(source_actor_ids=source_ids, reconstructed_actor_ids=target_ids,
                       tm_boundary_verified_by_backend=True, triggerer_snapshot=triggerer_snapshot,
+                      drive_distance_snapshot=distance_snapshot,
                       source=original, reconstructed=reconstructed, summary=summary)
         print(json.dumps(summary, indent=2))
     except Exception as exc:

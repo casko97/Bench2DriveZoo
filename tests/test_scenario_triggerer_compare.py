@@ -1,7 +1,7 @@
 import copy
 import pytest
 
-from feedback_pipeline.scenario_triggerer_compare import summarize_continuations
+from feedback_pipeline.scenario_triggerer_compare import summarize_continuations, summarize_drive_distance
 
 
 def row(x, triggered):
@@ -29,3 +29,15 @@ def test_comparison_rejects_missing_or_unaligned_frames():
         summarize_continuations([], [], ['a', 'b', 'c'])
     with pytest.raises(ValueError, match='equal lengths'):
         summarize_continuations([row(0, ['a'])], [], ['a', 'b', 'c'])
+
+
+def test_distance_comparison_reports_different_completion_frames():
+    source = [{'drive_distance': {'status': 'RUNNING', 'distance': 1}},
+              {'drive_distance': {'status': 'SUCCESS', 'distance': 3}}]
+    restored = [{'drive_distance': {'status': 'RUNNING', 'distance': 1}},
+                {'drive_distance': {'status': 'RUNNING', 'distance': 2}}]
+    result = summarize_drive_distance(source, restored)
+    assert result == {'drive_distance_equal_frames': 1, 'drive_distance_first_success_frame': 1,
+                      'restored_drive_distance_first_success_frame': None}
+    with pytest.raises(ValueError, match='nonempty'):
+        summarize_drive_distance([], [])

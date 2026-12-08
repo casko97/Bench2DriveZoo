@@ -24,3 +24,14 @@ def summarize_continuations(source, restored, names):
             'reconstructed_triggered_scenarios': restored[-1]['triggerer_state']['triggered_scenarios'],
             'completed_first_scenario_remained_inactive': first_inactive,
             'both_future_scenarios_triggered': future_triggered}
+
+
+def summarize_drive_distance(source, restored):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    def first_success(rows):
+        return next((index for index, row in enumerate(rows) if row['drive_distance']['status'] == 'SUCCESS'), None)
+    return {'drive_distance_equal_frames': sum(a['drive_distance'] == b['drive_distance']
+                                               for a, b in zip(source, restored)),
+            'drive_distance_first_success_frame': first_success(source),
+            'restored_drive_distance_first_success_frame': first_success(restored)}
