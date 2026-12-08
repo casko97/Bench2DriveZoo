@@ -1,5 +1,8 @@
 """Read-only audit of recorded benchmark windows for later continuation work."""
 
+import hashlib
+import json
+
 from .control_alignment import compare_observed_controls
 from .preflight_window_anchor import select_preflight_window_anchor
 from types import SimpleNamespace
@@ -8,6 +11,32 @@ CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT',
            'CAM_BACK', 'CAM_BACK_LEFT', 'CAM_BACK_RIGHT')
 SENSORS = ('GPS', 'IMU', 'SPEED')
 CONTROL_KEYS = ('steer', 'throttle', 'brake', 'reverse', 'hand_brake', 'gear', 'manual_gear_shift')
+
+
+def summarize_candidate_capability(preflight, raw):
+    """Summarize the attached diagnostic report, without certifying a checkpoint."""
+    if not isinstance(preflight, dict) or preflight.get('status') != 'sampled':
+        raise ValueError('no sampled candidate report')
+    if not isinstance(raw, bytes) or hashlib.sha256(raw).hexdigest() != preflight.get('sha256'):
+        raise ValueError('candidate report digest mismatch')
+    try:
+        envelope = json.loads(raw)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError('invalid candidate report JSON') from exc
+    if (not isinstance(envelope, dict) or
+            envelope.get('schema') != 'feedback-rolling-checkpoint-preflight-v1' or
+            envelope.get('candidate_frame') != preflight.get('frame') or
+            envelope.get('candidate_time_seconds') != preflight.get('simulation_time_seconds') or
+            envelope.get('checkpoint_capture_allowed') is not False):
+        raise ValueError('candidate report does not match trigger metadata')
+    report = envelope.get('report')
+    if (not isinstance(report, dict) or report.get('status') != preflight.get('capability_status') or
+            report.get('start_frame') != preflight.get('frame')):
+        raise ValueError('candidate capability report does not match trigger metadata')
+    fields = ('actor_counts', 'unsupported_reasons', 'unknown_conditions', 'read_errors', 'limitations')
+    return {'capability_status': report['status'],
+            **{name: report.get(name) for name in fields},
+            'scope': 'diagnostic report only; not a simulator checkpoint or replay verification'}
 
 
 def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
@@ -87,6 +116,7 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
     preflight = trigger.metadata.get('checkpoint_preflight')
     preflight_frame = preflight.get('frame') if isinstance(preflight, dict) else None
     preflight_window = None
+    preflight_capability, preflight_capability_error = None, None
     if isinstance(preflight, dict):
         try:
             artifact = trigger.artifacts.get('checkpoint_preflight')
@@ -96,9 +126,15 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
                           'missing simulation frames' if not consecutive else None)
             preflight_window = select_preflight_window_anchor(preflight, raw, captured,
                 frames[trigger_index].frame_number, frames[trigger_index].simulation_time_seconds, incomplete)
+            if preflight.get('status') == 'sampled':
+                try:
+                    preflight_capability = summarize_candidate_capability(preflight, raw)
+                except ValueError as exc:
+                    preflight_capability_error = str(exc)
         except (ValueError, OSError) as exc:
             preflight_window = {'status': 'failed', 'reason': 'preflight report unavailable: ' + str(exc),
                                 'checkpoint_capture_allowed': False}
+            preflight_capability_error = str(exc)
     return {'scope': 'stored benchmark window audit; no simulator reconstruction or training validation',
         'anchor_id': anchor.id, 'trigger_id': trigger.id, 'window_id': window.id,
         'trigger_type': trigger.trigger_type, 'trigger_source': trigger.evidence.get('source'),
@@ -120,6 +156,8 @@ def audit_benchmark_window(store, anchor_id, *, verify_artifacts=False):
         'submitted_control_comparison_error': submitted_comparison_error,
         'simulator_checkpoint_present': 'simulator_checkpoint' in anchor.artifacts,
         'checkpoint_preflight': preflight,
+        'preflight_capability': preflight_capability,
+        'preflight_capability_error': preflight_capability_error,
         'preflight_candidate_window': preflight_window,
         'checkpoint_preflight_report_present': 'checkpoint_preflight' in trigger.artifacts,
         'preflight_candidate_in_window': (preflight_frame in [frame.frame_number for frame in frames]

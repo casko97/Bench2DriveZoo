@@ -10,6 +10,12 @@ it, artifact references are inspected but their bytes are not verified.
 The diagnostic preflight report is always read and digest-checked when
 assessing candidate-relative coverage; this does not verify camera artifacts
 unless `--verify-artifacts` is supplied.
+For a sampled candidate, `preflight_capability` exposes the report's actor
+counts, unsupported reasons, unknown conditions, read errors and limitations.
+The audit checks the report digest, candidate identity and reported capability
+status before displaying these fields. A malformed or mismatched report is
+reported as an error; absent fields remain unknown. This is diagnostic
+evidence, not a simulator snapshot or a guarantee of restore support.
 
 ```sh
 python scripts/audit_benchmark_window.py --feedback-data /path/to/feedback_data \

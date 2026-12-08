@@ -1,9 +1,56 @@
+import hashlib
+import json
 import pytest
 import sqlite3
-from feedback_pipeline.benchmark_window_audit import CAMERAS, SENSORS, audit_benchmark_window
+from feedback_pipeline.benchmark_window_audit import CAMERAS, SENSORS, audit_benchmark_window, summarize_candidate_capability
 from feedback_pipeline.contracts import Anchor, CollectionRun, EventWindow, Frame, TrainingRound, Trigger
 from feedback_pipeline.store import FeedbackStore
 from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
+
+
+def test_candidate_capability_summary_checks_identity_and_preserves_unknowns():
+    report = {'status': 'unsupported', 'start_frame': 12, 'actor_counts': {'vehicle': 10},
+              'unsupported_reasons': ['sensors_outside_reactive_workflow'],
+              'unknown_conditions': ['scenario_runner_python_state_and_pending_operations'],
+              'read_errors': [], 'limitations': ['not a checkpoint']}
+    envelope = {'schema': 'feedback-rolling-checkpoint-preflight-v1', 'candidate_frame': 12,
+                'candidate_time_seconds': 0.6, 'checkpoint_capture_allowed': False, 'report': report}
+    raw = json.dumps(envelope).encode()
+    metadata = {'status': 'sampled', 'frame': 12, 'simulation_time_seconds': 0.6,
+                'capability_status': 'unsupported', 'sha256': hashlib.sha256(raw).hexdigest()}
+    result = summarize_candidate_capability(metadata, raw)
+    assert result['actor_counts']['vehicle'] == 10
+    assert result['unknown_conditions'] == ['scenario_runner_python_state_and_pending_operations']
+    assert result['unsupported_reasons'] == ['sensors_outside_reactive_workflow']
+    with pytest.raises(ValueError, match='digest'):
+        summarize_candidate_capability(metadata, raw + b' ')
+    with pytest.raises(ValueError, match='does not match'):
+        summarize_candidate_capability({**metadata, 'frame': 13}, raw)
+    with pytest.raises(ValueError, match='does not match'):
+        summarize_candidate_capability({**metadata, 'capability_status': 'supported'}, raw)
+
+
+def test_window_audit_surfaces_attached_candidate_capability(tmp_path):
+    with FeedbackStore(tmp_path) as store:
+        make_window(store)
+        report = {'status': 'unsupported', 'start_frame': 10,
+                  'actor_counts': {'vehicle': 2}, 'unknown_conditions': ['scenario_state'],
+                  'unsupported_reasons': ['sensors'], 'read_errors': [], 'limitations': []}
+        envelope = {'schema': 'feedback-rolling-checkpoint-preflight-v1', 'candidate_frame': 10,
+                    'candidate_time_seconds': 0.0, 'checkpoint_capture_allowed': False, 'report': report}
+        raw = json.dumps(envelope).encode()
+        trigger = store.get('trigger')
+        trigger.metadata['checkpoint_preflight'] = {'status': 'sampled', 'frame': 10,
+            'simulation_time_seconds': 0.0, 'trigger_time_seconds': .1, 'actual_before_seconds': .1,
+            'checkpoint_capture_allowed': False, 'capability_status': 'unsupported',
+            'sha256': hashlib.sha256(raw).hexdigest()}
+        trigger.artifacts['checkpoint_preflight'] = store.put_artifact(raw, 'application/json')
+        store.save(trigger)
+        result = audit_benchmark_window(store, 'anchor')
+        assert result['preflight_capability_error'] is None
+        assert result['preflight_capability']['unknown_conditions'] == ['scenario_state']
+        assert result['preflight_capability']['unsupported_reasons'] == ['sensors']
+        assert result['preflight_capability']['actor_counts'] == {'vehicle': 2}
 
 
 def make_window(store, *, gap=False, missing_control=False, unsynchronized=False, preflight=False):
