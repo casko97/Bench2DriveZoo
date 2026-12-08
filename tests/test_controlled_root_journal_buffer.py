@@ -57,3 +57,19 @@ def test_rejects_modified_journal_wrong_world_and_bad_evidence():
     world.frame += 1
     with pytest.raises(ValueError, match='current world frame'):
         buffer.add(wrong_frame)
+
+
+def test_boundary_candidate_preserves_sample_and_root_snapshots():
+    world = World()
+    legacy = candidate(world)
+    state = {'sample': {'provider': {}, 'boundary': {}, 'vehicle_lights': {}}, 'root_snapshots': {key: {} for key in
+        ('triggerer', 'distance', 'timeout', 'parallel', 'sequence', 'criterion', 'root')}}
+    enriched = make_root_journal_candidate(episode_id=world.id, frame=world.frame,
+        elapsed_seconds=world.get_snapshot().timestamp.elapsed_seconds, journal=legacy['journal'],
+        root_observations=legacy['root_observations'], boundary_state=state)
+    state['sample']['provider']['changed'] = True
+    assert enriched['schema'] == 'controlled-root-journal-candidate-v2'
+    assert enriched['boundary_state']['sample']['provider'] == {}
+    del enriched['boundary_state']['root_snapshots']['timeout']
+    with pytest.raises(ValueError, match='boundary observations'):
+        validate_root_journal_candidate(enriched)

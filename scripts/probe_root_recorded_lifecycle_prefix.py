@@ -35,7 +35,9 @@ from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_life
 from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
 from feedback_pipeline.controlled_root_continuation import require_matching_continuation
-from feedback_pipeline.controlled_root_journal_buffer import ControlledRootJournalBuffer, make_root_journal_candidate
+from feedback_pipeline.controlled_root_journal_buffer import (ControlledRootJournalBuffer, make_root_journal_candidate,
+                                                              validate_root_journal_candidate, BOUNDARY_SCHEMA)
+from feedback_pipeline.controlled_reactive_boundary import canonical_bytes
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
@@ -53,6 +55,17 @@ from scripts.probe_recorded_tm_lifecycle_speed_prefix import (RecordedTrafficMan
 from scripts.probe_reconstructed_scenario_triggerer import continuation, make_route
 
 
+def capture_semantic_root_snapshots(root, triggerer, distance, timeout, parallel, sequence, board, route_variable):
+    timeout_state = capture_scenario_timeout(timeout, board)
+    del timeout_state['source_game_time']  # Episode clock origins may differ.
+    return {'triggerer': capture_running_triggerer(triggerer, board),
+            'distance': capture_drive_distance(distance), 'timeout': timeout_state,
+            'parallel': capture_running_parallel(parallel),
+            'sequence': capture_scenario_sequence(sequence, board, route_variable),
+            'criterion': capture_timeout_criterion(root.children[1].children[1], board, route_variable),
+            'root': capture_controlled_route_root(root, board, route_variable)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
@@ -66,10 +79,14 @@ def main():
                         help='continue the replayed root instead of restoring a separate root at the boundary')
     parser.add_argument('--synthetic-prefix-trigger', action='store_true',
                         help='select a timed root journal candidate using a synthetic trigger')
+    parser.add_argument('--replay-selected-boundary', action='store_true',
+                        help='reconstruct the selected journal boundary and simulate its recorded suffix')
     parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0)
     args = parser.parse_args()
     if args.continue_live_root and not args.replay_live_root:
         parser.error('--continue-live-root requires --replay-live-root')
+    if args.replay_selected_boundary and not (args.synthetic_prefix_trigger and args.replay_live_root and args.continue_live_root):
+        parser.error('--replay-selected-boundary requires the synthetic trigger, live replay and live continuation')
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
     args.output_dir.mkdir(parents=True, exist_ok=False)
@@ -180,9 +197,11 @@ def main():
                     partial_journal = project_lifecycle_speed(partial_trace, planned['actors'], planned['initial'],
                         source_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
                     snapshot = world.get_snapshot()
+                    boundary_state = {'sample': frames[-1], 'root_snapshots': capture_semantic_root_snapshots(
+                        root, triggerer, distance, timeout, parallel, sequence, board, criterion_route)}
                     candidate = trigger_backend.add(make_root_journal_candidate(episode_id=world.id,
                         frame=snapshot.frame, elapsed_seconds=snapshot.timestamp.elapsed_seconds,
-                        journal=partial_journal, root_observations=root_observations))
+                        journal=partial_journal, root_observations=root_observations, boundary_state=boundary_state))
                     candidates.append({'tick': index + 1, 'frame': candidate.frame, 'sha256': candidate.sha256})
                 coordinator.observe(control)
                 if index == 54:
@@ -206,6 +225,7 @@ def main():
             event['_controlled_journal_candidate'] = selected
             common.atomic_create(args.output_dir / 'selected_root_journal_candidate.json', candidate)
             common.atomic_create(args.output_dir / 'synthetic_trigger_selection.json', event)
+            selected_candidate = candidate
             report.update(trigger_scope='synthetic callback selects controlled journal evidence, not a simulator checkpoint',
                           trigger_frame=event['frame'], trigger_selected_frame=selected['frame'],
                           trigger_selected_tick=matching[0]['tick'], trigger_requested_before_seconds=args.trigger_lookback_seconds,
@@ -262,11 +282,27 @@ def main():
         replay_recorder = mutation.MutationRecorder(world)
         replay_frames, replay_root_observations = [], []
         live_root = live_sink = None
+        if args.replay_selected_boundary:
+            selected_candidate = validate_root_journal_candidate(json.loads(
+                (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
+            selected_tick = len(selected_candidate['journal']['frames'])
+            expected_candidate_journal = copy.deepcopy(journal)
+            expected_candidate_journal['frames'] = expected_candidate_journal['frames'][:selected_tick]
+            if (selected_candidate['schema'] != BOUNDARY_SCHEMA or
+                    hashlib.sha256(canonical_bytes(selected_candidate)).hexdigest() != selected['sha256'] or
+                    selected_candidate['journal'] != expected_candidate_journal or
+                    selected_candidate['root_observations'] != root_observations[:selected_tick] or
+                    not 1 <= selected_tick < len(journal['frames'])):
+                raise RuntimeError('selected candidate does not match the recorded controlled prefix')
+            replay_plan = selected_candidate['journal']['frames'] + journal['frames'][selected_tick:]
+        else:
+            selected_tick = None
+            replay_plan = journal['frames']
         if args.replay_live_root:
             for key in names + ['ScenarioTimeout_feedback_controlled_timeout', 'AC_SwitchActorBlockedTest']:
                 board.__dict__.pop(key, None)
             GameTime.restart()
-        for item in journal['frames']:
+        for item in replay_plan:
             print('Replay prefix tick {}'.format(len(replay_frames) + 1), flush=True)
             replay_recorder.begin_tick(item['control'])
             before_actors = dict(actors)
@@ -320,6 +356,22 @@ def main():
                 replay_root_observations.append({'tick': len(replay_frames) + 1, 'root_status': live_root.status.name,
                                                  'background': copy.deepcopy(live_background.last)})
             replay_frames.append(sample(world, actors, catalog))
+            if args.replay_selected_boundary and len(replay_frames) == selected_tick:
+                target_boundary_frame = world.get_snapshot().frame
+                partial_replay = project_lifecycle_speed(replay_recorder.export(), planned['actors'], planned['initial'],
+                    target_initial_ids, planned['tm_config'], args.tm_port, mutation.derive_controlled_journal)
+                live_boundary = {'sample': replay_frames[-1], 'root_snapshots': capture_semantic_root_snapshots(
+                    live_root, live_triggerer, live_distance, live_timeout, live_parallel, live_sequence, board, criterion_route)}
+                if (partial_replay != selected_candidate['journal'] or
+                        replay_root_observations != selected_candidate['root_observations'] or
+                        live_boundary != selected_candidate['boundary_state'] or
+                        world.get_snapshot().frame != target_boundary_frame):
+                    report['selected_boundary_difference'] = {'source': selected_candidate['boundary_state'], 'replay': live_boundary}
+                    raise RuntimeError('reconstructed selected boundary differs from the source')
+                report.update(trigger_candidate_used_for_replay=True, selected_boundary_exact=True,
+                              selected_boundary_target_frame=target_boundary_frame,
+                              selected_boundary_following_recorded_ticks=len(journal['frames']) - selected_tick,
+                              selected_boundary_to_trigger_ticks=report['trigger_frame'] - report['trigger_selected_frame'])
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         replay_journal = project_lifecycle_speed(replay_trace, planned['actors'], planned['initial'], target_initial_ids,
