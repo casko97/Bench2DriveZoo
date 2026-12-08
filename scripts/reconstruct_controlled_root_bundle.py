@@ -25,6 +25,7 @@ from feedback_pipeline.controlled_root_continuation import require_matching_cont
 from feedback_pipeline.controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from feedback_pipeline.controlled_root_reconstruction_bundle import validate_bundle
 from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
+from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_route_root import build_controlled_route_root
 from feedback_pipeline.controlled_scenario_sequence import build_scenario_sequence
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
@@ -45,9 +46,14 @@ def main():
     parser.add_argument('--tm-port', required=True, type=int)
     parser.add_argument('--output-dir', required=True, type=Path)
     parser.add_argument('--confirm-dedicated-server', required=True, action='store_true')
+    parser.add_argument('--record-cameras', action='store_true',
+                        help='record the camera schedule stored in the bundle')
     args = parser.parse_args()
     bundle = validate_bundle(json.loads(args.bundle.read_text()))
     payload = bundle['payload']
+    camera_config = payload.get('camera_plan')
+    if bool(camera_config) != args.record_cameras:
+        parser.error('--record-cameras must match whether the bundle contains a camera plan')
     candidate, journal, tree = payload['candidate'], payload['full_journal'], payload['tree_spec']
     bootstrap, expected = candidate['bootstrap'], payload['final_state']
     selected_tick = len(candidate['journal']['frames'])
@@ -69,7 +75,7 @@ def main():
                   'matching observations do not establish hidden simulator or Traffic Manager state']}
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
-    actors, tm = {}, None
+    actors, tm, cameras = {}, None, None
     original_settings = client.get_world().get_settings()
     try:
         specs = [spec for spec in journal['actors'] if spec['id'] in journal['initial']]
@@ -135,6 +141,11 @@ def main():
             root_rows.append({'tick': index + 1, 'root_status': live_root.status.name,
                               'background': copy.deepcopy(background.last)})
             rows.append(sample(world, actors, catalog))
+            if cameras is None and camera_config and index + 1 == camera_config['spawn_after_tick']:
+                cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras',
+                                                  camera_configs=camera_config['configs'])
+            if camera_config and index + 1 >= camera_config['first_capture_tick']:
+                cameras.observe(world.get_snapshot(), 'prefix')
             if index + 1 == selected_tick:
                 current_frame = world.get_snapshot().frame
                 projected = project_lifecycle_speed(recorder.export(), journal['actors'], journal['initial'], initial_ids,
@@ -167,7 +178,12 @@ def main():
         target = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
             triggerer, board, len(payload['continuation']), distance, parallel, timeout,
             live_root.children[1].children[1], criterion, tree['route_variable'], sequence,
-            True, live_root, background, root_before_step=True)
+            True, live_root, background, root_before_step=True,
+            after_tick=(lambda snapshot: cameras.observe(snapshot, 'continuation')) if cameras else None)
+        if cameras is not None:
+            manifest = cameras.finish()
+            cameras = None
+            report['camera_frames'] = len(manifest['frames'])
         source = payload['continuation']
         summary = summarize_continuations(source, target, names)
         del summary['completed_first_scenario_remained_inactive']
@@ -191,6 +207,8 @@ def main():
         raise
     finally:
         try:
+            if cameras is not None:
+                cameras.close()
             prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors else None)
             client.get_world().apply_settings(original_settings)
         finally:

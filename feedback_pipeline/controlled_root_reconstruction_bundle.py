@@ -8,6 +8,7 @@ import json
 from .controlled_reactive_boundary import canonical_bytes, digest
 from .controlled_root_journal_buffer import BOOTSTRAP_SCHEMA, validate_root_journal_candidate
 from .controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
+from .controlled_root_camera_plan import validate_camera_plan
 
 SCHEMA = 'controlled-root-reconstruction-bundle-v1'
 SCOPE = 'controlled journal reconstruction inputs; not a simulator checkpoint'
@@ -26,8 +27,11 @@ def validate_bundle(value):
             not isinstance(value.get('payload'), dict) or digest(value['payload']) != value.get('payload_sha256')):
         raise ValueError('invalid or modified controlled reconstruction bundle')
     payload = value['payload']
-    if set(payload) != {'candidate', 'full_journal', 'prefix_samples', 'root_observations', 'continuation',
-                        'final_state', 'tree_spec', 'trigger_frame'}:
+    keys = {'candidate', 'full_journal', 'prefix_samples', 'root_observations', 'continuation',
+            'final_state', 'tree_spec', 'trigger_frame'}
+    if 'camera_plan' in payload:
+        keys.add('camera_plan')
+    if set(payload) != keys:
         raise ValueError('invalid controlled reconstruction payload')
     candidate = validate_root_journal_candidate(payload['candidate'])
     journal, samples, observations = payload['full_journal'], payload['prefix_samples'], payload['root_observations']
@@ -38,6 +42,8 @@ def validate_bundle(value):
             not payload['continuation'] or payload['tree_spec'] != TREE_SPEC):
         raise ValueError('invalid controlled reconstruction data')
     count = len(candidate['journal']['frames'])
+    if 'camera_plan' in payload:
+        validate_camera_plan(payload['camera_plan'], len(journal['frames']), count)
     expected = copy.deepcopy(journal)
     expected['frames'] = expected['frames'][:count]
     if (not 1 <= count < len(journal['frames']) or expected != candidate['journal'] or

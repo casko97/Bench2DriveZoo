@@ -67,7 +67,7 @@ def make_criterion_tree(actor, scenario_name, route_variable):
 
 def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None,
                  timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None,
-                 running_triggerer=False, route_root=None, background_node=None, root_before_step=False):
+                 running_triggerer=False, route_root=None, background_node=None, root_before_step=False, after_tick=None):
     rows = []
     boundary_frame = world.get_snapshot().frame
     for _ in range(count):
@@ -155,6 +155,8 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
                     raise RuntimeError('background road adapter did not produce an observation')
                 row['background_road'] = dict(background_node.last)
         rows.append(row)
+        if after_tick is not None:
+            after_tick(world.get_snapshot())
     return rows
 
 

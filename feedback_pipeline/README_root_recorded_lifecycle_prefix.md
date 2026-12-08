@@ -24,6 +24,12 @@ For selected-boundary runs, `controlled_root_reconstruction_bundle.json` persist
 
 In `outputs/feedback_closed_loop/root_bundle_fresh_process_20261208/`, a new process and server reconstructed the earlier `root_reconstruction_bundle_20261208` artifact. The selected tick 31 boundary and all 60 prefix samples matched, as did the supported final root snapshots and all 80 continuation observations. The source and reconstructed episode IDs differed. The controlled source used a synthetic callback; the target did not reproduce a real infraction.
 
+For a GPU-rendered server, add `--record-cameras` to the capture probe and to the separate reconstruction command. The source and both replays spawn the same front and overhead RGB sensors after prefix tick 5, warm them up without extra world ticks, and capture from tick 11 onward. The bundle records this schedule and requires the same camera mode during separate reconstruction. Callback frame IDs, missing/conflicting callbacks, written image hashes and phases are recorded by `ControlledCameraCapture`; this is footage captured during simulation, not a sensor-state checkpoint.
+
+In `outputs/feedback_closed_loop/root_camera_one_second_source_20261208/` and `outputs/feedback_closed_loop/root_camera_one_second_fresh_20261208/`, source and fresh-process reconstruction each captured 110 frames per camera. The H.264 `source_vs_reconstruction_annotated.mp4` in the latter directory places the selected boundary at 1.0 seconds and the synthetic source-only callback at 2.2 seconds. It shows the front cameras in the upper row and overhead cameras below, source on the left. The saved frame comparison found mean absolute RGB differences of 3.714 (front) and 0.023 (overhead) on a 0–255 scale; no frames were pixel-identical. Both captures had no duplicate callbacks for their target frames, and the sampled prefix and continuation states matched. The remaining footage after the selected boundary is approximately 4.45 seconds.
+
+Camera frame IDs remain CARLA-reported associations; this experiment does not independently verify capture-time alignment or reconstruct sensor internals. It remains a controlled scenario with a synthetic trigger, recorded ego controls and no VAD/PDM rollout.
+
 Run the separate-process check with the same local dependencies and a dedicated checkpoint-enabled server:
 
 ```sh
