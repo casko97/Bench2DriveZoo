@@ -9,6 +9,7 @@ from functools import lru_cache
 import uuid
 
 from .contracts import CollectionRun, TrainingRound
+from .controlled_backpressure import enqueue_with_backpressure
 from .window_recorder import AsyncWindowRecorder, CapturedFrame
 
 CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT',
@@ -73,9 +74,9 @@ def config_from_environment():
         config = json.load(handle)
     fields = {'before_seconds', 'after_seconds', 'max_buffer_mib', 'writer_queue_frames',
               'max_pending_events', 'actor_radius_m', 'record'}
-    optional = {'max_writer_queue_mib'}
+    optional = {'max_writer_queue_mib', 'writer_backpressure_timeout_seconds'}
     if not isinstance(config, dict) or not fields.issubset(config) or set(config) - fields - optional:
-        raise ValueError('Window config must contain required fields and optional max_writer_queue_mib')
+        raise ValueError('Window config must contain required fields and recognized optional fields')
     for key, value in config.items():
         if key == 'record':
             continue
@@ -103,6 +104,12 @@ class CarlaWindowCapture:
     def __init__(self, root, agent, scenario, route_index, repetition, world, ego, config, trigger_monitor,
                  scenario_seed=None, checkpoint_preflight=None, align_preflight_anchor=False):
         self.world, self.ego, self.agent, self.config = world, ego, agent, config
+        if (config.get('writer_backpressure_timeout_seconds') is not None and
+                not world.get_settings().synchronous_mode):
+            raise ValueError('writer backpressure requires a synchronous CARLA world')
+        self.backpressure_wait_count = 0
+        self.backpressure_wait_seconds = 0.0
+        self.backpressure_max_wait_seconds = 0.0
         run_id = uuid.uuid4().hex
         round_id = os.environ.get('FEEDBACK_ROUND_ID') or uuid.uuid4().hex
         checkpoint = getattr(agent, 'ckpt_path', None)
@@ -189,8 +196,17 @@ class CarlaWindowCapture:
                 context['benchmark_submitted_command'] = control_dict(submitted_command)
         if record['previous_controls']:
             context['previous_controls'] = previous_controls
-        self.recorder.frame(CapturedFrame(frame, snapshot.timestamp.elapsed_seconds, ego,
-                                          actors, lights, context, sensors, missing))
+        captured = CapturedFrame(frame, snapshot.timestamp.elapsed_seconds, ego,
+                                 actors, lights, context, sensors, missing)
+        timeout = self.config.get('writer_backpressure_timeout_seconds')
+        if timeout is None:
+            self.recorder.frame(captured)
+        else:
+            waited = enqueue_with_backpressure(self.recorder, captured, timeout=timeout)
+            if waited:
+                self.backpressure_wait_count += 1
+                self.backpressure_wait_seconds += waited
+                self.backpressure_max_wait_seconds = max(self.backpressure_max_wait_seconds, waited)
 
     def trigger(self, event):
         self.recorder.trigger(event)
@@ -199,6 +215,14 @@ class CarlaWindowCapture:
         self.recorder.close()
         print('[feedback windows] dropped frames: {} (raw byte budget: {}); peak admitted raw bytes: {}'.format(
             self.recorder.dropped_frames, self.recorder.raw_budget_dropped_frames, self.recorder.peak_raw_bytes), flush=True)
+        print('[feedback windows] window saves: {}; total seconds: {:.3f}; maximum seconds: {:.3f}; '
+              'frames dropped during saves: {}'.format(
+                  self.recorder.persistence_count, self.recorder.persistence_seconds,
+                  self.recorder.persistence_max_seconds, self.recorder.drops_during_persistence), flush=True)
+        if self.config.get('writer_backpressure_timeout_seconds') is not None:
+            print('[feedback windows] backpressure waits: {}; total seconds: {:.3f}; maximum seconds: {:.3f}'.format(
+                self.backpressure_wait_count, self.backpressure_wait_seconds, self.backpressure_max_wait_seconds),
+                flush=True)
 
 
 def plain_transform(transform):

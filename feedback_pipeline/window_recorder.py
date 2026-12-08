@@ -6,6 +6,7 @@ import hashlib
 import operator
 import queue
 import threading
+import time
 import traceback
 import uuid
 
@@ -155,6 +156,11 @@ class AsyncWindowRecorder:
         self._raw_bytes = 0
         self.peak_raw_bytes = 0
         self.raw_budget_dropped_frames = 0
+        self.drops_during_persistence = 0
+        self.persistence_count = 0
+        self.persistence_seconds = 0.0
+        self.persistence_max_seconds = 0.0
+        self._persisting = False
         self._raw_lock = threading.Lock()
         self.root, self.round_data, self.run_data = root, round_data, run_data
         self.before, self.after = before, after
@@ -163,7 +169,7 @@ class AsyncWindowRecorder:
         self.error = None
         self.error_traceback = None
         self._closed = False
-        self.assembler = WindowAssembler(before, after, max_bytes, max_pending, self._persist)
+        self.assembler = WindowAssembler(before, after, max_bytes, max_pending, self._persist_measured)
         self.thread = threading.Thread(target=self._run, name='feedback-window-writer', daemon=True)
         self.thread.start()
 
@@ -190,19 +196,23 @@ class AsyncWindowRecorder:
         with self._raw_lock:
             self._raw_bytes -= size
 
-    def frame(self, frame):
+    def frame(self, frame, *, count_drop=True):
         size = self._raw_frame_bytes(frame)
         with self._raw_lock:
             if self._closed or self.error:
                 raise RuntimeError('Window recorder is closed or failed')
             if self._raw_bytes + size > self.max_raw_bytes:
-                self.dropped_frames += 1
-                self.raw_budget_dropped_frames += 1
+                if count_drop:
+                    self.dropped_frames += 1
+                    self.raw_budget_dropped_frames += 1
+                    self.drops_during_persistence += int(self._persisting)
                 return False
             try:
                 self.queue.put_nowait(('frame', (frame, size)))
             except queue.Full:
-                self.dropped_frames += 1
+                if count_drop:
+                    self.dropped_frames += 1
+                    self.drops_during_persistence += int(self._persisting)
                 return False
             self._raw_bytes += size
             self.peak_raw_bytes = max(self.peak_raw_bytes, self._raw_bytes)
@@ -299,6 +309,20 @@ class AsyncWindowRecorder:
             sensors[name] = (sensor_frame, encoded.tobytes())
         return EncodedFrame(frame.number, frame.time, frame.ego, frame.actors,
                             frame.lights, frame.context, sensors, missing)
+
+    def _persist_measured(self, *args):
+        with self._raw_lock:
+            self._persisting = True
+        start = time.monotonic()
+        try:
+            self._persist(*args)
+        finally:
+            elapsed = time.monotonic() - start
+            with self._raw_lock:
+                self._persisting = False
+                self.persistence_count += 1
+                self.persistence_seconds += elapsed
+                self.persistence_max_seconds = max(self.persistence_max_seconds, elapsed)
 
     def _persist(self, event, frames, anchor_time, actual_before, actual_after, reason):
         event_id = uuid.uuid4().hex

@@ -426,6 +426,32 @@ def test_optional_raw_queue_budget_validated(tmp_path, monkeypatch):
             config_from_environment()
 
 
+def test_optional_backpressure_timeout_validation(tmp_path, monkeypatch):
+    config = {'before_seconds': 1, 'after_seconds': 1, 'max_buffer_mib': 2,
+              'writer_queue_frames': 2, 'writer_backpressure_timeout_seconds': 5,
+              'max_pending_events': 4, 'actor_radius_m': 60,
+              'record': {'cameras': [], 'sensors': [], 'ego_state': False,
+                         'actor_states': False, 'traffic_lights': False,
+                         'policy_outputs': False, 'previous_controls': False}}
+    path = tmp_path / 'window.json'
+    monkeypatch.setenv('FEEDBACK_WINDOW_CONFIG', str(path))
+    path.write_text(json.dumps(config))
+    assert config_from_environment()['writer_backpressure_timeout_seconds'] == 5
+    for value in (0, -1, True, float('nan')):
+        config['writer_backpressure_timeout_seconds'] = value
+        path.write_text(json.dumps(config))
+        with pytest.raises(ValueError):
+            config_from_environment()
+
+
+def test_backpressure_rejects_asynchronous_world():
+    from types import SimpleNamespace
+    world = SimpleNamespace(get_settings=lambda: SimpleNamespace(synchronous_mode=False))
+    with pytest.raises(ValueError, match='synchronous'):
+        CarlaWindowCapture(None, None, None, 0, 0, world, None,
+                           {'writer_backpressure_timeout_seconds': 1}, None)
+
+
 def test_writer_failure_does_not_keep_image_alive_in_traceback(tmp_path, monkeypatch):
     import gc
     import weakref
@@ -476,3 +502,104 @@ def test_controlled_backpressure_waits_without_dropping(tmp_path, monkeypatch):
     recorder.close()
     assert recorder.dropped_frames == 0
     assert recorder.peak_raw_bytes == 4
+
+
+def test_capture_backpressure_waits_for_slow_window_persistence(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    entered, release, completed = threading.Event(), threading.Event(), threading.Event()
+    original = AsyncWindowRecorder._persist
+    def slow_persist(self, *args):
+        entered.set()
+        assert release.wait(5)
+        return original(self, *args)
+    monkeypatch.setattr(AsyncWindowRecorder, '_persist', slow_persist)
+    capture = CarlaWindowCapture.__new__(CarlaWindowCapture)
+    capture.config = {'writer_backpressure_timeout_seconds': 5, 'actor_radius_m': 1,
+        'record': {'cameras': ['CAM_FRONT'], 'sensors': [], 'ego_state': False,
+                   'actor_states': False, 'traffic_lights': False,
+                   'policy_outputs': False, 'previous_controls': False}}
+    snapshot = SimpleNamespace(frame=1, timestamp=SimpleNamespace(elapsed_seconds=.1))
+    capture.world = SimpleNamespace(get_snapshot=lambda: snapshot)
+    capture.ego = SimpleNamespace(get_location=lambda: None)
+    capture.agent = SimpleNamespace(ckpt_path=None)
+    capture.backpressure_wait_count = 0
+    capture.backpressure_wait_seconds = capture.backpressure_max_wait_seconds = 0.0
+    capture.recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                            before=0, after=0, queue_size=1, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    try:
+        capture.capture({'CAM_FRONT': (1, image)}, [])
+        capture.recorder.trigger(event(1))
+        assert entered.wait(5)
+        snapshot.frame, snapshot.timestamp.elapsed_seconds = 2, .2
+        capture.capture({'CAM_FRONT': (2, image)}, [])
+        snapshot.frame, snapshot.timestamp.elapsed_seconds = 3, .3
+        def capture_next():
+            capture.capture({'CAM_FRONT': (3, image)}, [])
+            completed.set()
+        thread = threading.Thread(target=capture_next)
+        thread.start()
+        assert not completed.wait(.1)
+        release.set()
+        thread.join(5)
+        assert completed.is_set()
+        assert capture.recorder.dropped_frames == 0
+        assert capture.backpressure_wait_count == 1
+        assert capture.backpressure_wait_seconds >= .1
+    finally:
+        release.set()
+        capture.recorder.close()
+    assert capture.recorder.persistence_count == 1
+    assert capture.recorder.persistence_seconds >= .1
+    assert capture.recorder.drops_during_persistence == 0
+
+
+def test_drops_during_persistence_are_counted(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    original = AsyncWindowRecorder._persist
+    def slow_persist(self, *args):
+        entered.set()
+        assert release.wait(5)
+        return original(self, *args)
+    monkeypatch.setattr(AsyncWindowRecorder, '_persist', slow_persist)
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   before=0, after=0, queue_size=1, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    try:
+        assert recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)}))
+        recorder.trigger(event(1))
+        assert entered.wait(5)
+        assert recorder.frame(CapturedFrame(2, .2, {}, [], [], {}, {'CAM_FRONT': (2, image)}))
+        assert not recorder.frame(CapturedFrame(3, .3, {}, [], [], {}, {'CAM_FRONT': (3, image)}))
+        assert recorder.drops_during_persistence == recorder.dropped_frames == 1
+    finally:
+        release.set()
+        recorder.close()
+    assert recorder.persistence_count == 1
+
+
+def test_backpressure_times_out_without_counting_a_drop(tmp_path, monkeypatch):
+    from feedback_pipeline.controlled_backpressure import enqueue_with_backpressure
+    entered, release = threading.Event(), threading.Event()
+    original = AsyncWindowRecorder._encode
+    def slow_encode(item):
+        entered.set()
+        assert release.wait(5)
+        return original(item)
+    monkeypatch.setattr(AsyncWindowRecorder, '_encode', staticmethod(slow_encode))
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   queue_size=1, max_raw_bytes=4)
+    image = np.zeros((2, 2), dtype=np.uint8)
+    item = CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)})
+    try:
+        recorder.frame(item)
+        assert entered.wait(5)
+        with pytest.raises(TimeoutError):
+            enqueue_with_backpressure(recorder, item, timeout=.03)
+        assert recorder.dropped_frames == 0
+        oversized = CapturedFrame(2, .2, {}, [], [], {}, {'CAM_FRONT': (2, np.zeros((3, 3), dtype=np.uint8))})
+        with pytest.raises(ValueError, match='exceeds'):
+            enqueue_with_backpressure(recorder, oversized)
+    finally:
+        release.set()
+        recorder.close()

@@ -16,6 +16,7 @@ Edit [`window_config.json`](window_config.json) to set the window duration, reco
 | `max_buffer_mib` | `256` | Limit for the compressed rolling history and pending windows. |
 | `writer_queue_frames` | `2` | Maximum number of frames waiting for the background writer. |
 | `max_writer_queue_mib` | `128` | Limit on raw camera pixel bytes admitted to the writer queue and active encoder. Older configurations without this field use `max_buffer_mib`. |
+| `writer_backpressure_timeout_seconds` | omitted | Optional positive timeout for waiting until the writer can admit each frame. Requires a synchronous CARLA world. |
 | `max_pending_events` | `4` | Maximum number of windows awaiting completion. |
 | `actor_radius_m` | `60.0` | Radius around the ego vehicle for actor and traffic-light state. |
 | `record.cameras` | All seven cameras | Select any of `CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`, `CAM_BACK`, `CAM_BACK_LEFT`, `CAM_BACK_RIGHT`, and `bev`. The latter is CARLA's overhead RGB camera. |
@@ -61,6 +62,27 @@ Relative config paths are resolved from the launcher's invocation directory. Set
 Each run saves records to `feedback_data/feedback.sqlite3` and camera PNGs to `feedback_data/blobs/` inside the run directory. Records include the round and checkpoint identity, scenario, trigger, window, frames, and a candidate pre-trigger anchor. Camera PNGs preserve the original four CARLA image channels. The anchor is the captured pre-trigger frame closest to the midpoint of the requested pre-trigger interval; it is not yet verified for replay.
 
 The background writer drops frames when its queue is full or admitting a frame would exceed the raw pixel byte limit. The limit includes queued frames and the frame being encoded. Its accounting uses each array’s `nbytes`; it is not a whole-process memory limit and does not include the producer’s current copies, encoding temporaries, Python metadata, CARLA sensor queues, or the server. `max_buffer_mib` separately bounds compressed image bytes and checkpoint recipes held by rolling and pending windows. A window is marked `failed` if its coverage is insufficient, simulation frames or selected sensor data are missing, or selected sensors are out of sync. Failed windows remain inspectable. Drop counts are reported at shutdown and included in window metadata, including `raw_budget_dropped_frames` for drops caused by the byte limit, `raw_budget_bytes`, and the peak admitted `peak_raw_bytes` observed by the time the window is persisted. Pending windows are flushed on graceful shutdown; a crash or forced stop can leave a partial run.
+
+For synchronous collection where consecutive frames matter, setting
+`writer_backpressure_timeout_seconds` opts into waiting for the writer instead
+of dropping frames. The simulator does not advance through the evaluator while
+the wait is in progress. This increases wall-clock time and can affect
+wall-clock-driven scenario workers or watchdogs; choose a timeout compatible
+with the evaluator's agent watchdog. A frame larger than the raw byte budget,
+a writer failure, or a timeout stops collection with an error. Shutdown logs
+the number, total duration, and longest duration of waits. This option does not
+make an asynchronous scenario worker deterministic.
+
+A Town02 route 28048 VAD run with a 128 MiB raw budget, four queue slots,
+and a 90-second wait timeout completed 314 capture frames with zero drops
+and zero waits. It had no accepted trigger, so it did not test pressure
+during event persistence. A separate controlled test blocks persistence,
+fills the queue and confirms that capture waits and resumes without a drop.
+An earlier Town02 event run without backpressure had 63 cumulative raw
+budget drops, despite its saved event window being consecutive. Those
+cumulative counts do not establish when the drops occurred.
+Shutdown logging now also reports save durations and the number of frames
+dropped while a save was active, allowing later runs to test that hypothesis.
 
 Collision events may be processed later than their benchmark frame; windows match the recorded frame, not callback time. The launcher stops at the first accepted collision by default, which can prevent post-trigger capture. Set `SUSTAINED_COLLISION_FRAMES=0` to disable that early stop, subject to other benchmark termination conditions.
 
