@@ -16,7 +16,8 @@ from feedback_pipeline.controlled_vad_policy import validate_applied_decisions, 
 from feedback_pipeline.policy_control_comparison import compare_policy_controls
 from feedback_pipeline.controlled_control_observation import summarize_control_observations
 from feedback_pipeline.synthetic_trigger_audit import audit_synthetic_trigger, candidate_filenames
-from feedback_pipeline.earlier_policy_alignment import selected_source_rows
+from feedback_pipeline.earlier_policy_alignment import selected_source_rows, continuation_candidate_rows
+from feedback_pipeline.controlled_reactive_boundary import validate_boundary, digest as boundary_digest
 from feedback_pipeline.vad_camera_marker import NAMES
 from scripts.compare_controlled_camera_frames import read_image
 from scripts.compare_controlled_navigation import validate_recording
@@ -40,12 +41,29 @@ def compare(run_dir, video):
     all_source, b = rows
     prefix = report['prefix_ticks']
     earlier = report.get('earlier_pdm_takeover', False)
+    continuation_candidate = report.get('continuation_pdm_takeover', False)
     source_prefix = report.get('source_capture_prefix_ticks', prefix)
-    if (type(prefix) is not int or prefix < 1 or type(source_prefix) is not int or source_prefix < prefix or
+    if (type(prefix) is not int or prefix < 1 or type(source_prefix) is not int or source_prefix < 1 or
+            (not continuation_candidate and source_prefix < prefix) or (earlier and continuation_candidate) or
             not report['source_suffix'] or len(all_source) < len(b) or len(b) != prefix + len(report['source_suffix']) or
             len(report['replay_suffix']) != len(report['source_suffix']) or (not earlier and len(all_source) != len(b))):
         raise ValueError('observation and trajectory lengths differ')
-    a = selected_source_rows(all_source, b, prefix, source_prefix, len(report['source_suffix']))
+    a = (continuation_candidate_rows(all_source, b, prefix, source_prefix, len(report['source_suffix']))
+         if continuation_candidate else selected_source_rows(all_source, b, prefix, source_prefix, len(report['source_suffix'])))
+    if continuation_candidate:
+        candidate = validate_boundary(load('continuation_controlled_boundary.json'))
+        alignment = report.get('pdm_provenance', {}).get('route_alignment')
+        if (candidate['frame'] != report.get('continuation_candidate_frame') or
+                candidate['frame'] != a[prefix - 1]['frame'] or
+                candidate['elapsed_seconds'] != a[prefix - 1]['elapsed_seconds'] or
+                boundary_digest(candidate) != report.get('continuation_candidate_sha256') or
+                len(candidate['journal']['frames']) != prefix or
+                report.get('continuation_candidate_ticks') != prefix - source_prefix or
+                not isinstance(alignment, dict) or alignment.get('scope') != 'controlled route suffix, not a recovered benchmark route' or
+                type(alignment.get('removed_waypoints')) is not int or alignment['removed_waypoints'] < 0 or
+                type(alignment.get('aligned_start_distance_m')) not in (int, float) or
+                not math.isfinite(alignment['aligned_start_distance_m']) or not 0 <= alignment['aligned_start_distance_m'] < 2.):
+            raise ValueError('continuation candidate does not match the recorded source boundary')
     for left, right in zip(a, b):
         if abs((left['elapsed_seconds'] - a[0]['elapsed_seconds']) -
                (right['elapsed_seconds'] - b[0]['elapsed_seconds'])) > 1e-4:
@@ -60,7 +78,7 @@ def compare(run_dir, video):
     vad_prefix = report.get('vad_prefix_control', False)
     if vad_prefix:
         validate_vad_prefix_decisions(vad['decisions'], load('projected_journal.json')['frames'], all_source)
-    source_actions = load('source_selected_actions.json')['actions'] if earlier else vad['applied_continuation']
+    source_actions = load('source_selected_actions.json')['actions'] if earlier or continuation_candidate else vad['applied_continuation']
     if (len(source_actions) != len(b) - prefix or source_actions !=
             [row['action'] for row in vad['decisions'][prefix-1:prefix-1+len(source_actions)]] or
             [row['frame'] for row in vad['decisions'][prefix-1:prefix-1+len(source_actions)]] !=
@@ -91,7 +109,8 @@ def compare(run_dir, video):
         observed_control_summary = {}
         for label, nav, expected in (('source', a, source_actions),
                                       ('replay', b, [row['action'] for row in pdm])):
-            control_file = 'source_selected_ego_controls.json' if label == 'source' and earlier else label + '_ego_controls.json'
+            control_file = ('source_selected_ego_controls.json' if label == 'source' and (earlier or continuation_candidate)
+                            else label + '_ego_controls.json')
             recorded = load(control_file)['observations']
             summary = summarize_control_observations(recorded)
             if (summary != report['ego_control_observations'][label] or
@@ -124,6 +143,9 @@ def compare(run_dir, video):
                     text = '{} {} t={:+.2f}s'.format(label, name, left['elapsed_seconds'] - a[prefix-1]['elapsed_seconds'])
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(panel, text, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
+                    if continuation_candidate and i == prefix - 1:
+                        cv2.putText(panel, 'CONTINUATION CANDIDATE', (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 0, 0), 3, cv2.LINE_AA)
+                        cv2.putText(panel, 'CONTINUATION CANDIDATE', (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 255, 255), 1, cv2.LINE_AA)
                     if branch == 0 and trigger is not None and left['frame'] == trigger['trigger_frame']:
                         cv2.putText(panel, 'SYNTHETIC CALLBACK', (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 0, 0), 3, cv2.LINE_AA)
                         cv2.putText(panel, 'SYNTHETIC CALLBACK', (5, 42), cv2.FONT_HERSHEY_SIMPLEX, .45, (0, 255, 255), 1, cv2.LINE_AA)
@@ -150,6 +172,7 @@ def compare(run_dir, video):
             'history_seconds': a[prefix-1]['elapsed_seconds'] - a[0]['elapsed_seconds'],
             'continuation_seconds': a[-1]['elapsed_seconds'] - a[prefix-1]['elapsed_seconds'],
             'vad_driven_prefix': vad_prefix,
+            'continuation_candidate_frame': report.get('continuation_candidate_frame') if continuation_candidate else None,
             'synthetic_trigger': trigger,
             'policy_control_comparison': policy_controls,
             'ego_control_observations': observed_control_summary,

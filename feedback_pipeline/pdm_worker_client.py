@@ -26,9 +26,11 @@ class PdmWorkerClient:
             self.close()
             raise
 
-    def initialize(self, *, ego_id, actor_ids, route, frame):
+    def initialize(self, *, ego_id, actor_ids, route, frame, align_route=False):
+        if type(align_route) is not bool:
+            raise ValueError('align_route must be a boolean')
         self._send({'initialize': True, 'ego_id': ego_id, 'actor_ids': actor_ids,
-                    'route': str(route), 'frame': frame})
+                    'route': str(route), 'frame': frame, 'align_route': align_route})
         response = self._receive()
         if response.get('status') != 'ready' or response.get('frame') != frame:
             raise RuntimeError('PDM worker did not initialize at the requested frame: {}'.format(response))

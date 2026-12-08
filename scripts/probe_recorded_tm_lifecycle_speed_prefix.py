@@ -188,10 +188,11 @@ def main():
     if args.replay_continuation_journal and (not args.record_continuation_journal or
             not args.persist_controlled_boundary or args.pdm_python or trigger_enabled):
         parser.error('continuation journal replay requires recording and a persisted boundary, without PDM or a trigger')
-    if args.continuation_candidate_ticks is not None and (not args.replay_continuation_journal or
-            not args.vad_prefix_control or not args.observe_ego_controls or
+    if args.continuation_candidate_ticks is not None and (not args.record_continuation_journal or
+            not args.persist_controlled_boundary or (not args.replay_continuation_journal and not args.pdm_python) or
+            trigger_enabled or not args.vad_prefix_control or not args.observe_ego_controls or
             not 1 <= args.continuation_candidate_ticks < args.suffix_frames):
-        parser.error('continuation candidate requires VAD prefix control, observed controls, journal replay, and a tick before the end')
+        parser.error('continuation candidate requires recorded journal, persisted boundary, VAD prefix control, observed controls, and journal replay or PDM; no trigger')
     rolling_schedule = None
     if args.synthetic_trigger_prefix_index is not None:
         if (not args.persist_controlled_boundary or not args.vad_prefix_control or
@@ -680,6 +681,12 @@ def main():
                 source_suffix, source_control_observations, expected_controls = select_continuation_candidate(
                     stored, durable, args.continuation_candidate_ticks, source_suffix,
                     source_control_observations, expected_controls)
+                if args.pdm_python:
+                    common.atomic_create(args.output_dir / 'source_selected_actions.json',
+                        {'actions': vad_actions[args.continuation_candidate_ticks:]})
+                    common.atomic_create(args.output_dir / 'source_selected_ego_controls.json',
+                        {'observations': source_control_observations})
+                    report.update(continuation_pdm_takeover=True, source_capture_prefix_ticks=original_prefix_ticks)
                 report.update(continuation_candidate_frame=durable['frame'],
                               continuation_candidate_ticks=args.continuation_candidate_ticks,
                               continuation_candidate_sha256=continuation_boundary_sha256,
@@ -846,10 +853,12 @@ def main():
         if args.pdm_python:
             snapshot = world.get_snapshot()
             source_boundary_nav, replay_boundary_nav = source_navigation['frames'][len(journal['frames']) - 1], navigation.rows[-1]
-            validate_boundary_navigation(source_boundary_nav, replay_boundary_nav, snapshot.frame)
+            validate_boundary_navigation(source_boundary_nav, replay_boundary_nav, snapshot.frame,
+                                         phase='continuation' if args.continuation_candidate_ticks is not None else 'prefix')
             pdm_worker.initialize(ego_id=actors['expert'].id,
                 actor_ids=[actor.id for actor in actors.values()] + [batch_aux.id],
-                route=args.output_dir.resolve() / 'vad_route.json', frame=snapshot.frame)
+                route=args.output_dir.resolve() / 'vad_route.json', frame=snapshot.frame,
+                align_route=args.continuation_candidate_ticks is not None)
             if world.get_snapshot().frame != snapshot.frame:
                 raise RuntimeError('world advanced during PDM worker startup')
             report.update(replay_policy='PDM-Lite', pdm_provenance=pdm_worker.provenance,

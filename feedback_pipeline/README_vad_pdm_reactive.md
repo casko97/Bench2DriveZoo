@@ -1,5 +1,38 @@
 # Controlled VAD and PDM-Lite with reactive traffic
 
+For a PDM takeover at an explicitly timed candidate inside the source
+continuation, use `--record-continuation-journal --persist-controlled-boundary
+--continuation-candidate-ticks N --vad-prefix-control --observe-ego-controls`
+with `--vad-checkpoint` and `--pdm-python`. The source continues with VAD; the
+fresh episode replays the restricted recorded history up to that candidate,
+then uses PDM for the remaining ticks. `--suffix-frames` counts from the
+original boundary, so `--suffix-frames 80 --continuation-candidate-ticks 20`
+compares three seconds after the candidate at 20 Hz. This mode does not yet
+select the candidate from a trigger or restore full simulator state.
+
+PDM is initialized with a suffix of the saved synthetic route beginning at the
+nearest waypoint, after checking proximity, heading and remaining route length.
+The original route hash and alignment details are retained in provenance. This
+is limited to the controlled route; it is not a general solution for route
+ambiguity, intersections or recovering benchmark route progress.
+
+In `outputs/feedback_closed_loop/vad_pdm_continuation_route_aligned_20261208/`,
+the candidate was captured one second into the VAD continuation and the
+reconstructed 41-frame sampled history and boundary navigation matched. The
+audit covered two seconds of VAD history and three seconds of VAD/PDM rollout,
+checking 1,212 images and all 120 next-frame control readings. The original
+route start was 3.35 m from the candidate; the aligned start was 0.40 m away.
+PDM's first steering request was 0.011. The maximum measured ego separation
+was 2.75 m; it is not a safety or preference score. The marked video is
+`vad_pdm_aligned_candidate.mp4`.
+
+An initial diagnostic run in `vad_pdm_continuation_candidate_20261208/` used
+the unaligned route and began with sustained full-left PDM steering. Garage's
+startup heuristic treats a route starting over 2 m away as a parking exit;
+the route-aligned rerun avoids that condition and the observed extreme turn.
+The runs are separate executions, so they do not prove that route alignment was
+the sole cause. Neither run is a benchmark event or training-ready correction.
+
 `probe_recorded_tm_lifecycle_speed_prefix.py` accepts `--pdm-python` in
 addition to `--vad-checkpoint`. The source uses VAD for its continuation after
 a scripted warm-up prefix. The reconstruction then checks that the recorded

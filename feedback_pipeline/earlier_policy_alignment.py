@@ -19,6 +19,18 @@ def selected_source_rows(source, replay, selected_prefix, source_prefix, continu
     return source[:len(replay)]
 
 
+def continuation_candidate_rows(source, replay, selected_prefix, source_prefix, continuation_ticks):
+    """Align a later candidate without relabeling the original source phases."""
+    if (type(selected_prefix) is not int or type(source_prefix) is not int or type(continuation_ticks) is not int or
+            source_prefix < 1 or selected_prefix <= source_prefix or continuation_ticks < 1 or
+            len(source) != len(replay) or len(replay) != selected_prefix + continuation_ticks):
+        raise ValueError('invalid continuation candidate comparison window')
+    phases = ['prefix'] * source_prefix + ['continuation'] * (len(source) - source_prefix)
+    if [row['phase'] for row in source] != phases or [row['phase'] for row in replay] != phases:
+        raise ValueError('continuation candidate observation phases differ')
+    return source
+
+
 def align_source(earlier, later, source_suffix, decisions, source_observations, trace, prefix_road_percentages, ticks):
     bridge = prepare_bridge(earlier, later)
     start = len(earlier['journal']['frames'])

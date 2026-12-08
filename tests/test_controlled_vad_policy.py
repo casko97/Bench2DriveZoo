@@ -62,6 +62,15 @@ def test_boundary_navigation_rejects_mismatch():
         validate_boundary_navigation(source, replay, 99)
 
 
+def test_boundary_navigation_accepts_continuation_phase_only_when_requested():
+    source = {'frame': 5, 'phase': 'continuation', 'GPS': {'values': [1, 2, 3]},
+              'IMU': {'values': [0] * 7}, 'speed_mps': 1.5}
+    replay = {**source, 'frame': 99}
+    validate_boundary_navigation(source, replay, 99, phase='continuation')
+    with pytest.raises(ValueError, match='boundary navigation'):
+        validate_boundary_navigation(source, replay, 99)
+
+
 def test_vad_prefix_uses_previous_observation_and_automatic_gear():
     def action(steer):
         return {'throttle': .5, 'steer': steer, 'brake': 0., 'hand_brake': False,

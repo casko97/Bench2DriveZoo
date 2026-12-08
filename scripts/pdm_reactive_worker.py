@@ -36,6 +36,7 @@ def main():
                                                    PdmLiteAdapter, carla, np, control_dict, file_digest)
         from agents.navigation.local_planner import RoadOption
         from feedback_pipeline.controlled_route import deserialize_dense_route
+        from feedback_pipeline.pdm_route_alignment import align_controlled_route
         revision = subprocess.check_output(['git', '-C', str(GARAGE), 'rev-parse', 'HEAD'], text=True).strip()
         if revision != EXPECTED_REVISION or subprocess.check_output(
                 ['git', '-C', str(GARAGE), 'status', '--porcelain', '--untracked-files=no'], text=True).strip():
@@ -84,7 +85,13 @@ def main():
         def transform(location, rotation):
             return carla.Transform(carla.Location(**location), carla.Rotation(**rotation))
         gps, route = deserialize_dense_route(json.loads(route_path.read_text()), transform, RoadOption)
-        if ego.get_location().distance(route[0][0].location) > 5.0:
+        align_route = initial.get('align_route', False)
+        if type(align_route) is not bool:
+            raise ValueError('invalid controlled route alignment flag')
+        route_alignment = None
+        if align_route:
+            gps, route, route_alignment = align_controlled_route(gps, route, ego.get_transform())
+        elif ego.get_location().distance(route[0][0].location) > 5.0:
             raise RuntimeError('saved synthetic route starts too far from the reconstructed ego')
         provenance = {'revision': revision, 'autopilot_sha256': file_digest(GARAGE / 'team_code/autopilot.py'),
                       'config_sha256': file_digest(GARAGE / 'team_code/config.py'),
@@ -92,6 +99,8 @@ def main():
                       'speed_limits_sha256': file_digest(GARAGE / 'team_code/speed_limits' /
                           (world.get_map().name.rsplit('/', 1)[-1] + '_speed_limits.npy')),
                       'scenario_state': []}
+        if route_alignment is not None:
+            provenance['route_alignment'] = route_alignment
         adapter = PdmLiteAdapter(AutoPilot, CarlaDataProvider, config_path='', route_index=0,
             world=world, ego=ego, gps_route=gps, world_route=route, scenario_state=[], provenance=provenance)
         if world.get_snapshot().frame != frame:

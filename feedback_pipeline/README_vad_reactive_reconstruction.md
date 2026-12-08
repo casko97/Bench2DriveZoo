@@ -101,8 +101,8 @@ boundary with the recorded controls, rebuilds it in a fresh episode, and
 applies the remaining saved continuation commands. Camera and navigation
 phase labels preserve the original source timeline.
 
-This explicitly timed candidate is not yet selected by a trigger or used for
-PDM takeover. It captures only this controlled scene's declared state and
+This explicitly timed candidate is not yet selected by a trigger. It captures
+only this controlled scene's declared state and
 does not provide a complete simulator or ScenarioRunner checkpoint.
 
 In `outputs/feedback_closed_loop/vad_continuation_candidate_20261208/`, VAD

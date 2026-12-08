@@ -42,8 +42,8 @@ def validate_applied_decisions(decisions, actions, navigation_rows):
         raise ValueError('applied controls differ from VAD decisions')
 
 
-def validate_boundary_navigation(source, replay, frame):
-    if (source['phase'] != 'prefix' or replay['phase'] != 'prefix' or replay['frame'] != frame or
+def validate_boundary_navigation(source, replay, frame, phase='prefix'):
+    if (phase not in ('prefix', 'continuation') or source['phase'] != phase or replay['phase'] != phase or replay['frame'] != frame or
             any(source[name]['values'] != replay[name]['values'] for name in ('GPS', 'IMU')) or
             source['speed_mps'] != replay['speed_mps']):
         raise ValueError('PDM boundary navigation differs from the VAD source')

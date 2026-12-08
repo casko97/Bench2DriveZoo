@@ -5,7 +5,7 @@ import pytest
 from feedback_pipeline.controlled_control_observation import observe_control
 from feedback_pipeline.controlled_reactive_boundary import make_boundary
 from feedback_pipeline.controlled_vad_policy import journalable_vad_control
-from feedback_pipeline.earlier_policy_alignment import align_source, selected_source_rows
+from feedback_pipeline.earlier_policy_alignment import align_source, selected_source_rows, continuation_candidate_rows
 
 
 def fixture():
@@ -60,3 +60,19 @@ def test_source_view_aligns_prefix_frames_to_earlier_takeover():
     replay[2]['phase'] = 'prefix'
     with pytest.raises(ValueError, match='phases'):
         selected_source_rows(source, replay, 2, 3, 3)
+
+
+def test_continuation_candidate_preserves_recorded_source_phases():
+    source = [{'phase': 'prefix'} for _ in range(2)] + [{'phase': 'continuation'} for _ in range(4)]
+    replay = deepcopy(source)
+    assert continuation_candidate_rows(source, replay, 4, 2, 2) == source
+    replay[2]['phase'] = 'prefix'
+    with pytest.raises(ValueError, match='phases'):
+        continuation_candidate_rows(source, replay, 4, 2, 2)
+
+
+def test_continuation_candidate_rejects_wrong_length_or_boundary():
+    rows = [{'phase': 'prefix'}, {'phase': 'continuation'}, {'phase': 'continuation'}]
+    for args in ((1, 1, 2), (2, 1, 2), (2, 1, 0)):
+        with pytest.raises(ValueError):
+            continuation_candidate_rows(rows, rows, *args)
