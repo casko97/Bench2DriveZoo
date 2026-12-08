@@ -4,6 +4,7 @@
 # Optional overrides:
 #   BENCH2DRIVE_ROOT, B2D_ZOO_VENV, CARLA_ROOT, GPU_RANK, ROUTES,
 #   CARLA_PYTHON_EGG (optional explicit matching CARLA Python API egg),
+#   B2D_EVALUATOR_TIMEOUT_SECONDS (optional positive evaluator/agent timeout),
 #   CHECKPOINT_ENDPOINT, SAVE_PATH, SAVE_VIEWS, SAVE_JPEG_ROUNDTRIP, PLANNER_TYPE, TEAM_AGENT, TEAM_CONFIG,
 #   TRAFFIC_MANAGER_SEED (default 0; passed to Bench2Drive's evaluator),
 #   CARLA_SENSOR_NOISE_SEED (default 0; used for GNSS and IMU noise),
@@ -18,6 +19,7 @@
 #   FEEDBACK_PARKED_MUTATION_TRACE (default 0),
 #   FEEDBACK_CHECKPOINT_PREFLIGHT (default 0), CARLA_CHECKPOINT_CAPABILITY_PATH (optional),
 #   FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT (default 0),
+#   FEEDBACK_ALIGN_PREFLIGHT_ANCHOR (default 0; requires rolling preflight),
 #   FEEDBACK_PREFLIGHT_INTERVAL_FRAMES (default 20), FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS (default 1),
 #   FEEDBACK_ROUND_ID (default: launch run ID),
 #   FEEDBACK_RANDOM_SEED (optional seed for Python, NumPy, PyTorch and hashing),
@@ -32,6 +34,11 @@ case "${launcher_mode}" in
     standard|feedback) ;;
     *) printf 'Unknown launcher mode: %s\n' "${launcher_mode}" >&2; exit 2 ;;
 esac
+if [[ -n "${B2D_EVALUATOR_TIMEOUT_SECONDS:-}" ]] &&
+   { ! [[ "${B2D_EVALUATOR_TIMEOUT_SECONDS}" =~ ^[0-9]+([.][0-9]+)?$ ]] ||
+      [[ "${B2D_EVALUATOR_TIMEOUT_SECONDS}" =~ ^0+([.]0+)?$ ]]; }; then
+    printf '%s\n' 'B2D_EVALUATOR_TIMEOUT_SECONDS must be a positive number.' >&2; exit 2
+fi
 if [[ "${launcher_mode}" == feedback ]]; then
     case "${FEEDBACK_PROVIDER_BATCH_FIX:-0}" in
         0) ;;
@@ -84,6 +91,14 @@ if [[ "${launcher_mode}" == feedback ]]; then
                 printf '%s\n' 'Rolling preflight requires a positive integer interval and non-negative decimal lookback.' >&2; exit 2
             fi ;;
         *) printf '%s\n' 'FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_ALIGN_PREFLIGHT_ANCHOR:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}" != 1 ]]; then
+                printf '%s\n' 'Preflight anchor alignment requires rolling preflight.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_ALIGN_PREFLIGHT_ANCHOR must be 0 or 1.' >&2; exit 2 ;;
     esac
     case "${FEEDBACK_CAPTURE_CHECKPOINTS:-0}" in
         0) ;;
@@ -292,6 +307,7 @@ if [[ "${launcher_mode}" == feedback ]]; then
     export TRAFFIC_MANAGER_SEED="${traffic_manager_seed}"
     export FEEDBACK_CHECKPOINT_PREFLIGHT="${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}"
     export FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT="${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}"
+    export FEEDBACK_ALIGN_PREFLIGHT_ANCHOR="${FEEDBACK_ALIGN_PREFLIGHT_ANCHOR:-0}"
 fi
 export ROUTES="${selected_routes}"
 export SAVE_VIEWS="${SAVE_VIEWS-rgb_front,bev}"
@@ -333,6 +349,11 @@ resume_args=()
 if [[ "${resume_enabled}" == true ]]; then
     resume_args+=(--resume=True)
 fi
+timeout_args=()
+if [[ -n "${B2D_EVALUATOR_TIMEOUT_SECONDS:-}" ]]; then
+    timeout_args+=(--timeout="${B2D_EVALUATOR_TIMEOUT_SECONDS}")
+    printf 'Evaluator and agent timeout: %s seconds\n' "${B2D_EVALUATOR_TIMEOUT_SECONDS}"
+fi
 
 printf 'Routes: %s (split: %s)\n' "${selected_routes}" "${split}"
 printf 'Traffic Manager seed: %s\n' "${traffic_manager_seed}"
@@ -361,6 +382,7 @@ if CUDA_VISIBLE_DEVICES="${gpu_rank}" python -u "${zoo_root}/scripts/supervise_e
     --debug="${DEBUG_CHALLENGE}" \
     --record="${RECORD_PATH:-}" \
     "${resume_args[@]}" \
+    "${timeout_args[@]}" \
     --port="${PORT}" \
     --traffic-manager-port="${TM_PORT}" \
     --traffic-manager-seed="${traffic_manager_seed}" \

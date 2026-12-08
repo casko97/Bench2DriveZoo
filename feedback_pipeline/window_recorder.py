@@ -10,6 +10,7 @@ import traceback
 import uuid
 
 from .contracts import Anchor, EventWindow, Frame, Trigger
+from .preflight_window_anchor import select_preflight_window_anchor
 from .store import FeedbackStore
 
 
@@ -140,9 +141,12 @@ class AsyncWindowRecorder:
 
     def __init__(self, root, round_data, run_data, before=1.0, after=1.0,
                  max_bytes=256 * 1024 * 1024, queue_size=2, max_pending=4,
-                 max_raw_bytes=None):
+                 max_raw_bytes=None, align_preflight_anchor=False):
         if queue_size <= 0:
             raise ValueError('queue_size must be positive')
+        if type(align_preflight_anchor) is not bool:
+            raise ValueError('align_preflight_anchor must be a boolean')
+        self.align_preflight_anchor = align_preflight_anchor
         if max_raw_bytes is None:
             max_raw_bytes = max_bytes
         if type(max_raw_bytes) is not int or max_raw_bytes <= 0:
@@ -331,6 +335,7 @@ class AsyncWindowRecorder:
             trigger_metadata['simulator_checkpoint'] = checkpoint_metadata
         trigger_artifacts = {}
         preflight = event.get('_preflight')
+        preflight_metadata = None
         if preflight is not None:
             preflight_metadata = {key: value for key, value in preflight.items() if key != 'report_bytes'}
             if preflight_metadata.get('status') == 'sampled':
@@ -342,6 +347,12 @@ class AsyncWindowRecorder:
                 else:
                     trigger_artifacts['checkpoint_preflight'] = self.store.put_artifact(report_bytes, 'application/json')
             trigger_metadata['checkpoint_preflight'] = preflight_metadata
+        preflight_anchor = None
+        if self.align_preflight_anchor and checkpoint is None:
+            preflight_anchor = select_preflight_window_anchor(
+                preflight_metadata, preflight.get('report_bytes') if isinstance(preflight, dict) else None,
+                frames, event['frame'], anchor_time, reason)
+            trigger_metadata['preflight_anchor'] = preflight_anchor
         trigger = Trigger(event_id, run_id=run_id, frame_id=trigger_frame_id,
                           trigger_type=event['type'], evidence=event['evidence'],
                           metadata=trigger_metadata, artifacts=trigger_artifacts)
@@ -372,6 +383,16 @@ class AsyncWindowRecorder:
                 metadata={'selection': 'latest checkpoint before configured lookback',
                           'simulator_checkpoint': checkpoint_metadata,
                           'temporal_bev_captured': False, 'replay_verified': False}))
+        elif preflight_anchor is not None:
+            if 'frame' in preflight_anchor:
+                selected_number = preflight_anchor['frame']
+                history = ['{}:{}'.format(run_id, frame.number) for frame in frames if frame.number < selected_number]
+                anchors.append(Anchor(uuid.uuid4().hex, trigger_id=event_id,
+                    frame_id='{}:{}'.format(run_id, selected_number), observation_history=history,
+                    status=preflight_anchor['status'], reason=preflight_anchor['reason'],
+                    metadata={'selection': 'diagnostic preflight candidate; no simulator checkpoint',
+                              'preflight_anchor': preflight_anchor,
+                              'temporal_bev_captured': False, 'replay_verified': False}))
         elif checkpoint is None and anchor_time is not None and self.before > 0:
             target = anchor_time - self.before / 2
             candidates = [frame for frame in frames if frame.time < anchor_time]

@@ -157,6 +157,51 @@ def test_sample_persists_on_trigger_not_as_checkpoint_or_anchor(monkeypatch, tmp
         assert not anchor.metadata['replay_verified']
 
 
+@pytest.mark.parametrize('before,expected_status', [(2.2, 'pending'), (1.5, 'failed')])
+def test_opt_in_anchor_uses_preflight_candidate_and_checks_window_coverage(monkeypatch, tmp_path, before, expected_status):
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   before=before, after=2.1, queue_size=100, align_preflight_anchor=True)
+    world, sampler = rolling(monkeypatch, recorder.trigger, interval_frames=1, lookback_seconds=1.)
+    try:
+        for number in range(52):
+            world.frame = number
+            sampler.observe()
+            recorder.frame(CapturedFrame(number, number / 10, {}, [], [], {}, {}))
+            if number == 30:
+                sampler.trigger(event(30))
+        sampler.close()
+    finally:
+        recorder.close()
+    with FeedbackStore(tmp_path) as store:
+        anchor = store.get(store.list_ids('anchor')[0])
+        trigger = store.get(anchor.trigger_id)
+        window = store.get(store.list_ids('event_window')[0])
+        assert window.status == 'complete'
+        assert anchor.frame_id == 'run:20' and anchor.status == expected_status
+        assert anchor.metadata['preflight_anchor']['frame'] == 20
+        assert trigger.metadata['preflight_anchor']['frame'] == 20
+        assert not anchor.metadata['replay_verified'] and 'simulator_checkpoint' not in anchor.artifacts
+        assert anchor.metadata['preflight_anchor']['continuation_seconds'] == pytest.approx(3.1)
+        if expected_status == 'failed':
+            assert 'insufficient pre-candidate history' in anchor.reason
+        else:
+            assert anchor.metadata['preflight_anchor']['history_seconds'] >= 1.
+
+
+def test_opt_in_anchor_failure_preserves_trigger_without_midpoint_fallback(tmp_path):
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   before=0, after=0, queue_size=10, align_preflight_anchor=True)
+    recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {}))
+    trigger_event = event(1)
+    trigger_event['_preflight'] = {'status': 'failed', 'reason': 'no candidate', 'checkpoint_capture_allowed': False}
+    recorder.trigger(trigger_event)
+    recorder.close()
+    with FeedbackStore(tmp_path) as store:
+        trigger = store.get(store.list_ids('trigger')[0])
+        assert trigger.metadata['preflight_anchor']['status'] == 'failed'
+        assert not store.list_ids('anchor')
+
+
 def test_rolling_preflight_requires_valid_limits(monkeypatch):
     for kwargs in ({'interval_frames': 0}, {'max_history_frames': 0},
                    {'max_report_bytes': 0}, {'lookback_seconds': float('nan')}):

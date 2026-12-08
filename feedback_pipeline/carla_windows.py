@@ -101,7 +101,7 @@ def config_from_environment():
 
 class CarlaWindowCapture:
     def __init__(self, root, agent, scenario, route_index, repetition, world, ego, config, trigger_monitor,
-                 scenario_seed=None, checkpoint_preflight=None):
+                 scenario_seed=None, checkpoint_preflight=None, align_preflight_anchor=False):
         self.world, self.ego, self.agent, self.config = world, ego, agent, config
         run_id = uuid.uuid4().hex
         round_id = os.environ.get('FEEDBACK_ROUND_ID') or uuid.uuid4().hex
@@ -119,7 +119,8 @@ class CarlaWindowCapture:
         run_data = CollectionRun(run_id, round_id=round_id, route=route,
             scenario={'name': getattr(scenario, 'name', None)},
             simulator={'map': world.get_map().name, 'fixed_delta_seconds': world.get_settings().fixed_delta_seconds},
-            metadata={'checkpoint_preflight': checkpoint_preflight} if checkpoint_preflight is not None else {},
+            metadata={**({'checkpoint_preflight': checkpoint_preflight} if checkpoint_preflight is not None else {}),
+                      **({'align_preflight_anchor': True} if align_preflight_anchor else {})},
             seeds={'traffic_manager': os.environ.get('TRAFFIC_MANAGER_SEED', '0'),
                    'gnss_imu': os.environ.get('CARLA_SENSOR_NOISE_SEED', '0'),
                    'process_random_seed': os.environ.get('FEEDBACK_RANDOM_SEED'),
@@ -129,7 +130,8 @@ class CarlaWindowCapture:
             before=config['before_seconds'], after=config['after_seconds'],
             max_bytes=int(config['max_buffer_mib'] * 1024 * 1024),
             max_raw_bytes=int(config.get('max_writer_queue_mib', config['max_buffer_mib']) * 1024 * 1024),
-            queue_size=config['writer_queue_frames'], max_pending=config['max_pending_events'])
+            queue_size=config['writer_queue_frames'], max_pending=config['max_pending_events'],
+            align_preflight_anchor=align_preflight_anchor)
 
     def capture(self, input_data, previous_controls, policy_command=None):
         snapshot = self.world.get_snapshot()

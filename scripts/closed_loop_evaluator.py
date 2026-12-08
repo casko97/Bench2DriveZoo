@@ -78,6 +78,12 @@ rolling_enabled = rolling_option == '1'
 if rolling_enabled and (not preflight_enabled or os.environ.get('FEEDBACK_TRIGGERS', '0') != '1' or
                         os.environ.get('FEEDBACK_CAPTURE_WINDOWS', '1') != '1'):
     raise RuntimeError('Rolling preflight requires startup preflight, triggers and window capture')
+align_anchor_option = os.environ.get('FEEDBACK_ALIGN_PREFLIGHT_ANCHOR', '0') if feedback_mode else '0'
+if align_anchor_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_ALIGN_PREFLIGHT_ANCHOR must be 0 or 1')
+align_preflight_anchor = align_anchor_option == '1'
+if align_preflight_anchor and not rolling_enabled:
+    raise RuntimeError('Preflight anchor alignment requires rolling preflight')
 if frame_scheduler_enabled and not trace_enabled:
     raise RuntimeError('The experimental frame scenario scheduler requires determinism tracing')
 benchmark_trace = None
@@ -218,7 +224,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 window_capture = CarlaWindowCapture(os.path.join(os.environ['SAVE_PATH'], 'feedback_data'),
                     agent, self.scenario, self.route_index, self.repetition_number,
                     CarlaDataProvider.get_world(), self.ego_vehicles[0], window_config, feedback_triggers.monitor,
-                    scenario_seed=getattr(CarlaDataProvider, '_random_seed', None), checkpoint_preflight=preflight_ref)
+                    scenario_seed=getattr(CarlaDataProvider, '_random_seed', None), checkpoint_preflight=preflight_ref,
+                    align_preflight_anchor=align_preflight_anchor)
                 if rolling_enabled:
                     feedback_triggers.on_trigger = rolling_preflight.trigger
                 else:

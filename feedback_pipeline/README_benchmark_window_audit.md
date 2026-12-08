@@ -7,6 +7,9 @@ and GPS/IMU/speed synchronization, availability of the newer control fields,
 and whether the anchor carries a simulator checkpoint and replay-verification
 metadata. `--verify-artifacts` reads and checks stored artifact digests; without
 it, artifact references are inspected but their bytes are not verified.
+The diagnostic preflight report is always read and digest-checked when
+assessing candidate-relative coverage; this does not verify camera artifacts
+unless `--verify-artifacts` is supplied.
 
 ```sh
 python scripts/audit_benchmark_window.py --feedback-data /path/to/feedback_data \

@@ -160,6 +160,47 @@ An earlier same-route rolling run completed with no accepted trigger, so it
 provided no event-associated report. Neither run demonstrates restoration or
 PDM-Lite continuation.
 
+### Diagnostic event-window anchor at the sampled candidate
+
+`FEEDBACK_ALIGN_PREFLIGHT_ANCHOR=1` requires rolling preflight and opts into
+placing the event-window anchor at the selected diagnostic candidate instead
+of the window midpoint. This is an observation anchor only: it contains no
+simulator checkpoint, remains unverified, and cannot authorize reconstruction
+or training. The recorder verifies the preflight report, candidate frame and
+timing, and checks for one second of recorded history and three seconds of
+continuation around that candidate. An incomplete window or insufficient
+coverage marks the anchor failed. If the diagnostic candidate or its report
+cannot be linked to a captured frame, the trigger records a failure and no
+midpoint anchor is substituted. Default recording is unchanged.
+
+Configure the event window to cover the candidate plus its history, not just
+the trigger lookback. At 20 Hz with a one-second lookback and five-frame
+sampling cadence, a 2.5-second pre-trigger / 2-second post-trigger window
+provides a margin for the requested 1-second history and 3-second continuation
+when frames are retained. The actual recorded coverage is still checked; queue
+drops, late callbacks and route termination can invalidate it.
+
+The read-only `audit_benchmark_window.py` also reports coverage around an
+existing preflight candidate without changing stored anchors. In the 2026-11-27
+Town02 lane event, the candidate had 0.90 seconds of history and 3.60 seconds
+afterward, so candidate-aligned coverage fails despite the midpoint anchor
+having enough history. This does not change the original record or establish
+that the candidate can be restored.
+
+`scripts/render_feedback_window.py --preflight-candidate` can render a real
+collision or lane window relative to its recorded diagnostic candidate. The
+video labels the candidate and explicitly states that no checkpoint exists;
+it allows a coverage-failed candidate to be inspected without claiming it is
+replayable. For the historical Town02 event the rendered source footage is
+`rolling_preflight_vad_28048_retry_20261127/real_event_preflight_candidate_20261208.mp4`.
+
+On 2026-12-08, an opt-in Town02 route 28048 run completed with 310 observed
+frames, 62 diagnostic samples and no recorded frame drops, but no accepted
+collision or lane trigger. It therefore confirmed that the mode initialized
+and sampled, not that a live trigger created an aligned anchor. A second run
+with process seed 1 timed out on its first CARLA connection attempt and was
+stopped during setup. These runs did not capture a simulator checkpoint.
+
 ## Replay a saved controlled event
 
 `scripts/replay_feedback_checkpoint.py` reads the anchor's verified artifact and

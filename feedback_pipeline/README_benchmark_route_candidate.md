@@ -16,6 +16,12 @@ a vehicle collision around the middle of its waypoint sequence. A mid-route
 event may leave enough time to collect both pre-event and post-event frames.
 The route was not altered to force a collision.
 
+For slow source-built servers, `B2D_EVALUATOR_TIMEOUT_SECONDS` optionally
+overrides the evaluator's timeout in seconds. The upstream evaluator retries
+server setup after a timeout; the same value also controls its agent watchdog,
+so choose it to allow model initialization and inference. With the variable
+unset, the upstream default is unchanged.
+
 ```sh
 python scripts/prepare_feedback_route.py \
   --routes /path/to/Bench2Drive/leaderboard/data/bench2drive220.xml \

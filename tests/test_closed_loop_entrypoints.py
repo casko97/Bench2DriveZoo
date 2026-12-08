@@ -11,6 +11,26 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize('value,rolling,message', [
+    ('invalid', '0', 'FEEDBACK_ALIGN_PREFLIGHT_ANCHOR must be 0 or 1'),
+    ('1', '0', 'Preflight anchor alignment requires rolling preflight'),
+])
+def test_preflight_anchor_option_requires_rolling_preflight(value, rolling, message):
+    env = dict(os.environ, FEEDBACK_ALIGN_PREFLIGHT_ANCHOR=value, FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT=rolling)
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('script', ['run_closed_loop_vad_v004.sh', 'run_feedback_closed_loop_vad_v004.sh'])
+@pytest.mark.parametrize('value', ['0', '-1', 'not-a-number'])
+def test_invalid_evaluator_timeout_is_rejected_before_launch(script, value):
+    env = dict(os.environ, B2D_EVALUATOR_TIMEOUT_SECONDS=value)
+    result = subprocess.run([str(ROOT / 'scripts' / script)], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2 and 'B2D_EVALUATOR_TIMEOUT_SECONDS must be a positive number' in result.stderr
+
+
 @pytest.mark.parametrize('script, expected', [
     ('run_evaluator_with_progress.py', ['wrapper', 'evaluator.py', '--routes=test']),
     ('run_feedback_evaluator.py', ['wrapper', '--feedback-pipeline', 'evaluator.py', '--routes=test']),
