@@ -26,6 +26,33 @@ seven ego positions. The route cursor, trigger decisions and Boolean flags
 match at every step, including not triggering the completed scenario again.
 No CARLA server or simulator reset is involved.
 
+## Live actor probe
+
+`scripts/probe_live_scenario_triggerer.py` uses a dedicated headless Town02
+server, one real CARLA vehicle with physics disabled and the actual
+`CarlaDataProvider` cache. It teleports the actor along a real map waypoint
+route, refreshes the provider on each synchronous tick and captures the
+triggerer after one scenario has fired and its flag has been reset. It then
+compares seven subsequent triggerer decisions against a newly constructed
+triggerer restored from that state, using the same actor and waypoint positions
+in the same live world.
+
+On 2026-12-08 the seven provider positions, statuses, cursor values, triggered
+scenario lists and flags matched. The first completed scenario remained
+inactive and the other two were triggered. The report is
+`outputs/feedback_closed_loop/scenario_triggerer_live_20261208/report.json`.
+This does not restore a CARLA world or actor state, exercise moving-vehicle
+physics, run an active ScenarioRunner behavior tree, or establish that a
+benchmark event can be reconstructed.
+
+Start a dedicated checkpoint-enabled CARLA server, then use the same
+`PYTHONPATH` and Python environment shown below with:
+
+```sh
+python scripts/probe_live_scenario_triggerer.py --port PORT \
+  --output /path/to/new-report.json --confirm-dedicated-server
+```
+
 To run the controlled test with the local CARLA bindings and ScenarioRunner:
 
 ```sh
