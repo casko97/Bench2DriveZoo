@@ -20,13 +20,15 @@ from srunner.scenariomanager.scenarioatomics.atomic_criteria import ScenarioTime
 from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance, WaitForBlackboardVariable
 from srunner.scenariomanager.timer import GameTime
 from feedback_pipeline.controlled_scenario_parallel import capture_running_parallel, restore_running_parallel
+from feedback_pipeline.controlled_scenario_sequence import (build_scenario_sequence, capture_scenario_sequence,
+                                                               restore_scenario_sequence)
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
 from feedback_pipeline.scenario_timeout_checkpoint import capture_scenario_timeout, restore_scenario_timeout
 from feedback_pipeline.scenario_timeout_criterion import capture_timeout_criterion, restore_timeout_criterion
 from feedback_pipeline.provider_cache_probe import capture_provider_cache, restore_provider_cache
 from feedback_pipeline.scenario_triggerer_checkpoint import capture_triggerer, restore_triggerer
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
-                                                           summarize_scenario_timeout, summarize_timeout_criterion)
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence)
 from scripts.probe_reactive_tm_road_reconstruction import reset_provider, provider_by_label
 
 
@@ -53,7 +55,7 @@ def make_criterion_tree(actor, scenario_name, route_variable):
 
 
 def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None,
-                 timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None):
+                 timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None):
     rows = []
     boundary_frame = world.get_snapshot().frame
     for _ in range(count):
@@ -69,7 +71,9 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
         row = {'triggerer_status': status, 'triggerer_state': state,
                'provider': provider, 'physics': physics}
         if distance_node is not None:
-            if condition_tree is not None and condition_tree.status == py_trees.common.Status.RUNNING:
+            if scenario_sequence is not None and scenario_sequence.status == py_trees.common.Status.RUNNING:
+                scenario_sequence.tick_once()
+            elif scenario_sequence is None and condition_tree is not None and condition_tree.status == py_trees.common.Status.RUNNING:
                 condition_tree.tick_once()
                 if criterion_tree is not None and condition_tree.status == py_trees.common.Status.SUCCESS:
                     # The controlled equivalent of the scenario end sequence.
@@ -80,6 +84,14 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
             row['drive_distance'] = {'status': distance_node.status.name,
                 'distance': distance_node._distance,
                 'previous_location': [location.x, location.y, location.z] if location is not None else None}
+        if scenario_sequence is not None:
+            end = scenario_sequence.children[2]
+            row['scenario_sequence'] = {'status': scenario_sequence.status.name,
+                'current_index': scenario_sequence.current_index,
+                'start_status': scenario_sequence.children[0].status.name,
+                'behavior_status': condition_tree.status.name, 'end_status': end.status.name,
+                'end_index': end.current_index, 'setter_status': end.children[0].status.name,
+                'wait_forever_status': end.children[1].status.name, 'route_flag': board.get(criterion_route)}
         if timeout_node is not None:
             timeout_key = 'ScenarioTimeout_' + timeout_node._scenario_name
             row['scenario_timeout'] = {'tree_status': condition_tree.status.name,
@@ -115,6 +127,8 @@ def main():
                         help='also restore a running timeout and two-child parallel tree')
     parser.add_argument('--timeout-criterion', action='store_true',
                         help='also restore a running event-free timeout criterion subtree')
+    parser.add_argument('--scenario-end', action='store_true',
+                        help='use the actual BasicScenario trigger and end sequence')
     args = parser.parse_args()
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
@@ -122,6 +136,8 @@ def main():
         raise ValueError('scenario timeout requires --drive-distance')
     if args.timeout_criterion and not args.scenario_timeout:
         raise ValueError('timeout criterion requires --scenario-timeout')
+    if args.scenario_end and not args.timeout_criterion:
+        raise ValueError('scenario end requires --timeout-criterion')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
@@ -134,12 +150,15 @@ def main():
                   'no full ScenarioRunner tree, worker, sensors, VAD/PDM or collision validation',
                   'backend boundary checks sampled state, not all hidden simulator or TM state']}
     if args.timeout_criterion:
-        report['limitations'].extend(['scenario end flag is set by the probe, not a restored scenario end sequence',
-                                      'only an event-free criterion with initial test state is supported'])
+        report['limitations'].append('only an event-free criterion with initial test state is supported')
+        if not args.scenario_end:
+            report['limitations'].append('scenario end flag is set by the probe, not a restored scenario end sequence')
+        else:
+            report['limitations'].append('BasicScenario trigger and end wrap a manually assembled behavior, not a full scenario')
     try:
         world, guard, specs, actors, tm = prefix.setup(client, 'Town02', args.tm_port, 17)
         initial_weather = common.get_weather(world)
-        source_distance = source_timeout = source_tree = None
+        source_distance = source_timeout = source_tree = source_sequence = None
         source_criterion_tree = source_criterion = None
         criterion_route = 'feedback_controlled_scenario_active'
         board = py_trees.blackboard.Blackboard()
@@ -168,11 +187,15 @@ def main():
                         source_tree = py_trees.composites.Parallel(
                             'controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
                         source_tree.add_children([source_distance, source_timeout])
+                        if args.scenario_end:
+                            source_sequence = build_scenario_sequence(source_tree, criterion_route)
+                            # The actual trigger builder initializes this key to False.
+                            board.set(criterion_route, True, overwrite=True)
                         if args.timeout_criterion:
                             source_criterion_tree, source_criterion = make_criterion_tree(
                                 actors['expert'], 'feedback_controlled_timeout', criterion_route)
                 if source_tree is not None:
-                    source_tree.tick_once()
+                    (source_sequence if source_sequence is not None else source_tree).tick_once()
                     if source_criterion_tree is not None:
                         source_criterion_tree.tick_once()
                 else:
@@ -201,6 +224,8 @@ def main():
         parallel_snapshot = capture_running_parallel(source_tree) if source_tree is not None else None
         criterion_snapshot = (capture_timeout_criterion(source_criterion_tree, board, criterion_route)
                               if source_criterion_tree is not None else None)
+        sequence_snapshot = (capture_scenario_sequence(source_sequence, board, criterion_route)
+                             if source_sequence is not None else None)
         if distance_snapshot is not None and distance_snapshot['accumulated_distance'] <= 1e-6:
             raise RuntimeError('DriveDistance prefix did not produce movement')
         cache = json.loads(json.dumps(capture_provider_cache(CarlaDataProvider, list(source_ids.values())), allow_nan=False))
@@ -211,7 +236,7 @@ def main():
             raise RuntimeError('world advanced during capture')
         original = continuation(client, world, actors, source, board, args.suffix_frames,
                                 source_distance, source_tree, source_timeout,
-                                source_criterion_tree, source_criterion, criterion_route)
+                                source_criterion_tree, source_criterion, criterion_route, source_sequence)
         fixed_props.validate_current(world, guard)
         prefix.close(tm, actors, args.tm_port)
         actors, tm = {}, None
@@ -227,7 +252,7 @@ def main():
         if distance_snapshot is not None:
             target_distance = DriveDistance(actors['expert'], distance_snapshot['target_distance'])
             restore_drive_distance(target_distance, distance_snapshot, carla.Location)
-        target_tree = target_timeout = None
+        target_tree = target_timeout = target_sequence = None
         target_criterion_tree = target_criterion = None
         target_game_time = None
         if timeout_snapshot is not None:
@@ -239,13 +264,17 @@ def main():
             target_tree = py_trees.composites.Parallel('controlled', policy=py_trees.common.ParallelPolicy.SUCCESS_ON_ONE)
             target_tree.add_children([target_distance, target_timeout])
             restore_running_parallel(target_tree, parallel_snapshot)
+            if sequence_snapshot is not None:
+                target_sequence = build_scenario_sequence(target_tree, criterion_route)
         if criterion_snapshot is not None:
             target_criterion_tree, target_criterion = make_criterion_tree(
                 actors['expert'], criterion_snapshot['scenario_name'], criterion_route)
             restore_timeout_criterion(target_criterion_tree, board, criterion_snapshot)
+        if sequence_snapshot is not None:
+            restore_scenario_sequence(target_sequence, board, sequence_snapshot)
         reconstructed = continuation(client, world, actors, target, board, args.suffix_frames,
                                      target_distance, target_tree, target_timeout,
-                                     target_criterion_tree, target_criterion, criterion_route)
+                                     target_criterion_tree, target_criterion, criterion_route, target_sequence)
         summary = summarize_continuations(original, reconstructed, names)
         if distance_snapshot is not None:
             summary.update(summarize_drive_distance(original, reconstructed))
@@ -253,11 +282,14 @@ def main():
             summary.update(summarize_scenario_timeout(original, reconstructed))
         if criterion_snapshot is not None:
             summary.update(summarize_timeout_criterion(original, reconstructed))
+        if sequence_snapshot is not None:
+            summary.update(summarize_scenario_sequence(original, reconstructed))
         report.update(source_actor_ids=source_ids, reconstructed_actor_ids=target_ids,
                       tm_boundary_verified_by_backend=True, triggerer_snapshot=triggerer_snapshot,
                       drive_distance_snapshot=distance_snapshot,
                       scenario_timeout_snapshot=timeout_snapshot, controlled_parallel_snapshot=parallel_snapshot,
                       timeout_criterion_snapshot=criterion_snapshot,
+                      scenario_sequence_snapshot=sequence_snapshot,
                       restored_game_time_at_boundary=target_game_time,
                       source=original, reconstructed=reconstructed, summary=summary)
         print(json.dumps(summary, indent=2))

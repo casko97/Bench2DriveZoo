@@ -2,7 +2,7 @@ import copy
 import pytest
 
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
-                                                           summarize_scenario_timeout, summarize_timeout_criterion)
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence)
 
 
 def row(x, triggered):
@@ -69,3 +69,14 @@ def test_criterion_comparison_uses_relative_event_frames():
     assert result['source_events'][0]['frame'] == 123 and result['restored_events'][0]['frame'] == 623
     target[0]['timeout_criterion']['events'][0]['relative_frame'] = 24
     assert summarize_timeout_criterion(source, target)['criterion_semantic_equal_frames'] == 0
+
+
+def test_scenario_sequence_comparison_detects_different_end_frame():
+    source = [{'scenario_sequence': {'end_status': 'INVALID'}},
+              {'scenario_sequence': {'end_status': 'RUNNING'}}]
+    target = [{'scenario_sequence': {'end_status': 'RUNNING'}},
+              {'scenario_sequence': {'end_status': 'RUNNING'}}]
+    result = summarize_scenario_sequence(source, target)
+    assert result['scenario_sequence_equal_frames'] == 1
+    assert result['scenario_end_first_frame'] == 1
+    assert result['restored_scenario_end_first_frame'] == 0

@@ -71,3 +71,16 @@ def summarize_timeout_criterion(source, restored):
             'restored_criterion_first_event_frame': first_event(restored),
             'source_events': source[-1]['timeout_criterion']['events'],
             'restored_events': restored[-1]['timeout_criterion']['events']}
+
+
+def summarize_scenario_sequence(source, restored):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    def first_end(rows):
+        return next((index for index, row in enumerate(rows) if row['scenario_sequence']['end_status'] == 'RUNNING'), None)
+    return {'scenario_sequence_equal_frames': sum(a['scenario_sequence'] == b['scenario_sequence']
+                                                   for a, b in zip(source, restored)),
+            'scenario_end_first_frame': first_end(source),
+            'restored_scenario_end_first_frame': first_end(restored),
+            'source_final_scenario_sequence': source[-1]['scenario_sequence'],
+            'restored_final_scenario_sequence': restored[-1]['scenario_sequence']}
