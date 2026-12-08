@@ -69,6 +69,27 @@ six-camera audit and `vad_source_reconstructed.mp4` compare actual rendered
 frames; pixel-identical rendering is not assumed. This remains a controlled
 scene and does not establish full simulator or benchmark determinism.
 
+## Replay the controlled continuation journal
+
+Add `--replay-continuation-journal` together with
+`--record-continuation-journal --persist-controlled-boundary` to reload the
+saved extended journal in the fresh episode. Each continuation tick applies
+the saved ego control and saved speed commands. The restricted live road
+worker still runs: its two calls must match the recorded actor order and speed
+values before they are forwarded. The report records a SHA-256 digest of the
+loaded journal. This mode currently excludes synthetic triggers and PDM
+takeover; it does not restore arbitrary ScenarioRunner or simulator state.
+
+In `outputs/feedback_closed_loop/vad_continuation_journal_replay_20261208/`,
+the recorded journal was loaded and used to apply 60 VAD controls and 120
+road-speed commands in a fresh episode. The checked worker calls, sampled
+prefix and continuation states, traffic controls, provider observations and
+navigation values matched. All 120 next-frame ego-control readings matched
+their requests. The six-camera audit decoded and digest-checked 972 images;
+sensor poses and timestamps matched, but no paired images were pixel-identical
+and per-camera mean absolute RGB error was 2.42–10.05 on a 0–255 scale. The
+video is `vad_journal_replay.mp4`. This remains one controlled synthetic run.
+
 ## Controlled result on 2026-12-07
 
 In `outputs/feedback_closed_loop/vad_tm_reconstruction_20261207/`, the agent

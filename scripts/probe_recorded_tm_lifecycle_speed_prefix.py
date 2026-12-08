@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Controlled lifecycle and road-speed recording/replay in fresh episodes."""
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -37,6 +38,7 @@ from feedback_pipeline.controlled_prefix_extension import extend_prefix
 from feedback_pipeline.controlled_boundary_buffer import ControlledBoundaryBuffer
 from feedback_pipeline.controlled_candidate_schedule import ControlledCandidateSchedule
 from feedback_pipeline.controlled_continuation_journal import validate_extended_journal
+from feedback_pipeline.controlled_continuation_replay import ControlledContinuationReplay
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
@@ -137,6 +139,8 @@ def main():
                         help='save and reload the restricted reactive boundary inputs')
     parser.add_argument('--record-continuation-journal', action='store_true',
                         help='extend the restricted mutation journal across the controlled source continuation')
+    parser.add_argument('--replay-continuation-journal', action='store_true',
+                        help='reload and apply recorded continuation controls and road-speed calls during reconstruction')
     trigger_group = parser.add_mutually_exclusive_group()
     trigger_group.add_argument('--synthetic-trigger-after-ticks', type=int,
                         help='inject one synthetic lane callback this many continuation ticks after the candidate')
@@ -178,6 +182,9 @@ def main():
             not 1 <= args.synthetic_trigger_after_ticks <= args.suffix_frames):
         parser.error('--synthetic-trigger-after-ticks requires a persisted boundary and a tick within the continuation')
     trigger_enabled = args.synthetic_trigger_after_ticks is not None or args.synthetic_trigger_prefix_index is not None
+    if args.replay_continuation_journal and (not args.record_continuation_journal or
+            not args.persist_controlled_boundary or args.pdm_python or trigger_enabled):
+        parser.error('continuation journal replay requires recording and a persisted boundary, without PDM or a trigger')
     rolling_schedule = None
     if args.synthetic_trigger_prefix_index is not None:
         if (not args.persist_controlled_boundary or not args.vad_prefix_control or
@@ -822,13 +829,30 @@ def main():
                 print('PDM decisions: {}'.format(len(pdm_decisions)), flush=True)
             return action
 
+        journal_replay = None
+        if args.replay_continuation_journal:
+            path = args.output_dir / 'projected_extended_journal.json'
+            saved_bytes = path.read_bytes()
+            saved = json.loads(saved_bytes)
+            if saved != extended_journal:
+                raise RuntimeError('persisted continuation journal differs from recorded projection')
+            validate_extended_journal(journal, saved, source_suffix, expected_controls)
+            journal_replay = ControlledContinuationReplay(tm, actors['traffic_new'], batch_aux,
+                                                         saved['frames'][len(journal['frames']):])
+            restored._tm = journal_replay
+            report.update(continuation_journal_replayed=True,
+                          continuation_journal_file_sha256=hashlib.sha256(saved_bytes).hexdigest(),
+                          continuation_journal_replay_scope='recorded controls and road-speed calls; restricted worker checked live')
         replay_suffix = continuation(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
                                      restored, args.suffix_frames, expert_control, batch_aux, args.batch_road_reactive,
                                      (lambda snapshot: observe_sensors(snapshot, 'continuation')) if cameras else None,
-                                     pdm_control if pdm_worker is not None else
+                                     journal_replay.control if journal_replay is not None else pdm_control if pdm_worker is not None else
                                      ((lambda index: vad_actions[index]) if agent is not None else None),
                                      (lambda before, after, requested, observed: replay_control_observations.append(
-                                         observe_control(before, after, requested, observed))) if args.observe_ego_controls else None)
+                                         observe_control(before, after, requested, observed))) if args.observe_ego_controls else None,
+                                     journal_replay=journal_replay)
+        if journal_replay is not None and journal_replay.index != args.suffix_frames:
+            raise RuntimeError('continuation journal replay ended early')
         if args.observe_ego_controls:
             common.atomic_create(args.output_dir / 'replay_ego_controls.json', {'observations': replay_control_observations})
             report['ego_control_observations'] = {

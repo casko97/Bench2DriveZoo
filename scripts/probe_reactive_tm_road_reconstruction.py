@@ -90,7 +90,7 @@ def configure_road(world, ego, traffic, tm):
 
 def continuation(client, world, actors, behavior, count, expert_control, extra_actor=None, extra_road_actor=False,
                  after_tick=None, control_for_tick=None, observe_control=None, recorder=None,
-                 normalize_recorded_control=None):
+                 normalize_recorded_control=None, journal_replay=None):
     output = []
     for index in range(count):
         if recorder is not None:
@@ -100,9 +100,15 @@ def continuation(client, world, actors, behavior, count, expert_control, extra_a
         waypoint = world.get_map().get_waypoint(location)
         if waypoint is None or waypoint.lane_width < behavior._lane_width_threshold:
             raise RuntimeError('probe requires the ordinary-width road branch')
+        if journal_replay is not None:
+            if recorder is not None or behavior._tm is not journal_replay:
+                raise ValueError('continuation replay requires its own traffic-manager sink')
+            journal_replay.begin_tick(index)
         behavior._tm.calls.clear()
         behavior._update_road_actors()
         behavior._set_actors_speed()
+        if journal_replay is not None:
+            journal_replay.finish_tick()
         if extra_road_actor:
             if extra_actor is None:
                 raise RuntimeError('missing auxiliary road actor')
