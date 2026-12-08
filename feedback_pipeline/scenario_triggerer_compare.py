@@ -97,3 +97,11 @@ def summarize_linked_start(source, restored, route_variable):
                 all(row['triggerer_state']['blackboard'][route_variable] is False for row in rows[end + 1:]))
     return {'source_start_flag_stays_false_after_end': stays_ended(source),
             'restored_start_flag_stays_false_after_end': stays_ended(restored)}
+
+
+def summarize_route_root(source, restored):
+    if not isinstance(source, list) or not source or not isinstance(restored, list) or len(source) != len(restored):
+        raise ValueError('continuations must be nonempty and have equal lengths')
+    return {'route_root_equal_frames': sum(a['route_root'] == b['route_root'] for a, b in zip(source, restored)),
+            'source_final_route_root': source[-1]['route_root'],
+            'restored_final_route_root': restored[-1]['route_root']}

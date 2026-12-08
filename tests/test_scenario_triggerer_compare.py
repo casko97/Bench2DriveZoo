@@ -2,7 +2,8 @@ import copy
 import pytest
 
 from feedback_pipeline.scenario_triggerer_compare import (summarize_continuations, summarize_drive_distance,
-    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start)
+    summarize_scenario_timeout, summarize_timeout_criterion, summarize_scenario_sequence, summarize_linked_start,
+    summarize_route_root)
 
 
 def row(x, triggered):
@@ -91,3 +92,11 @@ def test_linked_start_detects_reactivation_after_end():
     assert summarize_linked_start(source, target, 'scenario')['source_start_flag_stays_false_after_end']
     target[2]['triggerer_state']['blackboard']['scenario'] = True
     assert not summarize_linked_start(source, target, 'scenario')['restored_start_flag_stays_false_after_end']
+
+
+def test_route_root_summary_detects_parent_or_idle_differences():
+    source = [{'route_root': {'status': 'RUNNING', 'idle_status': 'RUNNING'}}]
+    target = [{'route_root': {'status': 'RUNNING', 'idle_status': 'INVALID'}}]
+    result = summarize_route_root(source, target)
+    assert result['route_root_equal_frames'] == 0
+    assert result['source_final_route_root']['idle_status'] == 'RUNNING'
