@@ -73,8 +73,15 @@ def _validate(root, board, route_variable, *, source):
     triggerer, scenario = behavior.children[0], behavior.children[-1]
     background = None
     if len(behavior.children) == 3:
-        from .controlled_background_road import capture_background_lifecycle
-        background = capture_background_lifecycle(behavior.children[1])
+        from .controlled_background_road import ControlledBackgroundRoad, capture_background_lifecycle
+        from .controlled_lifecycle_road import ControlledLifecycleRoad, capture_lifecycle_road
+        node = behavior.children[1]
+        if type(node) is ControlledBackgroundRoad:
+            background = capture_background_lifecycle(node)
+        elif type(node) is ControlledLifecycleRoad:
+            background = capture_lifecycle_road(node)
+        else:
+            raise ValueError('unsupported controlled background road adapter')
     capture_running_triggerer(triggerer, board)
     capture_scenario_sequence(scenario, board, route_variable)
     capture_timeout_criterion(criterion_tree, board, route_variable)

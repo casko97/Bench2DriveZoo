@@ -13,7 +13,7 @@ from feedback_pipeline.scenario_timeout_checkpoint import capture_scenario_timeo
 from feedback_pipeline.scenario_timeout_criterion import capture_timeout_criterion, restore_timeout_criterion
 
 
-@pytest.mark.parametrize('with_background', [False, True])
+@pytest.mark.parametrize('with_background', [False, True, 'lifecycle'])
 def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, with_background):
     carla = pytest.importorskip('carla')
     py_trees = pytest.importorskip('py_trees')
@@ -23,6 +23,7 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
     criteria = pytest.importorskip('srunner.scenariomanager.scenarioatomics.atomic_criteria')
     timer = pytest.importorskip('srunner.scenariomanager.timer')
     from feedback_pipeline import controlled_background_road as controlled_road
+    from feedback_pipeline import controlled_lifecycle_road as lifecycle_road
     monkeypatch.setattr(behavior.CarlaDataProvider, 'get_world', lambda: None)
     monkeypatch.setattr(behavior.CarlaDataProvider, 'get_map', lambda: None)
     monkeypatch.setattr(behavior.CarlaDataProvider, 'get_location', lambda actor: actor.location)
@@ -35,6 +36,7 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
     try:
         if with_background:
             monkeypatch.setattr(controlled_road, '_check_background', lambda _: None)
+            monkeypatch.setattr(lifecycle_road, '_check_background', lambda _: None)
 
         def fake_road(actor_id):
             traffic = type('Actor', (), {'id': actor_id, 'location': carla.Location(x=5)})()
@@ -45,8 +47,17 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
                 _scenario_stopped_actors=[], _scenario_stopped_back_actors=[],
                 _ego_target_speed=30.0, _scenario_max_speed=0)
             road._update_road_actors = lambda: None
-            road._set_actors_speed = lambda: sink.calls.append(12.5)
+            road._set_actors_speed = lambda: sink.calls.append((traffic.id, 12.5) if with_background == 'lifecycle' else 12.5)
             return road, traffic
+
+        def make_background():
+            if with_background == 'lifecycle':
+                return lifecycle_road.ControlledLifecycleRoad()
+            return controlled_road.ControlledBackgroundRoad() if with_background else None
+
+        def attach_background(node, ident):
+            road, traffic = fake_road(ident)
+            node.attach(road, {'traffic': traffic} if with_background == 'lifecycle' else traffic)
 
         route = [(SimpleNamespace(location=carla.Location(x=x)), None) for x in range(10)]
         def pieces(actor):
@@ -61,7 +72,7 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
 
         actor = SimpleNamespace(id=1, location=carla.Location(x=0))
         triggerer, distance, timeout, parallel, sequence, criterion = pieces(actor)
-        background = controlled_road.ControlledBackgroundRoad() if with_background else None
+        background = make_background()
         root = build_controlled_route_root(triggerer, sequence, criterion, 'controlled_route', background)
         assert board.get('controlled_route') is False
         root.tick_once()
@@ -71,8 +82,9 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
         timer.GameTime._last_frame = 101
         root.tick_once()
         if background is not None:
-            background.attach(*fake_road(3))
-            background_state = controlled_road.capture_background_lifecycle(background)
+            attach_background(background, 3)
+            background_state = (lifecycle_road.capture_lifecycle_road(background) if with_background == 'lifecycle'
+                                else controlled_road.capture_background_lifecycle(background))
         trigger_state = capture_running_triggerer(triggerer, board)
         distance_state = capture_drive_distance(distance)
         timeout_state = capture_scenario_timeout(timeout, board)
@@ -92,10 +104,13 @@ def test_triggerer_scenario_and_criterion_run_under_restored_root(monkeypatch, w
 
         target_actor = SimpleNamespace(id=2, location=carla.Location(x=1))
         target_triggerer, target_distance, target_timeout, target_parallel, target_sequence, target_criterion = pieces(target_actor)
-        target_background = controlled_road.ControlledBackgroundRoad() if with_background else None
+        target_background = make_background()
         if target_background is not None:
-            target_background.attach(*fake_road(4))
-            controlled_road.restore_background_lifecycle(target_background, background_state)
+            attach_background(target_background, 4)
+            if with_background == 'lifecycle':
+                lifecycle_road.restore_lifecycle_road(target_background, background_state)
+            else:
+                controlled_road.restore_background_lifecycle(target_background, background_state)
         target_root = build_controlled_route_root(target_triggerer, target_sequence, target_criterion,
                                                   'controlled_route', target_background)
         timer.GameTime._current_game_time = 3.0

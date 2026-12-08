@@ -1,0 +1,5 @@
+# Controlled lifecycle road adapter
+
+`ControlledLifecycleRoad` extends the experimental route-root road subset to one or two explicitly labelled, unstopped vehicles on one lane. Its traffic-manager sink must record ordered `(actor_id, desired_speed)` calls. The harness must create or destroy vehicles, update the provider and road membership, then call `replace_actors` before ticking the root. Unannounced membership changes, unsupported methods and unexpected speed calls are rejected. The adapter can capture and restore its own status and last observation after the harness separately restores road membership and maps actor identities.
+
+This is scaffolding for a controlled lifecycle experiment. It does not record spawns or destruction, restore Traffic Manager internal state, intercept concurrent ScenarioRunner mutations, or implement a full BackgroundBehavior checkpoint. It has not yet been validated in a running CARLA lifecycle reconstruction and must not enable benchmark checkpoint replay.
