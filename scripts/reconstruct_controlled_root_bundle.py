@@ -3,6 +3,7 @@
 import argparse
 import copy
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -30,6 +31,9 @@ from feedback_pipeline.controlled_root_policy_route import carla_route_alignment
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
 from feedback_pipeline.controlled_vad_policy import validate_boundary_navigation
 from feedback_pipeline.pdm_worker_client import PdmWorkerClient
+from feedback_pipeline.controlled_root_pdm_rollout import ControlledPdmDecisionStream, reference_expert_locations
+from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
+from checkpoint_tm_reactive_probe import record_step
 from feedback_pipeline.controlled_route_root import build_controlled_route_root
 from feedback_pipeline.controlled_scenario_sequence import build_scenario_sequence
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
@@ -56,6 +60,8 @@ def main():
                         help='record the navigation schedule stored in the bundle')
     parser.add_argument('--pdm-python', type=Path,
                         help='initialize PDM-Lite and record one unapplied boundary proposal')
+    parser.add_argument('--pdm-rollout-ticks', type=int,
+                        help='apply PDM controls for 1–100 ticks from the selected boundary')
     args = parser.parse_args()
     bundle = validate_bundle(json.loads(args.bundle.read_text()))
     payload = bundle['payload']
@@ -67,9 +73,13 @@ def main():
         parser.error('--record-navigation must match whether the bundle contains a navigation plan')
     if args.pdm_python and (not navigation_config or 'policy_route' not in payload or not args.pdm_python.is_file()):
         parser.error('--pdm-python requires a valid executable, navigation plan and policy route')
+    if args.pdm_rollout_ticks is not None and (not args.pdm_python or not 1 <= args.pdm_rollout_ticks <= 100):
+        parser.error('--pdm-rollout-ticks requires --pdm-python and must be between 1 and 100')
     candidate, journal, tree = payload['candidate'], payload['full_journal'], payload['tree_spec']
     bootstrap, expected = candidate['bootstrap'], payload['final_state']
     selected_tick = len(candidate['journal']['frames'])
+    if args.pdm_rollout_ticks is not None:
+        reference_locations = reference_expert_locations(payload, selected_tick, args.pdm_rollout_ticks)
     declared = {'actors': journal['actors'], 'initial': journal['initial'], 'tm_config': journal['tm_config'],
                 'frames': [{'events': frame['events'], 'control': frame['control']} for frame in journal['frames']]}
     catalog, _ = lifecycle.validate_journal(declared, bootstrap['map'])
@@ -86,6 +96,12 @@ def main():
                   'recorded ego controls and journal-checked traffic speed requests are reused',
                   'no full ScenarioRunner worker, actual infraction, sensors, VAD/PDM or alternate policy',
                   'matching observations do not establish hidden simulator or Traffic Manager state']}
+    if args.pdm_rollout_ticks is not None:
+        report['limitations'].remove('recorded ego controls and journal-checked traffic speed requests are reused')
+        report['limitations'].remove('no full ScenarioRunner worker, actual infraction, sensors, VAD/PDM or alternate policy')
+        report['limitations'].extend(['recorded ego controls and journal-checked road speeds are reused only before takeover',
+            'no full ScenarioRunner worker, actual infraction, VAD rollout or recovered Garage scenario state',
+            'the synthetic callback is not reproduced and the 6 m center-distance guard is not collision validation'])
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     actors, tm, cameras, navigation, pdm_worker = {}, None, None, None, None
@@ -202,14 +218,81 @@ def main():
                     action = pdm_worker.step(current_frame, snapshot.timestamp.elapsed_seconds, imu['values'])
                     if world.get_snapshot().frame != current_frame:
                         raise RuntimeError('world advanced during PDM boundary inference')
-                    common.atomic_create(args.output_dir / 'pdm_boundary_proposal.json', {
-                        'scope': 'one PDM-Lite proposal at a controlled boundary; not applied',
-                        'frame': current_frame, 'imu': imu['values'], 'control': action,
-                        'provenance': pdm_worker.provenance})
-                    report.update(pdm_boundary_proposal_recorded=True, pdm_proposal_applied=False,
-                                  pdm_provenance=pdm_worker.provenance)
-                    pdm_worker.close()
-                    pdm_worker = None
+                    report['pdm_provenance'] = pdm_worker.provenance
+                    if args.pdm_rollout_ticks is None:
+                        common.atomic_create(args.output_dir / 'pdm_boundary_proposal.json', {
+                            'scope': 'one PDM-Lite proposal at a controlled boundary; not applied',
+                            'frame': current_frame, 'imu': imu['values'], 'control': action,
+                            'provenance': pdm_worker.provenance})
+                        report.update(pdm_boundary_proposal_recorded=True, pdm_proposal_applied=False)
+                        pdm_worker.close()
+                        pdm_worker = None
+                    else:
+                        first_pdm_action = action
+                        break
+        if args.pdm_rollout_ticks is not None:
+            if (not report.get('selected_boundary_exact') or not report.get('selected_boundary_navigation_exact') or
+                    rows != payload['prefix_samples'][:selected_tick] or root_rows != candidate['root_observations'] or
+                    attributes != bootstrap['actor_attributes']):
+                raise RuntimeError('PDM takeover prefix does not match the saved boundary evidence')
+            report.update(prefix_exact=True, prefix_ticks=len(rows), pdm_control_attempted=False)
+            road._tm = LifecycleTrafficManagerSink(tm, actors['traffic_new'])
+            stream = ControlledPdmDecisionStream(pdm_worker, world, navigation, first_pdm_action)
+            observations, rollout = [], []
+            anchor_location = candidate['boundary_state']['sample']['boundary']['vehicles']['expert']['location']
+            for index in range(args.pdm_rollout_ticks):
+                decision = stream.next()
+                if live_root.status != py_trees.common.Status.RUNNING:
+                    raise RuntimeError('controlled root stopped during PDM rollout')
+                live_root.tick_once()
+                report['pdm_control_attempted'] = True
+                physics = record_step(client, world, {'expert': actors['expert'], 'traffic': actors['traffic_new']},
+                                      decision['requested_control'])
+                report['pdm_proposal_applied'] = True
+                snapshot = world.get_snapshot()
+                CarlaDataProvider.on_carla_tick()
+                GameTime.on_carla_tick(snapshot.timestamp)
+                if GameTime.get_frame() != snapshot.frame:
+                    raise RuntimeError('GameTime frame does not match the PDM rollout')
+                observe_controlled_sensors(snapshot, 'continuation', cameras, navigation)
+                actual = actors['expert'].get_control()
+                observed = {name: getattr(actual, name) for name in
+                            ('throttle', 'steer', 'brake', 'hand_brake', 'reverse', 'manual_gear_shift', 'gear')}
+                control = observe_control(decision['frame'], snapshot.frame, decision['requested_control'], observed)
+                if not control['matches']:
+                    raise RuntimeError('observed ego control differs from the PDM request')
+                observations.append(control)
+                source_location = reference_locations[index]
+                position = physics['states']['expert']['location']
+                rollout.append({'tick': index + 1, 'decision': decision, 'control_observation': control,
+                    'physics': physics, 'source_expert_location': source_location,
+                    'ego_position_difference_m': math.dist(position, source_location),
+                    'background_road': copy.deepcopy(background.last), 'root_status': live_root.status.name})
+            pdm_worker.close()
+            pdm_worker = None
+            if cameras is not None:
+                manifest = cameras.finish()
+                cameras = None
+                report['camera_frames'] = len(manifest['frames'])
+            nav_manifest = navigation.finish(args.output_dir / 'replay_navigation.json')
+            navigation = None
+            common.atomic_create(args.output_dir / 'pdm_rollout.json', {
+                'scope': 'controlled PDM-Lite rollout from the selected boundary; not a benchmark event',
+                'source_boundary_frame': candidate['frame'], 'target_boundary_frame': report['selected_target_frame'],
+                'source_trigger_after_ticks': payload['trigger_frame'] - candidate['frame'],
+                'pdm_provenance': report['pdm_provenance'], 'ticks': rollout})
+            fixed_props.validate_current(world, guard)
+            report.update(policy='PDM-Lite', pdm_rollout_ticks=len(rollout), navigation_frames=len(nav_manifest['frames']),
+                control_observations=summarize_control_observations(observations),
+                pdm_ego_displacement_m=math.dist(anchor_location, rollout[-1]['physics']['states']['expert']['location']),
+                source_ego_displacement_m=math.dist(anchor_location, reference_locations[-1]),
+                max_source_position_difference_m=max(row['ego_position_difference_m'] for row in rollout),
+                min_center_distance_m=min(row['physics']['center_distance_m'] for row in rollout),
+                synthetic_trigger_reproduced=False)
+            print(json.dumps({key: report[key] for key in ('selected_boundary_exact', 'policy', 'pdm_rollout_ticks',
+                'control_observations', 'pdm_ego_displacement_m', 'source_ego_displacement_m',
+                'max_source_position_difference_m', 'min_center_distance_m')}, indent=2))
+            return
         trace = recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', trace)
         common.atomic_create(args.output_dir / 'replay_root_observations.json', {'observations': root_rows})

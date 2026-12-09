@@ -44,11 +44,21 @@ def read_image(directory, info, size=(640, 360)):
     return image
 
 
-def compare(source_dir, replay_dir, video_path, markers=None):
+def compare(source_dir, replay_dir, video_path, markers=None, max_frames=None, replay_policy_start=None):
     source, replay = load_manifest(source_dir), load_manifest(replay_dir)
     if (source['cameras'] != replay['cameras'] or source['fov'] != replay['fov'] or
-            source['sensor_tick'] != replay['sensor_tick'] or len(source['frames']) != len(replay['frames'])):
+            source['sensor_tick'] != replay['sensor_tick']):
         raise ValueError('camera configurations or frame counts differ')
+    if max_frames is None:
+        if len(source['frames']) != len(replay['frames']):
+            raise ValueError('camera configurations or frame counts differ')
+        max_frames = len(source['frames'])
+    if (type(max_frames) is not int or max_frames < 1 or
+            max_frames > min(len(source['frames']), len(replay['frames'])) or
+            (replay_policy_start is not None and (type(replay_policy_start) is not int or
+                                                   not 0 <= replay_policy_start < max_frames))):
+        raise ValueError('invalid camera comparison window')
+    source['frames'], replay['frames'] = source['frames'][:max_frames], replay['frames'][:max_frames]
     first_a, first_b = source['frames'][0]['elapsed_seconds'], replay['frames'][0]['elapsed_seconds']
     if video_path.exists():
         raise FileExistsError(video_path)
@@ -63,14 +73,15 @@ def compare(source_dir, replay_dir, video_path, markers=None):
     errors = {name: [] for name in NAMES}
     try:
         for index, (a, b) in enumerate(zip(source['frames'], replay['frames'])):
-            if (a['phase'] != b['phase'] or
+            if ((replay_policy_start is None or index < replay_policy_start) and a['phase'] != b['phase'] or
                     abs((a['elapsed_seconds'] - first_a) - (b['elapsed_seconds'] - first_b)) > 1e-4):
                 raise ValueError('camera phase or relative timestamps differ')
             panels = {}
             for name in NAMES:
                 left, right = read_image(source_dir, a['images'][name]), read_image(replay_dir, b['images'][name])
                 errors[name].append(float(np.abs(left.astype(np.int16) - right.astype(np.int16)).mean()))
-                for title, image in (('SOURCE', left), ('RECONSTRUCTED', right)):
+                replay_label = 'PDM-LITE' if replay_policy_start is not None and index >= replay_policy_start else 'RECONSTRUCTED'
+                for title, image in (('SOURCE', left), (replay_label, right)):
                     label = '{} {}  {} {}'.format(title, name, a['phase'], index + 1)
                     cv2.putText(image, label, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, .65, (0, 0, 0), 4, cv2.LINE_AA)
                     cv2.putText(image, label, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, .65, (255, 255, 255), 2, cv2.LINE_AA)

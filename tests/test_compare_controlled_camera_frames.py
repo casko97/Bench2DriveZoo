@@ -50,3 +50,15 @@ def test_camera_comparison_rejects_out_of_range_markers_before_encoding(tmp_path
     with pytest.raises(ValueError, match='markers'):
         compare(source, replay, video, markers={1: 'BOUNDARY'})
     assert not video.exists()
+
+
+def test_policy_comparison_allows_different_phases_after_takeover(tmp_path):
+    source, replay = tmp_path / 'source', tmp_path / 'replay'
+    make_recording(source, 10, 0)
+    make_recording(replay, 20, 1)
+    path = replay / 'manifest.json'
+    manifest = json.loads(path.read_text())
+    manifest['frames'][0]['phase'] = 'continuation'
+    path.write_text(json.dumps(manifest))
+    report = compare(source, replay, tmp_path / 'comparison.mp4', max_frames=1, replay_policy_start=0)
+    assert report['frames_per_camera'] == 1
