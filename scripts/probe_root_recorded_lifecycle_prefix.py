@@ -44,6 +44,9 @@ from feedback_pipeline.controlled_root_camera_plan import camera_plan
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_root_policy_route import make_policy_route, carla_route_alignment
 from feedback_pipeline.controlled_route import serialize_dense_route
+from feedback_pipeline.controlled_root_navigation_plan import navigation_plan
+from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
+from feedback_pipeline.controlled_vad_policy import validate_boundary_navigation
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
@@ -72,6 +75,13 @@ def capture_semantic_root_snapshots(root, triggerer, distance, timeout, parallel
             'root': capture_controlled_route_root(root, board, route_variable)}
 
 
+def observe_controlled_sensors(snapshot, phase, cameras, navigation):
+    if cameras is not None:
+        cameras.observe(snapshot, phase)
+    if navigation is not None:
+        navigation.observe(snapshot, phase)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
@@ -91,6 +101,8 @@ def main():
                         help='record synchronized source and replay RGB footage in a rendered CARLA server')
     parser.add_argument('--record-policy-route', action='store_true',
                         help='persist a synthetic dense GPS/world route for a future policy takeover')
+    parser.add_argument('--record-navigation', action='store_true',
+                        help='record seeded GNSS/IMU and sampled speed for the selected boundary')
     parser.add_argument('--trigger-lookback-seconds', type=float, default=1.0)
     args = parser.parse_args()
     if args.continue_live_root and not args.replay_live_root:
@@ -101,13 +113,16 @@ def main():
         parser.error('--record-cameras requires --replay-selected-boundary')
     if args.record_policy_route and not args.replay_selected_boundary:
         parser.error('--record-policy-route requires --replay-selected-boundary')
+    if args.record_navigation and not args.record_policy_route:
+        parser.error('--record-navigation requires --record-policy-route')
+    source_navigation_plan = navigation_plan() if args.record_navigation else None
     if not 1 <= args.suffix_frames <= 100:
         raise ValueError('suffix frames must be between 1 and 100')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
     original_settings = client.get_world().get_settings()
-    actors, tm, catalog, source_cameras, replay_cameras = {}, None, None, None, None
+    actors, tm, catalog, source_cameras, replay_cameras, source_nav, replay_nav = {}, None, None, None, None, None, None
     report = {'scope': 'controlled root and recorded lifecycle-speed prefix; not a benchmark checkpoint', 'failure': None,
         'limitations': ['only explicitly routed lifecycle, desired-speed and expert-control operations are recorded',
             'root and background road subset are manually assembled; no dynamic scenario worker',
@@ -215,8 +230,12 @@ def main():
             if args.record_cameras and index + 1 == camera_plan()['spawn_after_tick']:
                 source_cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'source_cameras',
                                                          camera_configs=camera_plan()['configs'])
+            if args.record_navigation and index + 1 == source_navigation_plan['spawn_after_tick']:
+                source_nav = ControlledNavigationCapture(world, actors['expert'], carla, source_navigation_plan['config'])
             if args.record_cameras and index + 1 >= camera_plan()['first_capture_tick']:
                 source_cameras.observe(world.get_snapshot(), 'prefix')
+            if args.record_navigation and index + 1 >= source_navigation_plan['first_capture_tick']:
+                source_nav.observe(world.get_snapshot(), 'prefix')
             if coordinator is not None:
                 if index in (20, 30, 40, 50):
                     partial_trace = recorder.export()
@@ -293,11 +312,16 @@ def main():
         original = continuation(client, world, continuation_actors, triggerer, board, args.suffix_frames,
             distance, parallel, timeout, criterion_tree, criterion, criterion_route, sequence,
             True, root, background_node, root_before_step=True,
-            after_tick=(lambda snapshot: source_cameras.observe(snapshot, 'continuation')) if source_cameras else None)
+            after_tick=(lambda snapshot: observe_controlled_sensors(snapshot, 'continuation', source_cameras, source_nav))
+                       if source_cameras or source_nav else None)
         if source_cameras is not None:
             source_manifest = source_cameras.finish()
             source_cameras = None
             report['source_camera_frames'] = len(source_manifest['frames'])
+        if source_nav is not None:
+            source_navigation = source_nav.finish(args.output_dir / 'source_navigation.json')
+            source_nav = None
+            report['source_navigation_frames'] = len(source_navigation['frames'])
         if args.replay_selected_boundary:
             saved_candidate = validate_root_journal_candidate(json.loads(
                 (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
@@ -313,6 +337,8 @@ def main():
                 bundle_payload['camera_plan'] = camera_plan()
             if args.record_policy_route:
                 bundle_payload['policy_route'] = policy_route
+            if args.record_navigation:
+                bundle_payload.update(navigation_plan=source_navigation_plan, source_navigation=source_navigation)
             bundle = make_bundle(bundle_payload)
             common.atomic_create(args.output_dir / 'controlled_root_reconstruction_bundle.json', bundle)
             loaded = validate_bundle(json.loads((args.output_dir / 'controlled_root_reconstruction_bundle.json').read_text()))
@@ -322,6 +348,9 @@ def main():
             tree_camera_plan = persisted.get('camera_plan')
             if bool(tree_camera_plan) != args.record_cameras:
                 raise RuntimeError('saved camera plan differs from the requested capture mode')
+            tree_navigation_plan = persisted.get('navigation_plan')
+            if bool(tree_navigation_plan) != args.record_navigation:
+                raise RuntimeError('saved navigation plan differs from the requested capture mode')
             journal, frames, root_observations, original = (persisted['full_journal'], persisted['prefix_samples'],
                                                              persisted['root_observations'], persisted['continuation'])
             final_state, tree_spec = persisted['final_state'], persisted['tree_spec']
@@ -449,8 +478,12 @@ def main():
             if args.record_cameras and len(replay_frames) == camera_plan()['spawn_after_tick']:
                 replay_cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras',
                                                          camera_configs=tree_camera_plan['configs'])
+            if args.record_navigation and len(replay_frames) == tree_navigation_plan['spawn_after_tick']:
+                replay_nav = ControlledNavigationCapture(world, actors['expert'], carla, tree_navigation_plan['config'])
             if args.record_cameras and len(replay_frames) >= camera_plan()['first_capture_tick']:
                 replay_cameras.observe(world.get_snapshot(), 'prefix')
+            if args.record_navigation and len(replay_frames) >= tree_navigation_plan['first_capture_tick']:
+                replay_nav.observe(world.get_snapshot(), 'prefix')
             if args.replay_selected_boundary and len(replay_frames) == selected_tick:
                 target_boundary_frame = world.get_snapshot().frame
                 partial_replay = project_lifecycle_speed(replay_recorder.export(), planned['actors'], planned['initial'],
@@ -475,6 +508,11 @@ def main():
                     common.atomic_create(args.output_dir / 'policy_route.json', policy_route['points'])
                     report.update(policy_route_scope=policy_route['scope'], policy_route_points=len(policy_route['points']),
                                   policy_route_alignment=alignment)
+                if args.record_navigation:
+                    source_index = selected_tick - tree_navigation_plan['first_capture_tick']
+                    validate_boundary_navigation(persisted['source_navigation']['frames'][source_index],
+                                                 replay_nav.rows[-1], target_boundary_frame)
+                    report['selected_boundary_navigation_exact'] = True
         replay_trace = replay_recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', replay_trace)
         replay_journal = project_lifecycle_speed(replay_trace, planned['actors'], planned['initial'], target_initial_ids,
@@ -558,11 +596,16 @@ def main():
         reconstructed = continuation(client, world, continuation_actors, target_triggerer, board, args.suffix_frames,
             target_distance, target_parallel, target_timeout, target_criterion_tree, target_criterion,
             criterion_route, target_sequence, True, target_root, target_background, root_before_step=True,
-            after_tick=(lambda snapshot: replay_cameras.observe(snapshot, 'continuation')) if replay_cameras else None)
+            after_tick=(lambda snapshot: observe_controlled_sensors(snapshot, 'continuation', replay_cameras, replay_nav))
+                       if replay_cameras or replay_nav else None)
         if replay_cameras is not None:
             replay_manifest = replay_cameras.finish()
             replay_cameras = None
             report['replay_camera_frames'] = len(replay_manifest['frames'])
+        if replay_nav is not None:
+            replay_navigation = replay_nav.finish(args.output_dir / 'replay_navigation.json')
+            replay_nav = None
+            report['replay_navigation_frames'] = len(replay_navigation['frames'])
         summary = summarize_continuations(original, reconstructed, names)
         del summary['completed_first_scenario_remained_inactive']
         summary.update(summarize_linked_start(original, reconstructed, criterion_route))
@@ -601,6 +644,10 @@ def main():
                 source_cameras.close()
             if replay_cameras is not None:
                 replay_cameras.close()
+            if source_nav is not None:
+                source_nav.close()
+            if replay_nav is not None:
+                replay_nav.close()
             prefix.close(tm, actors, args.tm_port,
                          lifecycle.active_traffic(actors, catalog) if actors and catalog else None)
             client.get_world().apply_settings(original_settings)

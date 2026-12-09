@@ -27,6 +27,9 @@ from feedback_pipeline.controlled_root_reconstruction_bundle import validate_bun
 from feedback_pipeline.controlled_root_replay_sink import ControlledRootReplaySink
 from feedback_pipeline.controlled_camera_capture import ControlledCameraCapture
 from feedback_pipeline.controlled_root_policy_route import carla_route_alignment
+from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
+from feedback_pipeline.controlled_vad_policy import validate_boundary_navigation
+from feedback_pipeline.pdm_worker_client import PdmWorkerClient
 from feedback_pipeline.controlled_route_root import build_controlled_route_root
 from feedback_pipeline.controlled_scenario_sequence import build_scenario_sequence
 from feedback_pipeline.controlled_tm_lifecycle_speed_journal import project_lifecycle_speed
@@ -37,7 +40,7 @@ from feedback_pipeline.scenario_triggerer_compare import (summarize_continuation
 from scripts.probe_reactive_tm_road_reconstruction import configure_road, reset_provider
 from scripts.probe_recorded_tm_lifecycle_speed_prefix import LifecycleTrafficManagerSink, sample, sync_provider_actors
 from scripts.probe_reconstructed_scenario_triggerer import continuation
-from scripts.probe_root_recorded_lifecycle_prefix import capture_semantic_root_snapshots
+from scripts.probe_root_recorded_lifecycle_prefix import capture_semantic_root_snapshots, observe_controlled_sensors
 
 
 def main():
@@ -49,12 +52,21 @@ def main():
     parser.add_argument('--confirm-dedicated-server', required=True, action='store_true')
     parser.add_argument('--record-cameras', action='store_true',
                         help='record the camera schedule stored in the bundle')
+    parser.add_argument('--record-navigation', action='store_true',
+                        help='record the navigation schedule stored in the bundle')
+    parser.add_argument('--pdm-python', type=Path,
+                        help='initialize PDM-Lite and record one unapplied boundary proposal')
     args = parser.parse_args()
     bundle = validate_bundle(json.loads(args.bundle.read_text()))
     payload = bundle['payload']
     camera_config = payload.get('camera_plan')
     if bool(camera_config) != args.record_cameras:
         parser.error('--record-cameras must match whether the bundle contains a camera plan')
+    navigation_config = payload.get('navigation_plan')
+    if bool(navigation_config) != args.record_navigation:
+        parser.error('--record-navigation must match whether the bundle contains a navigation plan')
+    if args.pdm_python and (not navigation_config or 'policy_route' not in payload or not args.pdm_python.is_file()):
+        parser.error('--pdm-python requires a valid executable, navigation plan and policy route')
     candidate, journal, tree = payload['candidate'], payload['full_journal'], payload['tree_spec']
     bootstrap, expected = candidate['bootstrap'], payload['final_state']
     selected_tick = len(candidate['journal']['frames'])
@@ -76,7 +88,7 @@ def main():
                   'matching observations do not establish hidden simulator or Traffic Manager state']}
     client = carla.Client('127.0.0.1', args.port)
     client.set_timeout(360)
-    actors, tm, cameras = {}, None, None
+    actors, tm, cameras, navigation, pdm_worker = {}, None, None, None, None
     original_settings = client.get_world().get_settings()
     try:
         specs = [spec for spec in journal['actors'] if spec['id'] in journal['initial']]
@@ -86,6 +98,9 @@ def main():
         if (world.id == expected['source_episode'] or fixed_props.canonical(guard['records']) != bootstrap['fixed_props'] or
                 common.fingerprint(bootstrap['map']) != bootstrap['identity']):
             raise RuntimeError('fresh episode, fixed props or world identity differs')
+        if args.pdm_python:
+            pdm_worker = PdmWorkerClient(args.pdm_python.absolute(), Path(__file__).parent / 'pdm_reactive_worker.py',
+                port=args.port, tm_port=args.tm_port, episode_id=world.id, log_path=args.output_dir / 'pdm_worker.log')
         initial_ids = {name: actor.id for name, actor in actors.items()}
         attributes = {name: dict(actor.attributes) for name, actor in actors.items()}
         reset_provider(world, actors)
@@ -145,8 +160,12 @@ def main():
             if cameras is None and camera_config and index + 1 == camera_config['spawn_after_tick']:
                 cameras = ControlledCameraCapture(world, actors['expert'], carla, args.output_dir / 'replay_cameras',
                                                   camera_configs=camera_config['configs'])
+            if navigation is None and navigation_config and index + 1 == navigation_config['spawn_after_tick']:
+                navigation = ControlledNavigationCapture(world, actors['expert'], carla, navigation_config['config'])
             if camera_config and index + 1 >= camera_config['first_capture_tick']:
                 cameras.observe(world.get_snapshot(), 'prefix')
+            if navigation_config and index + 1 >= navigation_config['first_capture_tick']:
+                navigation.observe(world.get_snapshot(), 'prefix')
             if index + 1 == selected_tick:
                 current_frame = world.get_snapshot().frame
                 projected = project_lifecycle_speed(recorder.export(), journal['actors'], journal['initial'], initial_ids,
@@ -168,6 +187,29 @@ def main():
                     common.atomic_create(args.output_dir / 'policy_route.json', policy_route['points'])
                     report.update(policy_route_scope=policy_route['scope'], policy_route_points=len(policy_route['points']),
                                   policy_route_alignment=alignment)
+                if navigation_config:
+                    source_index = selected_tick - navigation_config['first_capture_tick']
+                    validate_boundary_navigation(payload['source_navigation']['frames'][source_index],
+                                                 navigation.rows[-1], current_frame)
+                    report['selected_boundary_navigation_exact'] = True
+                if pdm_worker is not None:
+                    snapshot = world.get_snapshot()
+                    pdm_worker.initialize(ego_id=actors['expert'].id, actor_ids=[actor.id for actor in actors.values()],
+                        route=(args.output_dir / 'policy_route.json').resolve(), frame=current_frame, align_route=True)
+                    imu = navigation.rows[-1]['IMU']
+                    if imu['frame'] != current_frame:
+                        raise RuntimeError('PDM IMU does not match the selected boundary frame')
+                    action = pdm_worker.step(current_frame, snapshot.timestamp.elapsed_seconds, imu['values'])
+                    if world.get_snapshot().frame != current_frame:
+                        raise RuntimeError('world advanced during PDM boundary inference')
+                    common.atomic_create(args.output_dir / 'pdm_boundary_proposal.json', {
+                        'scope': 'one PDM-Lite proposal at a controlled boundary; not applied',
+                        'frame': current_frame, 'imu': imu['values'], 'control': action,
+                        'provenance': pdm_worker.provenance})
+                    report.update(pdm_boundary_proposal_recorded=True, pdm_proposal_applied=False,
+                                  pdm_provenance=pdm_worker.provenance)
+                    pdm_worker.close()
+                    pdm_worker = None
         trace = recorder.export()
         common.atomic_create(args.output_dir / 'replay_observations.json', trace)
         common.atomic_create(args.output_dir / 'replay_root_observations.json', {'observations': root_rows})
@@ -188,11 +230,16 @@ def main():
             triggerer, board, len(payload['continuation']), distance, parallel, timeout,
             live_root.children[1].children[1], criterion, tree['route_variable'], sequence,
             True, live_root, background, root_before_step=True,
-            after_tick=(lambda snapshot: cameras.observe(snapshot, 'continuation')) if cameras else None)
+            after_tick=(lambda snapshot: observe_controlled_sensors(snapshot, 'continuation', cameras, navigation))
+                       if cameras or navigation else None)
         if cameras is not None:
             manifest = cameras.finish()
             cameras = None
             report['camera_frames'] = len(manifest['frames'])
+        if navigation is not None:
+            nav_manifest = navigation.finish(args.output_dir / 'replay_navigation.json')
+            navigation = None
+            report['navigation_frames'] = len(nav_manifest['frames'])
         source = payload['continuation']
         summary = summarize_continuations(source, target, names)
         del summary['completed_first_scenario_remained_inactive']
@@ -218,6 +265,10 @@ def main():
         try:
             if cameras is not None:
                 cameras.close()
+            if navigation is not None:
+                navigation.close()
+            if pdm_worker is not None:
+                pdm_worker.close()
             prefix.close(tm, actors, args.tm_port, lifecycle.active_traffic(actors, catalog) if actors else None)
             client.get_world().apply_settings(original_settings)
         finally:

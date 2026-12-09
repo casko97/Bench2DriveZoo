@@ -10,6 +10,7 @@ from .controlled_root_journal_buffer import BOOTSTRAP_SCHEMA, validate_root_jour
 from .controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from .controlled_root_camera_plan import validate_camera_plan
 from .controlled_root_policy_route import validate_policy_route
+from .controlled_root_navigation_plan import validate_navigation_plan, validate_source_navigation
 
 SCHEMA = 'controlled-root-reconstruction-bundle-v1'
 SCOPE = 'controlled journal reconstruction inputs; not a simulator checkpoint'
@@ -34,6 +35,8 @@ def validate_bundle(value):
         keys.add('camera_plan')
     if 'policy_route' in payload:
         keys.add('policy_route')
+    if 'navigation_plan' in payload or 'source_navigation' in payload:
+        keys.update(('navigation_plan', 'source_navigation'))
     if set(payload) != keys:
         raise ValueError('invalid controlled reconstruction payload')
     candidate = validate_root_journal_candidate(payload['candidate'])
@@ -49,6 +52,12 @@ def validate_bundle(value):
         validate_camera_plan(payload['camera_plan'], len(journal['frames']), count)
     if 'policy_route' in payload:
         validate_policy_route(payload['policy_route'])
+    if 'navigation_plan' in payload:
+        if 'policy_route' not in payload:
+            raise ValueError('controlled navigation requires a policy route')
+        validate_navigation_plan(payload['navigation_plan'], len(journal['frames']), count)
+        validate_source_navigation(payload['source_navigation'], payload['navigation_plan'], candidate,
+                                   len(journal['frames']), len(payload['continuation']))
     expected = copy.deepcopy(journal)
     expected['frames'] = expected['frames'][:count]
     if (not 1 <= count < len(journal['frames']) or expected != candidate['journal'] or
