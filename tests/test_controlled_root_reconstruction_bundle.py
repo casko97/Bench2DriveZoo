@@ -5,6 +5,7 @@ from feedback_pipeline.controlled_root_journal_buffer import make_root_journal_c
 from feedback_pipeline.controlled_root_reconstruction_bundle import TREE_SPEC, make_bundle, validate_bundle
 from feedback_pipeline.controlled_reactive_boundary import digest
 from feedback_pipeline.controlled_root_policy_route import make_policy_route
+from feedback_pipeline.controlled_control_observation import observe_control
 
 
 def payload():
@@ -74,3 +75,20 @@ def test_bundle_preserves_optional_synthetic_policy_route():
     bundle['payload_sha256'] = digest(bundle['payload'])
     with pytest.raises(ValueError, match='route point'):
         validate_bundle(bundle)
+
+
+def test_bundle_validates_source_continuation_control_coverage():
+    data = payload()
+    observed = {'throttle': .4, 'steer': 0., 'brake': 0., 'hand_brake': False, 'reverse': False,
+                'manual_gear_shift': False, 'gear': 0}
+    data['source_continuation_controls'] = [observe_control(11, 12, {'throttle': .4}, observed)]
+    bundle = make_bundle(data)
+    assert bundle['payload']['source_continuation_controls'][0]['matches'] is True
+    bundle['payload']['source_continuation_controls'][0]['command_frame'] = 10
+    bundle['payload_sha256'] = digest(bundle['payload'])
+    with pytest.raises(ValueError, match='coverage'):
+        validate_bundle(bundle)
+    observed['throttle'] = .2
+    data['source_continuation_controls'] = [observe_control(11, 12, {'throttle': .4}, observed)]
+    with pytest.raises(ValueError, match='control observation differs'):
+        make_bundle(data)

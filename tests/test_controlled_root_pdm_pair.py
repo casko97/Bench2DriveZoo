@@ -62,6 +62,18 @@ def test_pairs_states_controls_and_sensor_frames_without_training_label():
     assert set(result['paired_ticks'][0]['pdm']['state']) == {'expert', 'traffic_new'}
 
 
+def test_pairs_recorded_source_continuation_control_when_available():
+    bundle, source, pdm, rollout, nav_pdm, source_cam, pdm_cam = fixture()
+    observed = {'throttle': .4, 'steer': 0., 'brake': 0., 'hand_brake': False, 'reverse': False,
+                'manual_gear_shift': False, 'gear': 0}
+    recorded = observe_control(102, 103, {'throttle': .4}, observed)
+    bundle['payload']['source_continuation_controls'] = [recorded]
+    result = build_pair(bundle, source, pdm, rollout, nav_pdm, source_cam, pdm_cam)
+    assert result['paired_ticks'][1]['source']['requested_control'] == {'throttle': .4}
+    assert result['paired_ticks'][1]['source']['control_observation'] == recorded
+    assert result['paired_ticks'][0]['source']['control_observation'] is None
+
+
 @pytest.mark.parametrize('bad', ['imu', 'control', 'source', 'camera', 'provenance'])
 def test_pair_rejects_misaligned_or_inconsistent_evidence(bad):
     bundle, source, pdm, rollout, nav_pdm, source_cam, pdm_cam = copy.deepcopy(fixture())

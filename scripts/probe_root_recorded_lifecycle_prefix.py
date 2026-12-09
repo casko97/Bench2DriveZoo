@@ -47,6 +47,7 @@ from feedback_pipeline.controlled_route import serialize_dense_route
 from feedback_pipeline.controlled_root_navigation_plan import navigation_plan
 from feedback_pipeline.controlled_navigation_capture import ControlledNavigationCapture
 from feedback_pipeline.controlled_vad_policy import validate_boundary_navigation
+from feedback_pipeline.controlled_control_observation import observe_control, summarize_control_observations
 from feedback_pipeline.checkpoint_events import CheckpointEvents
 from feedback_pipeline.carla_triggers import CarlaTriggerAdapter
 from feedback_pipeline.drive_distance_checkpoint import capture_drive_distance, restore_drive_distance
@@ -309,11 +310,14 @@ def main():
             raise RuntimeError('controlled prefix did not move the distance-condition actor')
         road._tm = LifecycleTrafficManagerSink(tm, actors['traffic_new'])
         continuation_actors = {'expert': actors['expert'], 'traffic': actors['traffic_new']}
+        source_continuation_controls = []
         original = continuation(client, world, continuation_actors, triggerer, board, args.suffix_frames,
             distance, parallel, timeout, criterion_tree, criterion, criterion_route, sequence,
             True, root, background_node, root_before_step=True,
             after_tick=(lambda snapshot: observe_controlled_sensors(snapshot, 'continuation', source_cameras, source_nav))
-                       if source_cameras or source_nav else None)
+                       if source_cameras or source_nav else None,
+            observe_ego_control=(lambda before, after, requested, observed: source_continuation_controls.append(
+                observe_control(before, after, requested, observed))) if args.replay_selected_boundary else None)
         if source_cameras is not None:
             source_manifest = source_cameras.finish()
             source_cameras = None
@@ -323,6 +327,13 @@ def main():
             source_nav = None
             report['source_navigation_frames'] = len(source_navigation['frames'])
         if args.replay_selected_boundary:
+            control_summary = summarize_control_observations(source_continuation_controls)
+            if control_summary['mismatched_ticks']:
+                raise RuntimeError('source continuation control observation differs')
+            common.atomic_create(args.output_dir / 'source_continuation_controls.json',
+                                 {'scope': 'controlled next-frame ego control observations',
+                                  'observations': source_continuation_controls, 'summary': control_summary})
+            report['source_continuation_control_observations'] = control_summary
             saved_candidate = validate_root_journal_candidate(json.loads(
                 (args.output_dir / 'selected_root_journal_candidate.json').read_text()))
             final_state = {'source_episode': source_episode, 'source_actor_ids': source_ids,
@@ -332,7 +343,8 @@ def main():
                 'background': background_snapshot}
             bundle_payload = {'candidate': saved_candidate, 'full_journal': journal, 'prefix_samples': frames,
                 'root_observations': root_observations, 'continuation': original, 'final_state': final_state,
-                'tree_spec': TREE_SPEC, 'trigger_frame': report['trigger_frame']}
+                'tree_spec': TREE_SPEC, 'trigger_frame': report['trigger_frame'],
+                'source_continuation_controls': source_continuation_controls}
             if args.record_cameras:
                 bundle_payload['camera_plan'] = camera_plan()
             if args.record_policy_route:

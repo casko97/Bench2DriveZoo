@@ -11,6 +11,7 @@ from .controlled_root_lifecycle_evidence import validate_root_lifecycle_evidence
 from .controlled_root_camera_plan import validate_camera_plan
 from .controlled_root_policy_route import validate_policy_route
 from .controlled_root_navigation_plan import validate_navigation_plan, validate_source_navigation
+from .controlled_control_observation import summarize_control_observations
 
 SCHEMA = 'controlled-root-reconstruction-bundle-v1'
 SCOPE = 'controlled journal reconstruction inputs; not a simulator checkpoint'
@@ -37,6 +38,8 @@ def validate_bundle(value):
         keys.add('policy_route')
     if 'navigation_plan' in payload or 'source_navigation' in payload:
         keys.update(('navigation_plan', 'source_navigation'))
+    if 'source_continuation_controls' in payload:
+        keys.add('source_continuation_controls')
     if set(payload) != keys:
         raise ValueError('invalid controlled reconstruction payload')
     candidate = validate_root_journal_candidate(payload['candidate'])
@@ -66,6 +69,14 @@ def validate_bundle(value):
             type(payload['trigger_frame']) is not int or
             not candidate['frame'] <= payload['trigger_frame'] <= candidate['frame'] + len(journal['frames']) - count):
         raise ValueError('selected candidate does not match the recorded continuation')
+    if 'source_continuation_controls' in payload:
+        controls = payload['source_continuation_controls']
+        if (not isinstance(controls, list) or len(controls) != len(payload['continuation']) or not controls or
+                not isinstance(controls[0], dict) or
+                controls[0].get('command_frame') != candidate['frame'] + len(journal['frames']) - count):
+            raise ValueError('invalid source continuation control coverage')
+        if summarize_control_observations(controls)['mismatched_ticks']:
+            raise ValueError('source continuation control observation differs')
     validate_root_lifecycle_evidence(journal, observations)
     final = payload['final_state']
     if (not isinstance(final, dict) or set(final) != {'source_episode', 'source_actor_ids', 'start_evidence',

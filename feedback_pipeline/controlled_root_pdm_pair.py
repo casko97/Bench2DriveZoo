@@ -99,13 +99,20 @@ def build_pair(bundle, source_report, pdm_report, rollout, pdm_navigation, sourc
         if index < prefix_remaining:
             source_state = payload['prefix_samples'][selected_tick + index]['boundary']['vehicles']
             source_control = payload['full_journal']['frames'][selected_tick + index]['control']
+            source_control_observation = None
         else:
             source_state = payload['continuation'][index - prefix_remaining]['physics']['states']
             source_state = {'expert': source_state['expert'], 'traffic_new': source_state['traffic']}
-            source_control = None  # The old bundle did not save continuation commands explicitly.
+            recorded_controls = payload.get('source_continuation_controls')
+            source_control_observation = (recorded_controls[index - prefix_remaining] if recorded_controls else None)
+            if source_control_observation is not None and (source_control_observation['command_frame'] != source_frame - 1 or
+                                                           source_control_observation['observed_frame'] != source_frame):
+                raise ValueError('source continuation control is out of frame')
+            source_control = source_control_observation['requested'] if source_control_observation is not None else None
         paired.append({'relative_tick': index + 1,
             'source': {'decision_frame': source_frame - 1, 'state_frame': source_frame,
                        'state': copy.deepcopy(source_state), 'requested_control': copy.deepcopy(source_control),
+                       'control_observation': copy.deepcopy(source_control_observation),
                        'navigation_at_decision': copy.deepcopy(source_nav[source_frame - 1]),
                        'images': copy.deepcopy(source_cam['images'])},
             'pdm': {'decision_frame': target_frame - 1, 'state_frame': target_frame,
@@ -120,5 +127,7 @@ def build_pair(bundle, source_report, pdm_report, rollout, pdm_navigation, sourc
             'bundle_sha256': bundle['payload_sha256'], 'timing': timing, 'pdm_provenance': copy.deepcopy(rollout['pdm_provenance']),
             'policy_route': copy.deepcopy(payload['policy_route']), 'navigation_config': copy.deepcopy(nav_plan['config']),
             'source_policy': 'scripted controls', 'alternate_policy': 'PDM-Lite',
-            'source_continuation_control_scope': 'source controls after the saved prefix are unavailable in this bundle',
+            'source_continuation_control_scope': ('recorded requested controls and next-frame readings; not proof of physics application'
+                if payload.get('source_continuation_controls') else
+                'source controls after the saved prefix are unavailable in this bundle'),
             'history': history, 'paired_ticks': paired}

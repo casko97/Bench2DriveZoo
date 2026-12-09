@@ -67,7 +67,8 @@ def make_criterion_tree(actor, scenario_name, route_variable):
 
 def continuation(client, world, actors, triggerer, board, count, distance_node=None, condition_tree=None,
                  timeout_node=None, criterion_tree=None, criterion=None, criterion_route=None, scenario_sequence=None,
-                 running_triggerer=False, route_root=None, background_node=None, root_before_step=False, after_tick=None):
+                 running_triggerer=False, route_root=None, background_node=None, root_before_step=False, after_tick=None,
+                 observe_ego_control=None):
     rows = []
     boundary_frame = world.get_snapshot().frame
     for _ in range(count):
@@ -87,7 +88,17 @@ def continuation(client, world, actors, triggerer, board, count, distance_node=N
         if route_root is None:
             state = capture_triggerer(triggerer, board)
         provider = provider_by_label(actors)
-        physics = record_step(client, world, actors, {'throttle': 0.4})
+        command_frame = world.get_snapshot().frame
+        requested = {'throttle': 0.4}
+        physics = record_step(client, world, actors, requested)
+        if observe_ego_control is not None:
+            observed_frame = world.get_snapshot().frame
+            applied = actors['expert'].get_control()
+            observed = {name: getattr(applied, name) for name in
+                        ('throttle', 'steer', 'brake', 'hand_brake', 'reverse', 'manual_gear_shift', 'gear')}
+            if world.get_snapshot().frame != observed_frame:
+                raise RuntimeError('world advanced during ego control observation')
+            observe_ego_control(command_frame, observed_frame, requested, observed)
         CarlaDataProvider.on_carla_tick()
         if timeout_node is not None:
             GameTime.on_carla_tick(world.get_snapshot().timestamp)
