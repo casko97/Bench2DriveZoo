@@ -33,6 +33,18 @@ provider_trace_option = os.environ.get('FEEDBACK_PROVIDER_MUTATION_TRACE', '1') 
 if provider_trace_option not in ('0', '1'):
     raise RuntimeError('FEEDBACK_PROVIDER_MUTATION_TRACE must be 0 or 1')
 provider_trace_enabled = trace_enabled and provider_trace_option == '1'
+batch_rpc_option = os.environ.get('FEEDBACK_BATCH_RPC_TRACE', '0') if feedback_mode else '0'
+if batch_rpc_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_BATCH_RPC_TRACE must be 0 or 1')
+if batch_rpc_option == '1' and not trace_enabled:
+    raise RuntimeError('Batch RPC tracing requires determinism tracing')
+batch_rpc_enabled = batch_rpc_option == '1'
+spawn_recipe_option = os.environ.get('FEEDBACK_SPAWN_RECIPE_TRACE', '0') if feedback_mode else '0'
+if spawn_recipe_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_SPAWN_RECIPE_TRACE must be 0 or 1')
+if spawn_recipe_option == '1' and not trace_enabled:
+    raise RuntimeError('Spawn recipe tracing requires determinism tracing')
+spawn_recipe_enabled = spawn_recipe_option == '1'
 provider_fix_option = os.environ.get('FEEDBACK_PROVIDER_BATCH_FIX', '0') if feedback_mode else '0'
 if provider_fix_option not in ('0', '1'):
     raise RuntimeError('FEEDBACK_PROVIDER_BATCH_FIX must be 0 or 1')
@@ -91,8 +103,41 @@ if scenario_inventory_option not in ('0', '1'):
 scenario_inventory_enabled = scenario_inventory_option == '1'
 if scenario_inventory_enabled and not rolling_enabled:
     raise RuntimeError('Scenario tree inventory requires rolling preflight')
+node_state_option = os.environ.get('FEEDBACK_SCENARIO_NODE_STATE', '0') if feedback_mode else '0'
+if node_state_option not in ('0', '1'):
+    raise RuntimeError('FEEDBACK_SCENARIO_NODE_STATE must be 0 or 1')
+node_state_enabled = node_state_option == '1'
+if node_state_enabled and not scenario_inventory_enabled:
+    raise RuntimeError('Scenario node state observation requires scenario tree inventory')
 if frame_scheduler_enabled and not trace_enabled:
     raise RuntimeError('The experimental frame scenario scheduler requires determinism tracing')
+control_replay_path = os.environ.get('FEEDBACK_CONTROL_REPLAY_TRACE', '') if feedback_mode else ''
+if control_replay_path and (not trace_enabled or os.environ.get('FEEDBACK_CAPTURE_WINDOWS', '1') != '0' or
+                            os.environ.get('FEEDBACK_TRIGGERS', '0') != '1'):
+    raise RuntimeError('Control replay requires determinism tracing, triggers and disabled event-window capture')
+control_replay_until = os.environ.get('FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME', '') if control_replay_path else ''
+if control_replay_until and not control_replay_until.isdecimal():
+    raise RuntimeError('FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME must be a non-negative integer')
+control_replay_tree_frame = os.environ.get('FEEDBACK_CONTROL_REPLAY_TREE_FRAME', '') if feedback_mode else ''
+if control_replay_tree_frame and (not control_replay_path or not control_replay_tree_frame.isdecimal()):
+    raise RuntimeError('Replay tree frame requires a source trace and a non-negative integer')
+control_replay_camera_frame = os.environ.get('FEEDBACK_CONTROL_REPLAY_CAMERA_FRAME', '') if feedback_mode else ''
+if control_replay_camera_frame and (not control_replay_path or not control_replay_camera_frame.isdecimal()):
+    raise RuntimeError('Replay camera frame requires a source trace and a non-negative integer')
+control_replay = None
+replay_candidate_images = None
+if control_replay_path:
+    from Bench2DriveZoo.feedback_pipeline.benchmark_control_replay import BenchmarkControlReplay
+    control_replay = BenchmarkControlReplay(control_replay_path,
+        until_frame=int(control_replay_until) if control_replay_until else None)
+    if control_replay_tree_frame and int(control_replay_tree_frame) not in {row['frame'] for row in control_replay.controls}:
+        raise RuntimeError('Replay tree frame is outside the selected source stream')
+    if control_replay_camera_frame:
+        from Bench2DriveZoo.feedback_pipeline.replay_candidate_images import ReplayCandidateImages
+        capture_frame = int(control_replay_camera_frame)
+        if capture_frame not in {row['frame'] for row in control_replay.controls}:
+            raise RuntimeError('Replay camera frame is outside the selected source stream')
+        replay_candidate_images = ReplayCandidateImages(os.path.join(os.environ['SAVE_PATH'], 'replay_candidate_images'), capture_frame)
 benchmark_trace = None
 if trace_enabled:
     from Bench2DriveZoo.feedback_pipeline.benchmark_trace import BenchmarkTrace
@@ -196,6 +241,17 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
         if benchmark_trace is not None:
             world = CarlaDataProvider.get_world()
             settings = world.get_settings()
+            if control_replay is not None:
+                control_replay.validate_route(scenario=getattr(self.scenario, 'name', None),
+                    route_index=self.route_index, repetition=self.repetition_number, map_name=world.get_map().name,
+                    fixed_delta_seconds=settings.fixed_delta_seconds, synchronous_mode=settings.synchronous_mode,
+                    substepping=settings.substepping, max_substep_delta_time=settings.max_substep_delta_time,
+                    max_substeps=settings.max_substeps, deterministic_ragdolls=settings.deterministic_ragdolls,
+                    process_seed=os.environ.get('FEEDBACK_RANDOM_SEED'),
+                    python_hash_seed=os.environ.get('PYTHONHASHSEED'),
+                    traffic_manager_seed=os.environ.get('TRAFFIC_MANAGER_SEED'),
+                    sensor_noise_seed=os.environ.get('CARLA_SENSOR_NOISE_SEED'),
+                    scenario_seed=getattr(CarlaDataProvider, '_random_seed', None))
             benchmark_trace.emit('run_settings', route_index=self.route_index, repetition=self.repetition_number,
                 scenario=getattr(self.scenario, 'name', None), map=world.get_map().name,
                 synchronous_mode=settings.synchronous_mode, fixed_delta_seconds=settings.fixed_delta_seconds,
@@ -207,7 +263,12 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 python_hash_seed=os.environ.get('PYTHONHASHSEED'),
                 scenario_seed=getattr(CarlaDataProvider, '_random_seed', None),
                 scenario_scheduler='frame_handoff' if frame_scheduler_enabled else 'wall_clock',
+                control_replay_source_sha256=(control_replay.sha256 if control_replay is not None else None),
+                control_replay_source_first_frame=(control_replay.controls[0]['frame'] if control_replay is not None else None),
+                control_replay_source_last_frame=(control_replay.controls[-1]['frame'] if control_replay is not None else None),
                 provider_mutation_trace=provider_trace_enabled,
+                spawn_recipe_trace=spawn_recipe_enabled,
+                batch_rpc_trace=batch_rpc_enabled,
                 provider_batch_fix=provider_fix_enabled,
                 provider_batch_fix_source_hashes=(provider_batch_fix_hashes if provider_fix_enabled else None),
                 background_destruction_trace=background_trace_enabled,
@@ -227,7 +288,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                     inventory = None
                     if scenario_inventory_enabled:
                         from Bench2DriveZoo.feedback_pipeline.scenario_tree_inventory import observe_scenario_tree
-                        inventory = lambda: observe_scenario_tree(CarlaDataProvider.get_world(), self.scenario_tree)
+                        inventory = lambda: observe_scenario_tree(CarlaDataProvider.get_world(), self.scenario_tree,
+                            include_node_state=node_state_enabled)
                     rolling_preflight = RollingCheckpointPreflight(CarlaDataProvider.get_world(), backend_path,
                         lambda event: window_capture.trigger(event),
                         interval_frames=int(os.environ.get('FEEDBACK_PREFLIGHT_INTERVAL_FRAMES', '20')),
@@ -244,11 +306,32 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                     feedback_triggers.on_trigger = window_capture.trigger
             original_run_step = agent.run_step
             coordinator = None
-            if window_capture is not None:
+            tree_capture_done = False
+            if window_capture is not None or benchmark_trace is not None:
                 def capture_after_wrapper(input_data, previous, policy_command, submitted_command):
+                    nonlocal tree_capture_done
+                    if (control_replay is not None and control_replay_tree_frame and not tree_capture_done and
+                            control_replay.controls[control_replay.index-1]['frame'] == int(control_replay_tree_frame)):
+                        try:
+                            from Bench2DriveZoo.feedback_pipeline.scenario_tree_inventory import observe_scenario_tree
+                            world = CarlaDataProvider.get_world()
+                            frame = world.get_snapshot().frame
+                            inventory = observe_scenario_tree(world, self.scenario_tree, include_node_state=True)
+                            inventory['matches_candidate_frame'] = (inventory.get('start_frame') == frame and inventory.get('end_frame') == frame)
+                            benchmark_trace.emit('replay_scenario_tree', frame=frame,
+                                source_frame=int(control_replay_tree_frame), inventory=inventory)
+                            tree_capture_done = True
+                        except Exception as exc:
+                            benchmark_trace.emit('trace_error', operation='replay_scenario_tree', error=str(exc))
+                    if benchmark_trace is not None:
+                        try:
+                            benchmark_trace.submitted_control(CarlaDataProvider.get_world(), policy_command, submitted_command)
+                        except Exception as exc:
+                            benchmark_trace.emit('trace_error', operation='submitted_control', error=str(exc))
                     if rolling_preflight is not None:
                         rolling_preflight.observe()
-                    window_capture.capture(input_data, previous, policy_command, submitted_command)
+                    if window_capture is not None:
+                        window_capture.capture(input_data, previous, policy_command, submitted_command)
                 coordinator = PostWrapperCapture(capture_after_wrapper)
                 self._agent_wrapper._feedback_post_wrapper_capture = coordinator
 
@@ -260,13 +343,25 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                         observation = benchmark_trace.observation_inputs(CarlaDataProvider.get_world(), input_data)
                     except Exception as exc:
                         benchmark_trace.emit('trace_error', operation='observation_inputs', error=str(exc))
-                result = original_run_step(input_data, timestamp)
+                if control_replay is None:
+                    result = original_run_step(input_data, timestamp)
+                else:
+                    import carla
+                    target_frame = CarlaDataProvider.get_world().get_snapshot().frame
+                    source_frame, result = control_replay.next(target_frame, carla.VehicleControl)
+                    if replay_candidate_images is not None:
+                        try:
+                            replay_candidate_images.capture(source_frame, target_frame, input_data)
+                        except Exception as exc:
+                            benchmark_trace.emit('trace_error', operation='replay_candidate_images', error=str(exc))
+                    benchmark_trace.emit('replayed_control', frame=target_frame, source_frame=source_frame,
+                                         source_trace_sha256=control_replay.sha256)
                 if benchmark_trace is not None and observation is not None:
                     try:
                         benchmark_trace.observation(observation, result)
                     except Exception as exc:
                         benchmark_trace.emit('trace_error', operation='observation', error=str(exc))
-                if window_capture is not None:
+                if coordinator is not None:
                     coordinator.prepare(input_data, previous, control_dict(result))
                 return result
 
@@ -281,10 +376,16 @@ original_stop_scenario = ScenarioManager.stop_scenario
 
 
 def stop_scenario_with_window_flush(self, *args, **kwargs):
-    global window_capture, rolling_preflight
+    global window_capture, rolling_preflight, replay_candidate_images
     try:
         return original_stop_scenario(self, *args, **kwargs)
     finally:
+        if replay_candidate_images is not None:
+            try:
+                replay_candidate_images.close()
+            except Exception as exc:
+                benchmark_trace.emit('trace_error', operation='replay_candidate_images_close', error=str(exc))
+            replay_candidate_images = None
         if window_capture is not None:
             with feedback_triggers.lock:
                 feedback_triggers.on_trigger = None
@@ -330,6 +431,10 @@ def tick_scenario_with_stop(self):
             benchmark_trace.frame(CarlaDataProvider.get_world(), self.ego_vehicles[0].id)
         except Exception as exc:
             benchmark_trace.emit('trace_error', operation='frame', error=str(exc))
+    if control_replay is not None and control_replay.done:
+        benchmark_trace.emit('replay_control_complete', frame=CarlaDataProvider.get_world().get_snapshot().frame,
+                             source_frame=control_replay.controls[-1]['frame'], count=control_replay.index)
+        self._running = False
     stop = collision_stop.take_stop()
     if stop is not None:
         live_events.write_stop(stop)
@@ -360,6 +465,12 @@ if benchmark_trace is not None:
         setattr(RouteScenario, name, traced)
     trace_route_method('build_scenarios')
     trace_route_method('spawn_parked_vehicles')
+
+    if batch_rpc_enabled:
+        import carla
+        from Bench2DriveZoo.feedback_pipeline.benchmark_batch_rpc_trace import BatchRpcTrace
+        batch_rpc_trace = BatchRpcTrace(benchmark_trace, trace_context)
+        batch_rpc_trace.install(carla)
 
     original_request_actor = CarlaDataProvider.request_new_actor
     def trace_request_actor(model, spawn_point, *args, **kwargs):
@@ -394,6 +505,11 @@ if benchmark_trace is not None:
                                                             provider_mutation_trace.current_call_id)
             provider_batch_fix_hashes = install_provider_batch_fix(CarlaDataProvider, carla, provider_batch_fix_trace)
         provider_mutation_trace.install(CarlaDataProvider)
+    if spawn_recipe_enabled:
+        from Bench2DriveZoo.feedback_pipeline.benchmark_spawn_recipe_trace import SpawnRecipeTrace
+        provider_call = provider_mutation_trace.current_call_id if provider_trace_enabled else lambda: None
+        spawn_recipe_trace = SpawnRecipeTrace(benchmark_trace, trace_context, provider_call)
+        spawn_recipe_trace.install(CarlaDataProvider, original_request_actor)
     if parked_trace_enabled:
         from Bench2DriveZoo.feedback_pipeline.benchmark_parked_trace import ParkedVehicleTrace
         parked_vehicle_trace = ParkedVehicleTrace(benchmark_trace, trace_context)

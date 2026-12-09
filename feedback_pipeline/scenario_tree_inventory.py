@@ -1,9 +1,14 @@
 """Bounded, observational ScenarioRunner behavior-tree inventory."""
 
 
-def observe_scenario_tree(world, root, *, max_nodes=1024):
+def observe_scenario_tree(world, root, *, max_nodes=1024, include_node_state=False):
     if type(max_nodes) is not int or max_nodes <= 0:
         raise ValueError('max_nodes must be a positive integer')
+    if type(include_node_state) is not bool:
+        raise ValueError('include_node_state must be a Boolean')
+    if include_node_state:
+        from .scenario_tree_state_observation import observe_node_state, observe_blocked_timeout_pair
+    state_nodes = []
     start = world.get_snapshot().frame
     result = {'schema': 'feedback-scenario-tree-inventory-v1', 'start_frame': start,
               'end_frame': None, 'same_frame': None, 'nodes': [], 'truncated': False,
@@ -30,9 +35,12 @@ def observe_scenario_tree(world, root, *, max_nodes=1024):
                 name = str(node.name)[:300]
                 status = str(getattr(node.status, 'name', node.status))[:100]
                 node_type = '{}.{}'.format(type(node).__module__, type(node).__qualname__)
-                result['nodes'].append({'path': list(path), 'name': name,
-                                        'type': node_type, 'status': status,
-                                        'child_count': len(children)})
+                entry = {'path': list(path), 'name': name, 'type': node_type,
+                         'status': status, 'child_count': len(children)}
+                if include_node_state:
+                    entry['state_observation'] = observe_node_state(node, node_type)
+                    state_nodes.append((list(path), node, node_type, status))
+                result['nodes'].append(entry)
                 available = max_nodes - len(result['nodes']) - len(pending)
                 if len(children) > max(0, available):
                     result['truncated'] = True
@@ -40,6 +48,9 @@ def observe_scenario_tree(world, root, *, max_nodes=1024):
                     pending.append((path + (index,), children[index]))
             except Exception as exc:
                 result['errors'].append('{}: {}: {}'.format(list(path), type(exc).__name__, str(exc)[:300]))
+    if include_node_state:
+        result['blocked_timeout_observation'] = observe_blocked_timeout_pair(state_nodes)
+        result['limitations'].append('controlled node observations do not establish benchmark restore support')
     end = world.get_snapshot().frame
     result['end_frame'] = end
     result['same_frame'] = start == end

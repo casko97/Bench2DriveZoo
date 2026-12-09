@@ -8,6 +8,12 @@ import time
 from .carla_windows import control_dict, plain
 
 
+WEATHER_FIELDS = ('cloudiness', 'precipitation', 'precipitation_deposits', 'wind_intensity',
+                  'sun_azimuth_angle', 'sun_altitude_angle', 'wetness', 'fog_distance',
+                  'fog_density', 'fog_falloff', 'scattering_intensity', 'mie_scattering_scale',
+                  'rayleigh_scattering_scale', 'dust_storm')
+
+
 def _vector(value):
     return [value.x, value.y, value.z]
 
@@ -82,6 +88,10 @@ class BenchmarkTrace:
     def observation(self, captured, command):
         self.emit('observation', **captured, policy_command=control_dict(command))
 
+    def submitted_control(self, world, policy_command, submitted_command):
+        self.emit('submitted_control', **self.context(world), policy_command=policy_command,
+                  submitted_command=control_dict(submitted_command))
+
     def frame(self, world, ego_id):
         snapshot = world.get_snapshot()
         if self.first_frame is None:
@@ -113,6 +123,8 @@ class BenchmarkTrace:
                     actors.append(row)
             except RuntimeError as exc:
                 failures.append({'id': actor.id, 'type': actor.type_id, 'reason': str(exc)})
+        weather = world.get_weather()
+        observed_weather = {name: float(getattr(weather, name)) for name in WEATHER_FIELDS}
         end = world.get_snapshot().frame
         current_actors = {actor['id']: actor for actor in actors}
         if self.previous_actors is not None:
@@ -126,4 +138,5 @@ class BenchmarkTrace:
         self.emit('frame', frame=snapshot.frame, offset=snapshot.frame-self.first_frame,
                   elapsed_seconds=snapshot.timestamp.elapsed_seconds,
                   relative_seconds=snapshot.timestamp.elapsed_seconds-self.first_time,
-                  end_frame=end, ego_id=ego_id, actors=actors, traffic_lights=lights, failures=failures)
+                  end_frame=end, ego_id=ego_id, actors=actors, traffic_lights=lights,
+                  weather=observed_weather, failures=failures)

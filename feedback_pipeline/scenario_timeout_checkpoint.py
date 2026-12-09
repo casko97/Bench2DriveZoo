@@ -45,7 +45,7 @@ def _board_value(board, key):
     return {'present': present, 'value': value}
 
 
-def capture_scenario_timeout(node, board):
+def capture_scenario_timeout(node, board, *, allow_consumed_switch=False):
     """Capture a running node at the caller's current GameTime boundary."""
     import py_trees
     from srunner.scenariomanager.timer import GameTime
@@ -59,7 +59,10 @@ def capture_scenario_timeout(node, board):
     if duration <= 0 or now < start or not isinstance(node._scenario_name, str) or not node._scenario_name:
         raise ValueError('invalid running ScenarioTimeout values')
     switch = _board_value(board, 'AC_SwitchActorBlockedTest')
-    if not switch['present'] or type(switch['value']) is not bool:
+    if type(allow_consumed_switch) is not bool:
+        raise ValueError('allow_consumed_switch must be Boolean')
+    if not switch['present'] or (type(switch['value']) is not bool and
+                                 not (allow_consumed_switch and switch['value'] is None)):
         raise ValueError('blocked-test switch must be a present Boolean')
     key = 'ScenarioTimeout_' + node._scenario_name
     return {'schema': SCHEMA, 'duration': duration, 'scenario_name': node._scenario_name,
@@ -67,7 +70,7 @@ def capture_scenario_timeout(node, board):
             'blackboard': {'AC_SwitchActorBlockedTest': switch, key: _board_value(board, key)}}
 
 
-def restore_scenario_timeout(node, board, snapshot):
+def restore_scenario_timeout(node, board, snapshot, *, allow_consumed_switch=False):
     """Rebase elapsed time on the caller's already initialized target GameTime."""
     import py_trees
     from srunner.scenariomanager.timer import GameTime
@@ -97,7 +100,10 @@ def restore_scenario_timeout(node, board, snapshot):
                 (item['value'] is not None and type(item['value']) is not bool) or
                 (not item['present'] and item['value'] is not None)):
             raise ValueError('invalid timeout blackboard value')
-    if not values[keys[0]]['present'] or type(values[keys[0]]['value']) is not bool:
+    if type(allow_consumed_switch) is not bool:
+        raise ValueError('allow_consumed_switch must be Boolean')
+    if not values[keys[0]]['present'] or (type(values[keys[0]]['value']) is not bool and
+            not (allow_consumed_switch and values[keys[0]]['value'] is None)):
         raise ValueError('blocked-test switch must be a present Boolean')
     # This experiment owns the global blackboard; preserve absence as well as value.
     for key in keys:

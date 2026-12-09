@@ -2,7 +2,7 @@ import hashlib
 import json
 from types import SimpleNamespace
 import numpy as np
-from feedback_pipeline.benchmark_trace import BenchmarkTrace
+from feedback_pipeline.benchmark_trace import BenchmarkTrace, WEATHER_FIELDS
 
 
 def vector(x=0, y=0, z=0):
@@ -30,7 +30,8 @@ def test_trace_captures_observations_actor_changes_and_light_state(tmp_path):
     snapshot = SimpleNamespace(frame=100, timestamp=SimpleNamespace(elapsed_seconds=5.0),
                                find=lambda actor_id: state(actor_id))
     actor_list = [ego, light]
-    world = SimpleNamespace(get_snapshot=lambda: snapshot, get_actors=lambda: actor_list)
+    world = SimpleNamespace(get_snapshot=lambda: snapshot, get_actors=lambda: actor_list,
+                            get_weather=lambda: SimpleNamespace(**{key: 0. for key in WEATHER_FIELDS}))
     image = np.zeros((2, 2, 4), dtype=np.uint8)
     captured = trace.observation_inputs(world, {'CAM_FRONT': (100, image), 'GPS': (100, np.array([1., 2., 3.]))})
     trace.observation(captured, control())
@@ -49,7 +50,25 @@ def test_trace_captures_observations_actor_changes_and_light_state(tmp_path):
     assert observation['sensors']['GPS']['value'] == [1., 2., 3.]
     first = next(row for row in rows if row['kind'] == 'frame')
     assert first['offset'] == 0 and first['traffic_lights'][0]['state'] == 'Green'
+    assert set(first['weather']) == set(WEATHER_FIELDS)
     assert first['actors'][0]['observed_control']['steer'] == .1
     changes = [(row['kind'], row['offset']) for row in rows if row['kind'].startswith('actor_')]
     assert changes == [('actor_first_observed', 1), ('actor_no_longer_observed', 2)]
     assert rows[-1]['kind'] == 'trace_complete' and rows[-1]['dropped'] == 0
+
+
+def test_trace_records_wrapper_returned_control_separately_from_policy(tmp_path):
+    path = tmp_path / 'trace.jsonl'
+    trace = BenchmarkTrace(path)
+    snapshot = SimpleNamespace(frame=42, timestamp=SimpleNamespace(elapsed_seconds=2.1))
+    world = SimpleNamespace(get_snapshot=lambda: snapshot)
+    policy = {'steer': .3, 'throttle': .5, 'brake': 0, 'gear': 1,
+              'reverse': False, 'hand_brake': False, 'manual_gear_shift': True}
+    submitted = control()
+    trace.submitted_control(world, policy, submitted)
+    trace.close()
+    row = json.loads(path.read_text().splitlines()[0])
+    assert row['kind'] == 'submitted_control' and row['frame'] == 42
+    assert row['policy_command']['manual_gear_shift'] is True
+    assert row['submitted_command']['manual_gear_shift'] is False
+    assert row['submitted_command']['steer'] == .1

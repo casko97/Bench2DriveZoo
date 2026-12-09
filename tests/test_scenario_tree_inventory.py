@@ -47,3 +47,66 @@ def test_frame_changes_are_reported():
             return []
     result = observe_scenario_tree(world, ChangingNode())
     assert (result['start_frame'], result['end_frame'], result['same_frame']) == (5, 6, False)
+
+
+def test_state_observation_is_opt_in_and_reports_each_node(monkeypatch):
+    from feedback_pipeline import scenario_tree_state_observation as observations
+    calls = []
+    def observe(node, node_type):
+        calls.append(node.name)
+        return {'status': 'observed', 'state': {'name': node.name}}
+    monkeypatch.setattr(observations, 'observe_node_state', observe)
+    root = node('root', [node('child')])
+    default = observe_scenario_tree(World(), root)
+    assert not calls
+    assert all('state_observation' not in entry for entry in default['nodes'])
+    result = observe_scenario_tree(World(), root, include_node_state=True)
+    assert calls == ['root', 'child']
+    assert [entry['state_observation']['state']['name'] for entry in result['nodes']] == calls
+    assert result['checkpoint_capture_allowed'] is False
+    with pytest.raises(ValueError):
+        observe_scenario_tree(World(), root, include_node_state=1)
+
+
+def test_unsupported_and_failed_node_observations_are_explicit(monkeypatch):
+    from feedback_pipeline import scenario_tree_state_observation as observations
+    from feedback_pipeline import drive_distance_checkpoint
+    assert observations.observe_node_state(node('other'), 'other.Type')['status'] == 'unsupported'
+    def fail(_):
+        raise ValueError('incompatible state')
+    monkeypatch.setattr(drive_distance_checkpoint, 'capture_drive_distance', fail)
+    type_name = drive_distance_checkpoint.SUPPORTED_TYPE
+    assert observations.observe_node_state(node('distance'), type_name) == {
+        'status': 'error', 'reason': 'ValueError: incompatible state'}
+    monkeypatch.setattr(drive_distance_checkpoint, 'capture_drive_distance', lambda _: {'bad': float('nan')})
+    assert observations.observe_node_state(node('distance'), type_name)['status'] == 'error'
+
+
+@pytest.mark.parametrize('storage, expected', [
+    ({}, {'present': False, 'value': None, 'value_type': 'NoneType'}),
+    ({'AC_SwitchActorBlockedTest': None}, {'present': True, 'value': None, 'value_type': 'NoneType'}),
+    ({'AC_SwitchActorBlockedTest': False}, {'present': True, 'value': False, 'value_type': 'bool'}),
+    ({'AC_SwitchActorBlockedTest': 'bad'}, {'present': True, 'value': None, 'value_type': 'str'}),
+])
+def test_timeout_error_reports_switch_presence_and_value(monkeypatch, storage, expected):
+    import sys
+    from feedback_pipeline import scenario_timeout_checkpoint as timeout
+    from feedback_pipeline import scenario_tree_state_observation as observations
+    board = SimpleNamespace(**storage)
+    monkeypatch.setitem(sys.modules, 'py_trees', SimpleNamespace(blackboard=SimpleNamespace(Blackboard=lambda: board)))
+    def fail(_node, _board):
+        raise ValueError('unsupported switch')
+    monkeypatch.setattr(timeout, 'capture_scenario_timeout', fail)
+    result = observations.observe_node_state(node('timeout'), timeout.SUPPORTED_TYPE)
+    assert result['status'] == 'error'
+    assert result['blocked_test_switch'] == expected
+
+
+def test_coupled_observation_rejects_ambiguous_pairs():
+    from feedback_pipeline.scenario_tree_state_observation import observe_blocked_timeout_pair
+    timeout = 'srunner.scenariomanager.scenarioatomics.atomic_behaviors.ScenarioTimeout'
+    blocked = 'srunner.scenariomanager.scenarioatomics.atomic_criteria.ActorBlockedTest'
+    entries = [([0], node('t'), timeout, 'RUNNING'), ([1], node('b'), blocked, 'RUNNING'),
+               ([2], node('other'), timeout, 'RUNNING')]
+    result = observe_blocked_timeout_pair(entries)
+    assert result['status'] == 'unsupported' and result['running_timeouts'] == 2

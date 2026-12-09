@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Compare source event camera inputs to a saved diagnostic replay candidate."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+import cv2
+import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
+from feedback_pipeline.replay_candidate_images import CAMERAS
+from feedback_pipeline.benchmark_trace_compare import read_trace
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--source-bundle', required=True, type=Path)
+parser.add_argument('--feedback-data', required=True, type=Path)
+parser.add_argument('--target-trace', required=True, type=Path)
+parser.add_argument('--candidate-images', required=True, type=Path)
+parser.add_argument('--output-dir', required=True, type=Path)
+args = parser.parse_args()
+bundle = json.loads(args.source_bundle.read_text())
+manifest = json.loads((args.candidate_images / 'manifest.json').read_text())
+if bundle.get('schema') != 'feedback-benchmark-event-source-v1' or manifest.get('schema') != 'feedback-replay-candidate-images-v1':
+    raise ValueError('unsupported source or replay image schema')
+source_frame, target_frame = bundle['candidate_frame'], manifest['target_frame']
+if manifest['source_frame'] != source_frame:
+    raise ValueError('candidate source frames differ')
+records, _, settings = read_trace(args.target_trace)
+if settings.get('control_replay_source_sha256') != bundle['trace_sha256']:
+    raise ValueError('replay source trace digest differs')
+markers = [r for r in records if r.get('kind') == 'replayed_control' and r.get('frame') == target_frame]
+observations = [r for r in records if r.get('kind') == 'observation' and r.get('frame') == target_frame]
+source_ticks = [t for t in bundle['ticks'] if t['frame'] == source_frame]
+if len(markers) != 1 or markers[0].get('source_frame') != source_frame or len(observations) != 1 or len(source_ticks) != 1:
+    raise ValueError('candidate trace records are missing or ambiguous')
+source_sensors, target_sensors = source_ticks[0]['observation']['sensors'], observations[0]['sensors']
+args.output_dir.mkdir(parents=True, exist_ok=False)
+report = {'source_frame': source_frame, 'target_frame': target_frame, 'cameras': {},
+          'scope': 'one actual camera input frame from source and fresh recorded-control replay; not checkpoint validation'}
+with ReadOnlyFeedbackStore(args.feedback_data) as store:
+    anchor = store.get(bundle['anchor_id'])
+    frame = store.get(anchor.frame_id)
+    if frame.frame_number != source_frame:
+        raise ValueError('feedback anchor frame differs')
+    for name in CAMERAS:
+        source_bytes = store.read_artifact(frame.artifacts[name])
+        item = manifest['cameras'][name]
+        if item['file'] != name + '.png':
+            raise ValueError('unexpected image filename')
+        target_bytes = (args.candidate_images / item['file']).read_bytes()
+        if hashlib.sha256(target_bytes).hexdigest() != item['png_sha256']:
+            raise ValueError('target PNG digest mismatch')
+        source = cv2.imdecode(np.frombuffer(source_bytes, np.uint8), cv2.IMREAD_UNCHANGED)
+        target = cv2.imdecode(np.frombuffer(target_bytes, np.uint8), cv2.IMREAD_UNCHANGED)
+        if source is None or target is None or source.shape != target.shape or source.dtype != target.dtype:
+            raise ValueError('decoded camera shape or type differs for {}'.format(name))
+        source_hash = hashlib.sha256(source.tobytes()).hexdigest()
+        target_hash = hashlib.sha256(target.tobytes()).hexdigest()
+        if (source_hash != source_sensors[name]['sha256'] or target_hash != target_sensors[name]['sha256'] or
+                target_hash != item['raw_sha256']):
+            raise ValueError('decoded camera bytes disagree with trace for {}'.format(name))
+        delta = np.abs(source.astype(np.int16)-target.astype(np.int16))
+        side = np.concatenate((source, target), axis=1)
+        ok, png = cv2.imencode('.png', side)
+        if not ok:
+            raise RuntimeError('side-by-side encoding failed')
+        output = name + '_source_replay.png'
+        (args.output_dir / output).write_bytes(png.tobytes())
+        report['cameras'][name] = {'shape': list(source.shape), 'source_sha256': source_hash,
+            'target_sha256': target_hash, 'mean_absolute_channel_difference': float(delta.mean()),
+            'mean_absolute_color_difference': float(delta[:, :, :3].mean()),
+            'color_channels': 'BGR; excludes alpha when present',
+            'max_channel_difference': int(delta.max()),
+            'fraction_pixels_with_any_difference': float(np.any(delta != 0, axis=2).mean()), 'side_by_side': output}
+with (args.output_dir / 'report.json').open('x', encoding='utf-8') as stream:
+    json.dump(report, stream, indent=2, allow_nan=False)
+    stream.write('\n')
+print(json.dumps({'source_frame': source_frame, 'target_frame': target_frame, 'cameras': len(report['cameras']),
+                  'output_dir': str(args.output_dir)}))

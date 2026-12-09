@@ -40,3 +40,34 @@ In the same run the writer saved two windows in 63.073 seconds total (55.028
 seconds for the longest save), and all 68 reported frame drops occurred while
 a save was active. This establishes that save-time pressure occurred in this
 run; it does not prove the cause of drops in earlier runs.
+
+Set `FEEDBACK_SCENARIO_NODE_STATE=1` along with the inventory to additionally
+observe selected running ScenarioTriggerer, DriveDistance and ScenarioTimeout
+nodes using the existing controlled-experiment serializers. Every node reports
+an `observed`, `unsupported` or `error` state observation; errors include the
+serializer's reason. These are source-guarded component observations, not a
+claim that the full benchmark tree can be restored. Serializers read the live
+blackboard and clock, and the worker remains unlocked. The observations add
+work to the tick and may affect scheduling or the rolling byte budget. Other
+nodes, including background activity, criteria, weather and lights, remain
+unsupported; a successful individual observation does not enable checkpoint
+capture or imply the sampled state is atomic.
+
+In a 2026-12-09 Town02 route 28048 run, the combined trace closed with zero
+trace errors and zero dropped trace records. The accepted outside-lanes window
+has 91 consecutive frames and verified artifact digests. Its candidate is
+1.15 seconds before the trigger and has 1.35 seconds of history and 3.15
+seconds of continuation. The 33-node inventory has matching frame bounds and
+no traversal errors: the controlled triggerer and DriveDistance observers
+accepted their nodes, the ScenarioTimeout observer rejected the blocked-test
+switch because it was not a present Boolean, and 30 nodes lack observers. The
+recorded error does not distinguish an absent switch from a `None` value. The
+local ActorBlockedTest consumes this switch by setting it to `None`, which is a
+plausible explanation but was not captured in that run. Subsequent timeout
+errors include a read-only switch diagnostic to distinguish those cases.
+The window recorder dropped 59 frames during the run, all during its 59-second
+save; the saved event window itself is consecutive. Outputs, trace and audit
+are in `outputs/feedback_closed_loop/scenario_node_state_28048_20261209/`
+under the main workspace. These observations do not make the trace complete:
+only instrumented mutation paths are covered and no fresh-process replay was
+performed.

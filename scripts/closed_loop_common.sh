@@ -12,7 +12,13 @@
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
 #   FEEDBACK_DETERMINISM_TRACE (default 0), FEEDBACK_PROVIDER_MUTATION_TRACE (default 1 when tracing),
+#   FEEDBACK_CONTROL_REPLAY_TRACE (optional closed source trace; diagnostic only),
+#   FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME (optional last source frame),
+#   FEEDBACK_CONTROL_REPLAY_CAMERA_FRAME (optional diagnostic source frame),
+#   FEEDBACK_CONTROL_REPLAY_TREE_FRAME (optional diagnostic source frame),
 #   FEEDBACK_PROVIDER_BATCH_FIX (default 0; requires both tracing modes),
+#   FEEDBACK_SPAWN_RECIPE_TRACE (default 0; requires determinism tracing),
+#   FEEDBACK_BATCH_RPC_TRACE (default 0; requires determinism tracing),
 #   FEEDBACK_BACKGROUND_MUTATION_TRACE (default 0), FEEDBACK_BACKGROUND_RPC_TRACE (default 0),
 #   FEEDBACK_BACKGROUND_TM_TRACE (default 0),
 #   FEEDBACK_BACKGROUND_SPEED_TRACE (default 0),
@@ -20,6 +26,8 @@
 #   FEEDBACK_CHECKPOINT_PREFLIGHT (default 0), CARLA_CHECKPOINT_CAPABILITY_PATH (optional),
 #   FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT (default 0),
 #   FEEDBACK_ALIGN_PREFLIGHT_ANCHOR (default 0; requires rolling preflight),
+#   FEEDBACK_SCENARIO_TREE_INVENTORY (default 0; requires rolling preflight),
+#   FEEDBACK_SCENARIO_NODE_STATE (default 0; requires scenario tree inventory),
 #   FEEDBACK_PREFLIGHT_INTERVAL_FRAMES (default 20), FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS (default 1),
 #   FEEDBACK_ROUND_ID (default: launch run ID),
 #   FEEDBACK_RANDOM_SEED (optional seed for Python, NumPy, PyTorch and hashing),
@@ -40,6 +48,44 @@ if [[ -n "${B2D_EVALUATOR_TIMEOUT_SECONDS:-}" ]] &&
     printf '%s\n' 'B2D_EVALUATOR_TIMEOUT_SECONDS must be a positive number.' >&2; exit 2
 fi
 if [[ "${launcher_mode}" == feedback ]]; then
+    if [[ -n "${FEEDBACK_CONTROL_REPLAY_TRACE:-}" ]]; then
+        if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 || "${FEEDBACK_TRIGGERS:-1}" != 1 ||
+              "${FEEDBACK_CAPTURE_WINDOWS:-1}" != 0 ]]; then
+            printf '%s\n' 'Control replay requires determinism tracing, triggers and disabled event-window capture.' >&2; exit 2
+        fi
+        if [[ ! -f "${FEEDBACK_CONTROL_REPLAY_TRACE}" ]]; then
+            printf '%s\n' 'Control replay source trace does not exist.' >&2; exit 2
+        fi
+        if [[ -n "${FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME:-}" ]] && ! [[ "${FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME}" =~ ^[0-9]+$ ]]; then
+            printf '%s\n' 'FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME must be a non-negative integer.' >&2; exit 2
+        fi
+    elif [[ -n "${FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME:-}" ]]; then
+        printf '%s\n' 'Control replay last frame requires a source trace.' >&2; exit 2
+    fi
+    if [[ -n "${FEEDBACK_CONTROL_REPLAY_CAMERA_FRAME:-}" ]] &&
+       { [[ -z "${FEEDBACK_CONTROL_REPLAY_TRACE:-}" ]] || ! [[ "${FEEDBACK_CONTROL_REPLAY_CAMERA_FRAME}" =~ ^[0-9]+$ ]]; }; then
+        printf '%s\n' 'Replay camera frame requires a source trace and a non-negative integer.' >&2; exit 2
+    fi
+    if [[ -n "${FEEDBACK_CONTROL_REPLAY_TREE_FRAME:-}" ]] &&
+       { [[ -z "${FEEDBACK_CONTROL_REPLAY_TRACE:-}" ]] || ! [[ "${FEEDBACK_CONTROL_REPLAY_TREE_FRAME}" =~ ^[0-9]+$ ]]; }; then
+        printf '%s\n' 'Replay tree frame requires a source trace and a non-negative integer.' >&2; exit 2
+    fi
+    case "${FEEDBACK_BATCH_RPC_TRACE:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 ]]; then
+                printf '%s\n' 'Batch RPC tracing requires determinism tracing.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_BATCH_RPC_TRACE must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_SPAWN_RECIPE_TRACE:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 ]]; then
+                printf '%s\n' 'Spawn recipe tracing requires determinism tracing.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_SPAWN_RECIPE_TRACE must be 0 or 1.' >&2; exit 2 ;;
+    esac
     case "${FEEDBACK_PROVIDER_BATCH_FIX:-0}" in
         0) ;;
         1)
@@ -99,6 +145,22 @@ if [[ "${launcher_mode}" == feedback ]]; then
                 printf '%s\n' 'Preflight anchor alignment requires rolling preflight.' >&2; exit 2
             fi ;;
         *) printf '%s\n' 'FEEDBACK_ALIGN_PREFLIGHT_ANCHOR must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_SCENARIO_TREE_INVENTORY:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}" != 1 ]]; then
+                printf '%s\n' 'Scenario tree inventory requires rolling preflight.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_SCENARIO_TREE_INVENTORY must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_SCENARIO_NODE_STATE:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_SCENARIO_TREE_INVENTORY:-0}" != 1 ]]; then
+                printf '%s\n' 'Scenario node state observation requires scenario tree inventory.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_SCENARIO_NODE_STATE must be 0 or 1.' >&2; exit 2 ;;
     esac
     case "${FEEDBACK_CAPTURE_CHECKPOINTS:-0}" in
         0) ;;

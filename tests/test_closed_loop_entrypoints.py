@@ -134,3 +134,58 @@ def test_provider_batch_fix_rejects_invalid_modes_before_launch(overrides, messa
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     assert result.returncode == 2
     assert message in result.stderr
+
+
+@pytest.mark.parametrize('overrides, message', [
+    ({'FEEDBACK_SCENARIO_TREE_INVENTORY': 'bad'}, 'FEEDBACK_SCENARIO_TREE_INVENTORY must be 0 or 1'),
+    ({'FEEDBACK_SCENARIO_TREE_INVENTORY': '1'}, 'Scenario tree inventory requires rolling preflight'),
+    ({'FEEDBACK_SCENARIO_NODE_STATE': 'bad'}, 'FEEDBACK_SCENARIO_NODE_STATE must be 0 or 1'),
+    ({'FEEDBACK_SCENARIO_NODE_STATE': '1'}, 'Scenario node state observation requires scenario tree inventory'),
+])
+def test_scenario_observation_modes_validate_before_launch(overrides, message):
+    env = dict(os.environ, **overrides)
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('overrides, message', [
+    ({'FEEDBACK_SPAWN_RECIPE_TRACE': 'bad'}, 'FEEDBACK_SPAWN_RECIPE_TRACE must be 0 or 1'),
+    ({'FEEDBACK_SPAWN_RECIPE_TRACE': '1', 'FEEDBACK_DETERMINISM_TRACE': '0'}, 'requires determinism tracing'),
+])
+def test_spawn_recipe_mode_is_validated_before_launch(overrides, message):
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, **overrides))
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('overrides, message', [
+    ({'FEEDBACK_BATCH_RPC_TRACE': 'bad'}, 'FEEDBACK_BATCH_RPC_TRACE must be 0 or 1'),
+    ({'FEEDBACK_BATCH_RPC_TRACE': '1', 'FEEDBACK_DETERMINISM_TRACE': '0'}, 'requires determinism tracing'),
+])
+def test_batch_rpc_mode_is_validated_before_launch(overrides, message):
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, **overrides))
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('overrides, message', [
+    ({'FEEDBACK_CONTROL_REPLAY_TRACE': '/missing/source'}, 'requires determinism tracing'),
+    ({'FEEDBACK_CONTROL_REPLAY_TRACE': '/missing/source', 'FEEDBACK_DETERMINISM_TRACE': '1',
+      'FEEDBACK_CAPTURE_WINDOWS': '0'}, 'source trace does not exist'),
+    ({'FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME': '10'}, 'last frame requires a source trace'),
+])
+def test_control_replay_modes_validate_before_launch(overrides, message):
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, **overrides))
+    assert result.returncode == 2 and message in result.stderr
+
+
+def test_replay_tree_capture_requires_source_before_launch():
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, FEEDBACK_CONTROL_REPLAY_TREE_FRAME='42'))
+    assert result.returncode == 2 and 'Replay tree frame requires a source trace' in result.stderr
