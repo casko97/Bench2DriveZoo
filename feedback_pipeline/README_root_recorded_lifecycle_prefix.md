@@ -54,6 +54,15 @@ The headless run `outputs/feedback_closed_loop/root_pdm_rollout_20261209/` compl
 
 For footage, capture a new source bundle with `--record-policy-route --record-navigation --record-cameras`, and reconstruct it with those sensor flags plus the PDM options above. `scripts/render_controlled_root_pdm_comparison.py` aligns the source and PDM camera windows using the bundle, frame manifests and reports. In `outputs/feedback_closed_loop/root_pdm_camera_rollout_20261209/`, `source_vs_pdm_verified.mp4` shows one second before the selected boundary and three seconds afterward: scripted source on the left, reconstructed prefix followed by PDM-Lite on the right. The synthetic source-only callback is marked at 2.2 seconds. It contains actual CARLA camera footage, but reported frame IDs are not independently validated capture-time associations. It does not contain a VAD rollout, a real Bench2Drive event or a training-ready preference pair.
 
+`scripts/export_controlled_root_pdm_pair.py` audits that controlled source and PDM rollout against their shared bundle, reports, navigation recordings and camera manifests. It checks the boundary, frame sequence, policy decisions against their IMU inputs, requested versus observed controls, aligned source positions and camera image digests. It packages the pre-boundary images and aligned post-boundary states, controls, navigation, route and content-addressed PNGs in a new directory. Its manifest explicitly marks the result ineligible for training: it contains no preference judgment, only two cameras, a synthetic trigger and a scripted source. The old bundle did not save source continuation controls, so those entries are `null` rather than inferred.
+
+For `outputs/feedback_closed_loop/root_pdm_paired_evidence_audited_20261209/`, the export contains 21 history frames, 60 paired ticks and 324 verified image artifacts. The source control is present for the 29 ticks retained in the recorded prefix and absent for the remaining 31 continuation ticks. The package is a controlled evidence artifact, not an open-loop dataset export or a preference label.
+
+```sh
+python scripts/export_controlled_root_pdm_pair.py --bundle /path/to/controlled_root_reconstruction_bundle.json \
+  --source /path/to/source-run --pdm /path/to/pdm-run --output-dir /path/to/new-pair
+```
+
 Camera frame IDs remain CARLA-reported associations; this experiment does not independently verify capture-time alignment or reconstruct sensor internals. It remains a controlled scenario with a synthetic trigger, recorded ego controls and no VAD/PDM rollout.
 
 Run the separate-process check with the same local dependencies and a dedicated checkpoint-enabled server:

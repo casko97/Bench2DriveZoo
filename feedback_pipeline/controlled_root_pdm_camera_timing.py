@@ -22,6 +22,9 @@ def pdm_comparison_timing(bundle, source_report, pdm_report, source_manifest, pd
             source_report.get('trigger_selected_tick') != selected_tick or pdm_report.get('selected_tick') != selected_tick or
             type(pdm_report.get('selected_target_frame')) is not int):
         raise ValueError('camera inputs do not match the controlled PDM rollout')
+    if plan.get('configs') is not None and (source_manifest.get('camera_configurations') != plan['configs'] or
+                                            pdm_manifest.get('camera_configurations') != plan['configs']):
+        raise ValueError('camera configurations differ from the controlled bundle')
     boundary = selected_tick - plan['first_capture_tick']
     trigger = boundary + payload['trigger_frame'] - candidate['frame']
     count = boundary + 1 + ticks

@@ -44,3 +44,12 @@ def test_pdm_video_rejects_mismatched_inputs(bad):
         reconstructed['frames'].pop()
     with pytest.raises(ValueError):
         pdm_comparison_timing(bundle, source, pdm, original, reconstructed)
+
+
+def test_pdm_video_rejects_camera_configuration_mismatch():
+    bundle, source, pdm, original, reconstructed = fixture()
+    bundle['payload']['camera_plan']['configs'] = {'front': {'width': 640}}
+    original['camera_configurations'] = {'front': {'width': 640}}
+    reconstructed['camera_configurations'] = {'front': {'width': 320}}
+    with pytest.raises(ValueError, match='configurations'):
+        pdm_comparison_timing(bundle, source, pdm, original, reconstructed)
