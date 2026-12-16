@@ -27,3 +27,19 @@ def test_rejects_unsynchronized_and_missing_capture(tmp_path):
         capture.capture(100, 25, data)
     with pytest.raises(RuntimeError, match='not reached'):
         capture.close()
+
+
+def test_candidate_lidar_is_copied_and_synchronized(tmp_path):
+    from feedback_pipeline.lidar_capture import decode_lidar_points
+    capture = ReplayCandidateImages(tmp_path / 'images', 100)
+    data = {name: (25, np.zeros((1, 1, 4), dtype=np.uint8)) for name in CAMERAS}
+    points = np.array([[1., 2., 3., .5]], dtype=np.float32)
+    data['LIDAR_TOP'] = (24, points)
+    with pytest.raises(ValueError, match='LiDAR is unsynchronized'):
+        capture.capture(100, 25, data)
+    data['LIDAR_TOP'] = (25, points)
+    capture.capture(100, 25, data)
+    points[:] = 0
+    result = capture.close()
+    decoded = decode_lidar_points((capture.path / result['lidar']['file']).read_bytes())
+    assert decoded.tolist() == [[1., 2., 3., .5]]

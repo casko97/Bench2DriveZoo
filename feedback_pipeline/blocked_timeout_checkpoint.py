@@ -7,7 +7,7 @@ import hashlib
 import inspect
 import math
 
-from .scenario_timeout_checkpoint import capture_scenario_timeout, restore_scenario_timeout
+from .scenario_timeout_checkpoint import capture_scenario_timeout, restore_scenario_timeout, _board_value
 
 SCHEMA = 'feedback-blocked-timeout-controlled-v1'
 HASHES = {'update': 'cb6f002f65c8286c0f568df4cead880aa7689ca773e250447f2d22414a53d852',
@@ -53,6 +53,33 @@ def _check_node(node, expected_status):
             'terminate_on_failure': node._terminate_on_failure}
 
 
+def _observe_timer(previous, now):
+    if previous is None:
+        return {'kind': 'none'}
+    previous = _number(previous, 'last valid time')
+    if previous == 0:
+        return {'kind': 'zero'}  # The benchmark tests this value for truthiness.
+    if previous < 0 or previous > now:
+        raise ValueError('invalid blocked-test last valid time')
+    return {'kind': 'elapsed', 'seconds': now - previous}
+
+
+def observe_running_blocked_test(blocked, board):
+    """Observe one running criterion without asserting timeout or actor restoration."""
+    import py_trees
+    from srunner.scenariomanager.timer import GameTime
+    if type(board) is not py_trees.blackboard.Blackboard:
+        raise ValueError('unsupported blackboard type')
+    config = _check_node(blocked, py_trees.common.Status.RUNNING)
+    actor_id = getattr(blocked.actor, 'id', None)
+    if type(actor_id) is not int or actor_id < 0:
+        raise ValueError('invalid blocked-test actor id')
+    now = _number(GameTime.get_time(), 'game time')
+    return {'configuration': config, 'active': blocked._active, 'actor_id': actor_id,
+            'last_valid_time': _observe_timer(blocked._time_last_valid_state, now),
+            'blocked_test_switch': _board_value(board, 'AC_SwitchActorBlockedTest')}
+
+
 def capture_blocked_timeout(timeout, blocked, board):
     import py_trees
     from srunner.scenariomanager.timer import GameTime
@@ -61,17 +88,7 @@ def capture_blocked_timeout(timeout, blocked, board):
     if timeout_state['blackboard']['AC_SwitchActorBlockedTest'] != {'present': True, 'value': None}:
         raise ValueError('blocked-test switch must have been consumed')
     now = _number(GameTime.get_time(), 'game time')
-    previous = blocked._time_last_valid_state
-    if previous is None:
-        timer = {'kind': 'none'}
-    else:
-        previous = _number(previous, 'last valid time')
-        if previous == 0:
-            timer = {'kind': 'zero'}  # The benchmark tests this value for truthiness.
-        elif previous < 0 or previous > now:
-            raise ValueError('invalid blocked-test last valid time')
-        else:
-            timer = {'kind': 'elapsed', 'seconds': now - previous}
+    timer = _observe_timer(blocked._time_last_valid_state, now)
     return {'schema': SCHEMA, 'timeout': timeout_state, 'blocked': {
         'configuration': config, 'active': blocked._active, 'last_valid_time': timer}}
 

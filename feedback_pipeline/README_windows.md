@@ -57,11 +57,91 @@ FEEDBACK_WINDOW_CONFIG=/path/to/my-window-config.json \
 
 Relative config paths are resolved from the launcher's invocation directory. Set `FEEDBACK_CAPTURE_WINDOWS=0` to disable recording, or `FEEDBACK_ROUND_ID` to specify the shared round ID; otherwise the launch run ID is used.
 
+## Opt-in reconstruction source profile
+
+`scripts/run_feedback_event_collection.sh` selects
+[`window_config_event_pair.json`](window_config_event_pair.json) and enables
+the observations used by the real-event experiments: six VAD cameras and
+the overhead view, LiDAR, navigation, actor state, sensor headers, the
+benchmark trace, selected actor and Traffic Manager call observations,
+scenario-tree node observations, and rolling preflight anchor selection. It also opts into exporting verified
+event-source bundles after the run. The profile uses a 3.5-second history,
+two seconds after the trigger, a 1,536 MiB compressed-window budget, a
+90-second writer backpressure timeout, and a 120 m three-dimensional actor
+radius. It defaults to a one-second pre-trigger lookback and seed zero;
+existing environment overrides remain available. For example, with the
+matching local CARLA build and Python environment configured:
+
+```bash
+FEEDBACK_STOP_AFTER_COMPLETE_WINDOW=1 \
+  ./scripts/run_feedback_event_collection.sh --routes /path/to/route.xml
+```
+
+The 3.5-second history provides margin for the default one-second lookback,
+the 20-frame preflight sampling cadence, and preceding LiDAR half-sweeps.
+Anchor alignment extends a window
+when needed, subject to the rolling buffer and frame availability. A 120 m
+three-dimensional selection does not guarantee complete actor coverage within
+every horizontal radius; audit each event against its source trace. The
+instrumentation and backpressure can affect wall-clock scenario scheduling.
+The exported source bundles still have `replayable: false`: this profile
+does not capture a complete simulator checkpoint, restore ScenarioRunner,
+run PDM, or approve training data. Unsupported events need to be rejected by
+the downstream reconstruction checks.
+
+Each automatic export manifest also reports `diagnostic_reconstruction_inputs`.
+It checks the necessary -22 through +60 source frames, sampled camera and
+navigation availability, LiDAR and sensor-header alignment, observed
+actor-mutation support, dynamic actor coverage and source scenario inventory.
+Collision events also require a supported collision-criterion state.
+An `eligible_for_diagnostic_probe` result only means
+those input checks passed; the diagnostic probe must still reject unsupported
+scenario and simulator state. An event can be exported successfully while its
+diagnostic inputs are `ineligible`; the report gives the reasons.
+
+For an eligible event, `scripts/run_event_recorded_replay.py` can run the next
+diagnostic step using the exported bundle, the source trace and feedback
+store, and the original single-route XML. It rechecks the bundle and its
+artifacts, carries forward the recorded seeds and trace options, and audits
+the replayed controls and dense route afterward. Use `--dry-run` to validate
+the inputs before launching CARLA. A completed replay is still a full
+benchmark rerun, not a restored checkpoint or accepted counterfactual.
+
+```bash
+python scripts/run_event_recorded_replay.py \
+  --bundle /path/to/event_sources/event.json \
+  --trace /path/to/determinism_trace.jsonl \
+  --feedback-data /path/to/feedback_data \
+  --route /path/to/single-route.xml \
+  --output-dir /path/to/new-replay-directory --dry-run
+```
+
+Remove `--dry-run` to launch the replay. The route ID and town are checked
+before launch; its dense route, replay settings and controls, and observed
+candidate scenario fields are checked after the run. When the overhead view
+was recorded, the launcher also saves side-by-side candidate camera images
+and reports pixel differences without treating small differences as an
+automatic failure. Actor and scenario results need independent acceptance
+checks.
+
 ## Output and limitations
 
 Each run saves records to `feedback_data/feedback.sqlite3` and camera PNGs to `feedback_data/blobs/` inside the run directory. Records include the round and checkpoint identity, scenario, trigger, window, frames, and a candidate pre-trigger anchor. Camera PNGs preserve the original four CARLA image channels. The anchor is the captured pre-trigger frame closest to the midpoint of the requested pre-trigger interval; it is not yet verified for replay.
 
 The background writer drops frames when its queue is full or admitting a frame would exceed the raw pixel byte limit. The limit includes queued frames and the frame being encoded. Its accounting uses each array’s `nbytes`; it is not a whole-process memory limit and does not include the producer’s current copies, encoding temporaries, Python metadata, CARLA sensor queues, or the server. `max_buffer_mib` separately bounds compressed image bytes and checkpoint recipes held by rolling and pending windows. A window is marked `failed` if its coverage is insufficient, simulation frames or selected sensor data are missing, or selected sensors are out of sync. Failed windows remain inspectable. Drop counts are reported at shutdown and included in window metadata, including `raw_budget_dropped_frames` for drops caused by the byte limit, `raw_budget_bytes`, and the peak admitted `peak_raw_bytes` observed by the time the window is persisted. Pending windows are flushed on graceful shutdown; a crash or forced stop can leave a partial run.
+
+When diagnostic preflight alignment is enabled, the assembler extends the
+trigger-relative window as needed to include one second before and three
+seconds after the selected candidate. The original trigger-relative durations
+remain minimums. This can increase memory use and delay persistence. It only
+uses frames still available in the bounded buffer; insufficient history,
+missing frames or the memory limit still fail the appropriate window or anchor.
+It does not turn the candidate into a simulator checkpoint.
+
+When a pending window and its reports compete with older rolling-only frames
+for this budget, the recorder evicts the oldest unneeded rolling frames first.
+This can reduce the history available to a later trigger; windows that cannot
+fit within the limit are still marked failed.
 
 For synchronous collection where consecutive frames matter, setting
 `writer_backpressure_timeout_seconds` opts into waiting for the writer instead
@@ -83,6 +163,13 @@ budget drops, despite its saved event window being consecutive. Those
 cumulative counts do not establish when the drops occurred.
 Shutdown logging now also reports save durations and the number of frames
 dropped while a save was active, allowing later runs to test that hypothesis.
+
+`scripts/probe_real_payload_backpressure.py` provides a controlled stress test
+using seven cameras and LiDAR read from a recorded window. It feeds 14 frames,
+generates two artificial events and adds three seconds to each persistence call;
+its output is diagnostic, not a simulator run. One test produced two complete
+five-frame windows, zero drops and 14.3 seconds of cumulative backpressure
+waiting. This does not establish that a live scenario tolerates those waits.
 
 Collision events may be processed later than their benchmark frame; windows match the recorded frame, not callback time. The launcher stops at the first accepted collision by default, which can prevent post-trigger capture. Set `SUSTAINED_COLLISION_FRAMES=0` to disable that early stop, subject to other benchmark termination conditions.
 

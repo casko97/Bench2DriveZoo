@@ -2,7 +2,8 @@
 
 Input rows use BenchmarkTrace's frame and observation schema. Actor and light
 IDs are episode-local and must be explicitly mapped by the caller. Sensor
-hashes compare exact raw inputs; scenario reconstruction is a separate gate.
+hashes compare exact raw inputs unless verified camera pixels and explicit
+tolerances are provided; scenario reconstruction is a separate gate.
 """
 import math
 
@@ -60,7 +61,8 @@ def _same_structure(a, b):
 
 
 def compare_common_start(source, target, source_observation, target_observation, actor_mapping, light_mapping,
-                         *, radius_m=60.0, tolerances=None, scenario_state_validated=False):
+                         *, radius_m=60.0, tolerances=None, scenario_state_validated=False,
+                         camera_images=None, camera_mean_limit=None, camera_tile_limit=None):
     """Reject missing, ambiguous or mismatched evidence; never infer actor identity."""
     limits = dict(DEFAULT_TOLERANCES if tolerances is None else tolerances)
     if set(limits) != set(DEFAULT_TOLERANCES) or any(isinstance(v, bool) or
@@ -70,7 +72,17 @@ def compare_common_start(source, target, source_observation, target_observation,
         raise ValueError('radius_m must be positive and finite')
     if type(scenario_state_validated) is not bool:
         raise ValueError('scenario state validation must be Boolean')
+    pixel_mode = camera_images is not None
+    if pixel_mode:
+        if not isinstance(camera_images, dict) or set(camera_images) != set(CAMERAS):
+            raise ValueError('camera images must contain all six cameras')
+        for value in (camera_mean_limit, camera_tile_limit):
+            if type(value) not in (float, int) or not math.isfinite(value) or not 0 <= value <= 255:
+                raise ValueError('pixel comparison needs finite limits in [0, 255]')
+    elif camera_mean_limit is not None or camera_tile_limit is not None:
+        raise ValueError('camera limits require images')
     errors, actor_results, sensor_results = [], [], {}
+    camera_details = {}
     a, b = _index(source.get('actors'), 'source actors'), _index(target.get('actors'), 'target actors')
     if not isinstance(source.get('failures'), list) or not isinstance(target.get('failures'), list) or source['failures'] or target['failures']:
         errors.append('world observation reported or omitted actor read failures')
@@ -173,10 +185,20 @@ def compare_common_start(source, target, source_observation, target_observation,
         if match and name in CAMERAS:
             digest = left.get('sha256')
             shape, dtype = left.get('shape'), left.get('dtype')
+            other_digest = right.get('sha256')
             match = (isinstance(digest, str) and len(digest) == 64 and
-                     all(c in '0123456789abcdef' for c in digest) and digest == right.get('sha256') and
+                     all(c in '0123456789abcdef' for c in digest) and
+                     isinstance(other_digest, str) and len(other_digest) == 64 and
+                     all(c in '0123456789abcdef' for c in other_digest) and
                      isinstance(shape, list) and bool(shape) and all(type(v) is int and v > 0 for v in shape) and
                      shape == right.get('shape') and isinstance(dtype, str) and bool(dtype) and dtype == right.get('dtype'))
+            if match and pixel_mode:
+                from .common_start_camera_pixels import compare_camera_pixels
+                camera_details[name] = compare_camera_pixels(camera_images[name], left, right,
+                    camera_mean_limit, camera_tile_limit)
+                match = camera_details[name]['within_limits']
+            elif match:
+                match = digest == other_digest
         elif match:
             try:
                 if not _same_structure(left['value'], right['value']):
@@ -193,8 +215,10 @@ def compare_common_start(source, target, source_observation, target_observation,
         errors.append('scenario state has not been validated')
     return {'status': 'rejected' if errors else 'accepted', 'reasons': errors,
             'radius_m': radius_m, 'tolerances': limits, 'actors': actor_results, 'traffic_lights': light_results,
-            'sensors': sensor_results, 'ego_control_matches': controls_match, 'weather_matches': weather_match,
+            'sensors': sensor_results, 'camera_pixel_comparison': camera_details if pixel_mode else None,
+            'ego_control_matches': controls_match, 'weather_matches': weather_match,
             'scenario_state_validated': scenario_state_validated,
-            'limitations': ['camera hashes require exact raw image equality',
+            'limitations': [('pixel thresholds are caller-selected and do not prove semantic or policy equivalence' if pixel_mode
+                             else 'camera hashes require exact raw image equality'),
                 'actor and light mappings and scenario validation are supplied by the caller',
                 'comparison of observed fields does not prove hidden simulator state']}

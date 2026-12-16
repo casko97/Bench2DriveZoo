@@ -98,6 +98,19 @@ def test_capture_records_sensor_measurement_metadata_when_requested(tmp_path):
     assert row == {'timestamp': .25, 'location': [1., 2., 3.], 'rotation': [0., 4., 0.]}
 
 
+def test_arrival_timing_does_not_make_identical_duplicates_conflict(tmp_path):
+    world = World()
+    cap = ControlledCameraCapture(world, object(), fake_carla(), tmp_path / 'recording',
+                                  capture_metadata=True, capture_arrival_time=True)
+    world.emit(5)
+    cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix')
+    world.emit(5)
+    manifest = cap.finish(post_sequence_flush_ticks=3)
+    assert manifest['frames'][0]['images']['front']['measurement_metadata']['arrival_monotonic_ns'] > 0
+    assert manifest['identical_duplicate_callbacks']['front'] == 1
+    assert manifest['post_sequence_flush_ticks'] == 3
+
+
 def test_custom_camera_capture_waits_for_writes(tmp_path):
     world = World()
     cap = ControlledCameraCapture(world, object(), fake_carla(), tmp_path / 'recording',
@@ -106,6 +119,18 @@ def test_custom_camera_capture_waits_for_writes(tmp_path):
     cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix')
     assert all(5 in cap.saved[name] for name in cap.names)
     cap.finish()
+
+
+def test_deferred_capture_waits_for_late_callbacks_at_finish(tmp_path):
+    world = World()
+    cap = ControlledCameraCapture(world, object(), fake_carla(), tmp_path / 'recording',
+                                  camera_configs=default_camera_configs())
+    cap.observe(SimpleNamespace(frame=5, timestamp=SimpleNamespace(elapsed_seconds=.25)), 'prefix',
+                wait_for_frame=False)
+    world.emit(5)
+    cap.wait_received(5)
+    result = cap.finish()
+    assert result['frames'][0]['frame'] == 5
 
 
 def test_custom_rig_records_its_own_names_and_dimensions(tmp_path):

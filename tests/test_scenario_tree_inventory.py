@@ -49,6 +49,21 @@ def test_frame_changes_are_reported():
     assert (result['start_frame'], result['end_frame'], result['same_frame']) == (5, 6, False)
 
 
+def test_scenario_clock_is_reported_or_explicitly_unavailable(monkeypatch):
+    import sys
+    from types import ModuleType
+    for name in ('srunner', 'srunner.scenariomanager', 'srunner.scenariomanager.timer'):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    timer = sys.modules['srunner.scenariomanager.timer']
+    timer.GameTime = SimpleNamespace(get_time=lambda: 12.5)
+    result = observe_scenario_tree(World(), node('root'), include_node_state=True)
+    assert result['scenario_game_time'] == {'status': 'observed', 'seconds': 12.5}
+    timer.GameTime = SimpleNamespace(get_time=lambda: float('nan'))
+    result = observe_scenario_tree(World(), node('root'), include_node_state=True)
+    assert result['scenario_game_time']['status'] == 'unavailable'
+    assert 'invalid ScenarioRunner game time' in result['scenario_game_time']['reason']
+
+
 def test_state_observation_is_opt_in_and_reports_each_node(monkeypatch):
     from feedback_pipeline import scenario_tree_state_observation as observations
     calls = []
@@ -93,8 +108,10 @@ def test_timeout_error_reports_switch_presence_and_value(monkeypatch, storage, e
     from feedback_pipeline import scenario_timeout_checkpoint as timeout
     from feedback_pipeline import scenario_tree_state_observation as observations
     board = SimpleNamespace(**storage)
-    monkeypatch.setitem(sys.modules, 'py_trees', SimpleNamespace(blackboard=SimpleNamespace(Blackboard=lambda: board)))
-    def fail(_node, _board):
+    monkeypatch.setitem(sys.modules, 'py_trees', SimpleNamespace(
+        blackboard=SimpleNamespace(Blackboard=lambda: board),
+        common=SimpleNamespace(Status=SimpleNamespace(INVALID=object()))))
+    def fail(_node, _board, **_kwargs):
         raise ValueError('unsupported switch')
     monkeypatch.setattr(timeout, 'capture_scenario_timeout', fail)
     result = observations.observe_node_state(node('timeout'), timeout.SUPPORTED_TYPE)

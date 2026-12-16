@@ -34,7 +34,7 @@ def main():
         trigger = store.get(anchor.trigger_id)
         if trigger.trigger_type != 'collision' and not args.preflight_candidate:
             raise ValueError('expected a collision trigger')
-        if args.preflight_candidate and trigger.trigger_type not in ('collision', 'outside_route_lanes_infraction'):
+        if args.preflight_candidate and trigger.trigger_type not in ('collision', 'outside_route_lanes_infraction', 'stuck'):
             raise ValueError('expected a collision or lane trigger')
         matches = [store.get(key) for key in store.list_ids('event_window')]
         matches = [window for window in matches if window.trigger_id == trigger.id]

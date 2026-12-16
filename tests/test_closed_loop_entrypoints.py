@@ -11,6 +11,85 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize('value,collision,message', [
+    ('bad', '0', 'FEEDBACK_STOP_AFTER_COMPLETE_WINDOW must be 0 or 1'),
+    ('1', '1', 'Stopping after a complete window requires triggers'),
+])
+def test_stop_after_window_option_requires_safe_configuration(value, collision, message):
+    result = subprocess.run([str(ROOT / 'scripts/run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, FEEDBACK_STOP_AFTER_COMPLETE_WINDOW=value,
+                                     SUSTAINED_COLLISION_FRAMES=collision))
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('value,trace,message', [
+    ('bad', '0', 'FEEDBACK_ACTOR_MUTATION_TRACE must be 0 or 1'),
+    ('1', '0', 'Actor mutation observation requires determinism tracing'),
+])
+def test_actor_mutation_observation_requires_tracing(value, trace, message):
+    result = subprocess.run([str(ROOT / 'scripts/run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, FEEDBACK_ACTOR_MUTATION_TRACE=value, FEEDBACK_DETERMINISM_TRACE=trace))
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('overrides,message', [
+    ({'FEEDBACK_AUTO_EXPORT_EVENT_SOURCES': 'invalid'}, 'FEEDBACK_AUTO_EXPORT_EVENT_SOURCES must be 0 or 1'),
+    ({'FEEDBACK_AUTO_EXPORT_EVENT_SOURCES': '1'}, 'Automatic event-source export requires tracing'),
+    ({'FEEDBACK_AUTO_EXPORT_EVENT_SOURCES': '1', 'FEEDBACK_DETERMINISM_TRACE': '1',
+      'FEEDBACK_CHECKPOINT_PREFLIGHT': '1', 'FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT': '1',
+      'FEEDBACK_ALIGN_PREFLIGHT_ANCHOR': '1', 'FEEDBACK_CAPTURE_WINDOWS': '0'},
+     'Automatic event-source export requires tracing'),
+])
+def test_auto_event_source_export_rejects_incomplete_configuration(overrides, message):
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, **overrides))
+    assert result.returncode == 2 and message in result.stderr
+
+
+@pytest.mark.parametrize('evaluator_status,export_status,expected_status,expected_calls', [
+    (0, 0, 0, ['evaluator', 'export']),
+    (23, 0, 23, ['evaluator']),
+    (0, 7, 7, ['evaluator', 'export']),
+])
+def test_auto_export_runs_only_after_success_and_propagates_failure(
+        tmp_path, evaluator_status, export_status, expected_status, expected_calls):
+    bench, carla, venv = tmp_path / 'bench', tmp_path / 'carla', tmp_path / 'venv'
+    checkpoint = bench / 'Bench2DriveZoo/ckpts/vad_b2d_base/vad_b2d_base.pth'
+    agent = bench / 'leaderboard/team_code/vad_b2d_agent.py'
+    for path in (checkpoint, agent, carla / 'CarlaUE4.sh'):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('fixture')
+    (venv / 'bin').mkdir(parents=True)
+    (venv / 'bin/activate').write_text('export PATH="{}:$PATH"\n'.format(venv / 'bin'))
+    fake_python = venv / 'bin/python'
+    fake_python.write_text('#!/bin/bash\n'
+        'if [[ "$1" == */validate_feedback_event_source_routes.py ]]; then exit 0; fi\n'
+        'if [[ "$1" == -u ]]; then echo evaluator >> "$FAKE_CALLS"; exit "$FAKE_EVALUATOR_STATUS"; fi\n'
+        'echo export >> "$FAKE_CALLS"\n'
+        '[[ "$1" == */export_benchmark_event_sources.py && "$*" == *--fail-on-rejection* ]] || exit 98\n'
+        'exit "$FAKE_EXPORT_STATUS"\n')
+    fake_python.chmod(0o755)
+    heartbeat_sleep = venv / 'bin/sleep'
+    heartbeat_sleep.write_text('#!/bin/bash\nexec /bin/sleep 0.05\n')
+    heartbeat_sleep.chmod(0o755)
+    route = tmp_path / 'route.xml'
+    route.write_text('<routes/>')
+    calls = tmp_path / 'calls'
+    env = dict(os.environ, BENCH2DRIVE_ROOT=str(bench), CARLA_ROOT=str(carla), B2D_ZOO_VENV=str(venv),
+               ROUTES=str(route), SPLIT='all', SAVE_PATH=str(tmp_path / 'run'),
+               FEEDBACK_AUTO_EXPORT_EVENT_SOURCES='1', FEEDBACK_DETERMINISM_TRACE='1', FEEDBACK_TRIGGERS='1',
+               FEEDBACK_CAPTURE_WINDOWS='1', FEEDBACK_CHECKPOINT_PREFLIGHT='1',
+               FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT='1', FEEDBACK_ALIGN_PREFLIGHT_ANCHOR='1',
+               FAKE_CALLS=str(calls), FAKE_EVALUATOR_STATUS=str(evaluator_status), FAKE_EXPORT_STATUS=str(export_status))
+    result = subprocess.run([str(ROOT / 'scripts/run_feedback_closed_loop_vad_v004.sh')], env=env,
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+    assert result.returncode == expected_status, result.stdout + result.stderr
+    assert calls.read_text().splitlines() == expected_calls
+
+
 @pytest.mark.parametrize('value,rolling,message', [
     ('invalid', '0', 'FEEDBACK_ALIGN_PREFLIGHT_ANCHOR must be 0 or 1'),
     ('1', '0', 'Preflight anchor alignment requires rolling preflight'),
@@ -67,6 +146,18 @@ def test_invalid_preflight_flag_is_rejected_before_launch():
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     assert result.returncode == 2
     assert 'FEEDBACK_CHECKPOINT_PREFLIGHT must be 0 or 1' in result.stderr
+
+
+@pytest.mark.parametrize('value,message', [
+    ('invalid', 'FEEDBACK_RETAIN_PREFLIGHT_CANDIDATES must be 0 or 1'),
+    ('1', 'Retaining preflight candidates requires rolling preflight'),
+])
+def test_preflight_candidate_retention_requires_rolling_preflight(value, message):
+    env = dict(os.environ, FEEDBACK_RETAIN_PREFLIGHT_CANDIDATES=value, FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT='0')
+    result = subprocess.run([str(ROOT / 'scripts' / 'run_feedback_closed_loop_vad_v004.sh')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    assert result.returncode == 2
+    assert message in result.stderr
 
 
 @pytest.mark.parametrize('overrides', [

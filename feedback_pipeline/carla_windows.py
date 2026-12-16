@@ -14,7 +14,7 @@ from .window_recorder import AsyncWindowRecorder, CapturedFrame
 
 CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT',
            'CAM_BACK', 'CAM_BACK_LEFT', 'CAM_BACK_RIGHT', 'bev')
-SENSORS = ('GPS', 'IMU', 'SPEED')
+SENSORS = ('GPS', 'IMU', 'SPEED', 'LIDAR_TOP')
 RECORD_FLAGS = ('ego_state', 'actor_states', 'traffic_lights', 'policy_outputs', 'previous_controls')
 
 
@@ -158,7 +158,14 @@ class CarlaWindowCapture:
                 missing.append(name + ': absent')
             else:
                 number, value = input_data[name]
-                sensor_metadata[name] = {'frame': number, 'value': plain(value)}
+                if name == 'LIDAR_TOP':
+                    from .lidar_capture import validate_lidar_points
+                    try:
+                        sensors[name] = (number, validate_lidar_points(value).copy())
+                    except ValueError as exc:
+                        missing.append('{}: {}'.format(name, exc))
+                else:
+                    sensor_metadata[name] = {'frame': number, 'value': plain(value)}
                 if number != frame:
                     missing.append('{}: sensor frame {} != {}'.format(name, number, frame))
         ego = state(self.ego) if record['ego_state'] else {}
@@ -180,6 +187,16 @@ class CarlaWindowCapture:
                 missing.append('actor {} disappeared'.format(actor.id))
         context = {'sensor_values': sensor_metadata, 'temporal_bev_captured': False,
                    'policy_checkpoint': getattr(self.agent, 'ckpt_path', None)}
+        from .sensor_pose_observation import observe_camera_snapshot_poses
+        interface = getattr(self.agent, 'sensor_interface', None)
+        sensor_objects = getattr(interface, '_sensors_objects', None)
+        header_observer = getattr(self.agent, '_feedback_sensor_header_observer', None)
+        if header_observer is not None and interface is not None:
+            names = list(record['cameras']) + [name for name in record['sensors'] if name != 'SPEED']
+            context['sensor_header_observations'] = header_observer.observe(
+                interface, input_data, names, frame, snapshot.timestamp.elapsed_seconds)
+        context['camera_pose_observations'] = observe_camera_snapshot_poses(
+            snapshot, input_data, sensor_objects, record['cameras'])
         if record['ego_state']:
             # This is CARLA's control at the observation frame, not a promise
             # about which command was actually used between earlier ticks.

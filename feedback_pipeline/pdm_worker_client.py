@@ -8,6 +8,17 @@ import subprocess
 import time
 
 
+def diagnostic_worker_ports(agent, traffic_manager_port):
+    """Use the evaluator-selected endpoints, never the requested environment port."""
+    host = getattr(agent, '_feedback_carla_host', None)
+    port = getattr(agent, '_feedback_carla_port', None)
+    if host not in ('localhost', '127.0.0.1'):
+        raise ValueError('diagnostic PDM worker requires a local CARLA host')
+    if any(type(value) is not int or not 1 <= value <= 65535 for value in (port, traffic_manager_port)):
+        raise ValueError('actual CARLA and Traffic Manager ports are required')
+    return port, traffic_manager_port
+
+
 class PdmWorkerClient:
     def __init__(self, python, worker, *, port, tm_port, episode_id, log_path):
         parent, child = socket.socketpair()
@@ -26,11 +37,18 @@ class PdmWorkerClient:
             self.close()
             raise
 
-    def initialize(self, *, ego_id, actor_ids, route, frame, align_route=False):
-        if type(align_route) is not bool:
-            raise ValueError('align_route must be a boolean')
+    def initialize(self, *, ego_id, actor_ids, route, frame, align_route=False, diagnostic_benchmark=False,
+                   diagnostic_reanchor=False, active_scenarios=()):
+        if any(type(value) is not bool for value in (align_route, diagnostic_benchmark, diagnostic_reanchor)):
+            raise ValueError('route and diagnostic flags must be booleans')
+        if diagnostic_benchmark and not align_route:
+            raise ValueError('benchmark diagnostic requires route alignment')
+        if diagnostic_reanchor and not diagnostic_benchmark:
+            raise ValueError('reanchoring is available only in the benchmark diagnostic')
         self._send({'initialize': True, 'ego_id': ego_id, 'actor_ids': actor_ids,
-                    'route': str(route), 'frame': frame, 'align_route': align_route})
+                    'route': str(route), 'frame': frame, 'align_route': align_route,
+                    'diagnostic_benchmark': diagnostic_benchmark, 'diagnostic_reanchor': diagnostic_reanchor,
+                    'active_scenarios': list(active_scenarios)})
         response = self._receive()
         if response.get('status') != 'ready' or response.get('frame') != frame:
             raise RuntimeError('PDM worker did not initialize at the requested frame: {}'.format(response))
@@ -57,6 +75,7 @@ class PdmWorkerClient:
         response = self._receive()
         if response.get('status') != 'control' or response.get('frame') != frame:
             raise RuntimeError('PDM response frame differs from request')
+        self.last_diagnostic = response.get('diagnostic')
         return response['control']
 
     def _send(self, value):

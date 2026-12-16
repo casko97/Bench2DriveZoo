@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from feedback_pipeline.pdm_route_alignment import align_controlled_route
+from feedback_pipeline.pdm_route_alignment import align_controlled_route, assess_controlled_route, diagnostic_reanchor_index
 
 
 def transform(x, y=0., z=0., yaw=0.):
@@ -25,3 +25,34 @@ def test_rejects_unusable_controlled_start(ego):
     route = [(transform(i), 'option') for i in range(40)]
     with pytest.raises(ValueError):
         align_controlled_route(gps, route, ego)
+
+
+def test_assessment_identifies_independent_rejection_reasons():
+    gps = [(i, 'option') for i in range(40)]
+    route = [(transform(i), 'option') for i in range(40)]
+    result = assess_controlled_route(gps, route, transform(30, 2, yaw=180))
+    assert result['usable'] is False
+    assert result['rejection_reasons'] == ['distance_at_least_2m', 'heading_error_above_45deg',
+                                           'fewer_than_20_remaining_waypoints']
+    with pytest.raises(ValueError, match='distance_at_least_2m'):
+        align_controlled_route(gps, route, transform(30, 2, yaw=180))
+
+
+def test_diagnostic_reanchor_selects_nearest_near_suffix_start():
+    points = [(index / 10., 0.) for index in range(700)]
+    selection = diagnostic_reanchor_index(points, (47.5, 0.), (48., 2.13), 10)
+    assert selection['suffix_start_index'] == 475
+    assert selection['index'] == 480
+    assert selection['distance_xy_m'] == pytest.approx(2.13)
+    assert selection['search_start_index'] == 425
+    assert selection['search_stop_index'] == 526
+
+
+def test_diagnostic_reanchor_rejects_far_invalid_or_empty_input():
+    points = [(index / 10., 0.) for index in range(700)]
+    with pytest.raises(ValueError, match='outside diagnostic bounds'):
+        diagnostic_reanchor_index(points, (47.5, 0.), (65., 0.), 10)
+    with pytest.raises(ValueError):
+        diagnostic_reanchor_index([], (0., 0.), (0., 0.), 10)
+    with pytest.raises(ValueError):
+        diagnostic_reanchor_index(points, (0., 0.), (float('nan'), 0.), 10)

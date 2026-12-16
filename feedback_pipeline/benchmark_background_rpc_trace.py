@@ -8,6 +8,7 @@ import ast
 import functools
 import hashlib
 import inspect
+import sys
 import textwrap
 import threading
 
@@ -56,6 +57,16 @@ def _response(value):
     return {'unavailable_type': type(value).__name__}
 
 
+def _caller():
+    """Record the immediate Python callsite without inspecting its locals."""
+    try:
+        frame = sys._getframe(2)
+        return {'function': frame.f_code.co_name, 'file': frame.f_code.co_filename,
+                'line': frame.f_lineno}
+    except (ValueError, AttributeError):
+        return None
+
+
 class BackgroundRpcTrace:
     def __init__(self, trace, context):
         self.trace, self.context = trace, context
@@ -89,7 +100,7 @@ class BackgroundRpcTrace:
                 call_id = self.next_id
                 self.next_id += 1
             before = _actor_observation(actor)
-            self._emit('background_rpc_begin', call_id=call_id, actor=before,
+            self._emit('background_rpc_begin', call_id=call_id, actor=before, caller=_caller(),
                        source_sha256=self.source_sha256, **self._context())
             autopilot = {'issued': False}
             destroy = {'issued': False}

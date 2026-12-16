@@ -44,8 +44,10 @@ def read_window(root, window_id):
                    for name in CAMERAS):
                 raise ValueError('camera inputs are missing or unsynchronized')
             output = context.get('planned_trajectories', {})
-            if (not isinstance(output.get('command'), int) or not 0 <= output['command'] < 6 or
-                    not isinstance(output.get('target'), list) or len(output['target']) != 2 or
+            # The validation stand-in has no VAD target point; see team_code/standin_b2d_agent.py.
+            has_target = output.get('agent') == 'standin_not_vad' or (
+                isinstance(output.get('target'), list) and len(output['target']) == 2)
+            if (not has_target or not isinstance(output.get('command'), int) or not 0 <= output['command'] < 6 or
                     not isinstance(output.get('all_plan'), list) or len(output['all_plan']) != 6 or
                     not isinstance(context.get('previous_controls'), list)):
                 raise ValueError('recorded policy context is incomplete')

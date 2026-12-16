@@ -46,6 +46,38 @@ def test_trigger_can_arrive_before_its_frame():
     assert results[0][-1] is None
 
 
+def test_preflight_alignment_extends_window_for_candidate_history_and_horizon():
+    results = []
+    assembler = WindowAssembler(2.5, .1, 100000, 4, lambda *args: results.append(args),
+                                align_preflight_anchor=True)
+    for i in range(43):
+        assembler.frame(frame(i))
+    trigger = event(42)
+    trigger['_preflight'] = {'status': 'sampled', 'frame': 25, 'simulation_time_seconds': 2.5}
+    assembler.trigger(trigger)
+    for i in range(43, 55):
+        assembler.frame(frame(i))
+    assert not results
+    assembler.frame(frame(55))
+    _, frames, _, before, after, reason = results[0]
+    assert (frames[0].number, frames[-1].number) == (15, 55)
+    assert before == pytest.approx(2.7) and after == pytest.approx(1.3)
+    assert reason is None
+
+
+def test_preflight_extension_does_not_invent_evicted_history():
+    results = []
+    assembler = WindowAssembler(1, .1, 30, 4, lambda *args: results.append(args),
+                                align_preflight_anchor=True)
+    for i in range(43):
+        assembler.frame(frame(i))
+    trigger = event(42)
+    trigger['_preflight'] = {'status': 'sampled', 'frame': 25, 'simulation_time_seconds': 2.5}
+    assembler.trigger(trigger)
+    assembler.frame(frame(43))
+    assert results and results[0][-1] == 'window buffer memory limit reached'
+
+
 def test_route_end_missing_frames_and_sensor_gaps_are_incomplete():
     results = []
     assembler = WindowAssembler(.1, .2, 10000, 4, lambda *args: results.append(args))
@@ -83,6 +115,22 @@ def test_pending_windows_do_not_hold_unbounded_evicted_history():
     assert not assembler.pending and assembler.buffer_bytes <= 8
 
 
+def test_rolling_only_history_is_evicted_before_failing_active_window():
+    results = []
+    assembler = WindowAssembler(.1, .1, 16, 4, lambda *args: results.append(args))
+    for i in range(1, 5):
+        assembler.frame(frame(i, payload=b'1234'))
+    trigger = event(4)
+    trigger['_preflight_candidates'] = {'samples': [{'report_bytes': b'abc'}]}
+    assembler.trigger(trigger)
+    assert not results
+    assert [f.number for f in assembler.buffer] == [2, 3, 4]
+    assembler.frame(frame(5, payload=b'1234'))
+    assert len(results) == 1
+    assert [f.number for f in results[0][1]] == [3, 4, 5]
+    assert results[0][-1] is None
+
+
 def test_async_recorder_persists_event_frames_and_anchor(tmp_path):
     round_data = TrainingRound('round')
     run_data = CollectionRun('run', round_id='round')
@@ -95,6 +143,7 @@ def test_async_recorder_persists_event_frames_and_anchor(tmp_path):
     recorder.frame(CapturedFrame(3, .3, {'x': 3}, [], [], {},
                                  {'CAM_FRONT': (3, np.zeros((2, 2, 4), dtype=np.uint8))}))
     recorder.close()
+    assert recorder.completed_window_count == 1
     with FeedbackStore(tmp_path) as store:
         window = store.get(store.list_ids('event_window')[0])
         assert window.status == 'complete'
@@ -112,11 +161,25 @@ def test_async_recorder_persists_missing_trigger_frame_as_failed(tmp_path):
                                    before=1, after=1)
     recorder.trigger(event(42))
     recorder.close()
+    assert recorder.completed_window_count == 0
     with FeedbackStore(tmp_path) as store:
         window = store.get(store.list_ids('event_window')[0])
         assert window.status == 'failed' and window.reason
         placeholder = store.get(store.get(window.trigger_id).frame_id)
         assert placeholder.status == 'failed' and placeholder.metadata['placeholder'] is True
+
+
+def test_persistence_failure_does_not_signal_completed_window(tmp_path, monkeypatch):
+    def fail_persist(self, *args):
+        raise OSError('simulated storage failure')
+    monkeypatch.setattr(AsyncWindowRecorder, '_persist', fail_persist)
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   before=0, after=0, queue_size=4)
+    recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {}))
+    recorder.trigger(event(1))
+    with pytest.raises(RuntimeError, match='recorder failed'):
+        recorder.close()
+    assert recorder.completed_window_count == 0
 
 
 def test_saturated_writer_drops_frames_without_blocking(tmp_path, monkeypatch):
@@ -211,6 +274,41 @@ def test_capture_selects_only_configured_data():
     assert 'previous_controls' not in result.context and 'planned_trajectories' not in result.context
     assert 'ego_control_observed' not in result.context and 'policy_command' not in result.context
     assert result.sensors['bev'][1] is not image
+    assert result.context['camera_pose_observations']['bev']['reason'] == 'registered_camera_actor_unavailable'
+
+
+def test_capture_and_encode_lidar_without_json_expansion():
+    from types import SimpleNamespace
+    from feedback_pipeline.lidar_capture import decode_lidar_points
+    captured = []
+    capture = CarlaWindowCapture.__new__(CarlaWindowCapture)
+    capture.config = {'actor_radius_m': 10, 'record': {'cameras': [], 'sensors': ['LIDAR_TOP'],
+        'ego_state': False, 'actor_states': False, 'traffic_lights': False,
+        'policy_outputs': False, 'previous_controls': False}}
+    capture.world = SimpleNamespace(get_snapshot=lambda: SimpleNamespace(
+        frame=4, timestamp=SimpleNamespace(elapsed_seconds=0.2)))
+    capture.ego = SimpleNamespace(get_location=lambda: None)
+    capture.agent = SimpleNamespace(ckpt_path='policy')
+    capture.recorder = SimpleNamespace(frame=captured.append)
+    points = np.array([[1., 2., 3., .5]], dtype=np.float32)
+    capture.capture({'LIDAR_TOP': (4, points)}, [], None)
+    assert captured[0].missing == [] and 'LIDAR_TOP' not in captured[0].context['sensor_values']
+    encoded = AsyncWindowRecorder._encode(captured[0])
+    assert decode_lidar_points(encoded.sensors['LIDAR_TOP'][1]).tobytes() == points.tobytes()
+
+
+def test_lidar_window_artifact_roundtrip(tmp_path):
+    from feedback_pipeline.lidar_capture import decode_lidar_points
+    points = np.array([[1., 2., 3., .5]], dtype=np.float32)
+    recorder = AsyncWindowRecorder(tmp_path, TrainingRound('r'), CollectionRun('run', round_id='r'),
+                                   before=0, after=0, queue_size=4)
+    assert recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {'LIDAR_TOP': (1, points)}))
+    recorder.trigger(event(1))
+    recorder.close()
+    with FeedbackStore(tmp_path) as store:
+        ref = store.get('run:1').artifacts['LIDAR_TOP']
+        assert ref.media_type == 'application/x-npy'
+        assert decode_lidar_points(store.read_artifact(ref)).tobytes() == points.tobytes()
 
 
 def test_capture_distinguishes_observed_control_from_policy_command():
@@ -569,6 +667,7 @@ def test_drops_during_persistence_are_counted(tmp_path, monkeypatch):
         assert recorder.frame(CapturedFrame(1, .1, {}, [], [], {}, {'CAM_FRONT': (1, image)}))
         recorder.trigger(event(1))
         assert entered.wait(5)
+        assert recorder.completed_window_count == 0
         assert recorder.frame(CapturedFrame(2, .2, {}, [], [], {}, {'CAM_FRONT': (2, image)}))
         assert not recorder.frame(CapturedFrame(3, .3, {}, [], [], {}, {'CAM_FRONT': (3, image)}))
         assert recorder.drops_during_persistence == recorder.dropped_frames == 1

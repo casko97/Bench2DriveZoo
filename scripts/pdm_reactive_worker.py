@@ -36,7 +36,7 @@ def main():
                                                    PdmLiteAdapter, carla, np, control_dict, file_digest)
         from agents.navigation.local_planner import RoadOption
         from feedback_pipeline.controlled_route import deserialize_dense_route
-        from feedback_pipeline.pdm_route_alignment import align_controlled_route
+        from feedback_pipeline.pdm_route_alignment import align_controlled_route, assess_controlled_route, diagnostic_reanchor_index
         revision = subprocess.check_output(['git', '-C', str(GARAGE), 'rev-parse', 'HEAD'], text=True).strip()
         if revision != EXPECTED_REVISION or subprocess.check_output(
                 ['git', '-C', str(GARAGE), 'status', '--porcelain', '--untracked-files=no'], text=True).strip():
@@ -84,12 +84,34 @@ def main():
         CarlaDataProvider.get_hero_actor = staticmethod(lambda: ego)
         def transform(location, rotation):
             return carla.Transform(carla.Location(**location), carla.Rotation(**rotation))
+        from feedback_pipeline.pdm_scenario_context import decode_active_scenarios
+        scenario_entries = initial.get('active_scenarios', [])
         gps, route = deserialize_dense_route(json.loads(route_path.read_text()), transform, RoadOption)
         align_route = initial.get('align_route', False)
-        if type(align_route) is not bool:
+        diagnostic = initial.get('diagnostic_benchmark', False)
+        reanchor = initial.get('diagnostic_reanchor', False)
+        if (type(align_route) is not bool or type(diagnostic) is not bool or type(reanchor) is not bool or
+                (diagnostic and not align_route) or (reanchor and not diagnostic)):
             raise ValueError('invalid controlled route alignment flag')
         route_alignment = None
-        if align_route:
+        if diagnostic:
+            route_alignment = assess_controlled_route(gps, route, ego.get_transform())
+            if (route_alignment['aligned_start_distance_m'] >= 3.0 or
+                    route_alignment['heading_error_degrees'] > 45.0 or route_alignment['used_waypoints'] < 20):
+                raise ValueError('benchmark diagnostic route is outside its experimental bounds: {}'.format(
+                    json.dumps(route_alignment, sort_keys=True, allow_nan=False)))
+            if reanchor:
+                from feedback_pipeline.benchmark_route_geometry import inspect_route_geometry
+                from feedback_pipeline.controlled_route import serialize_dense_route
+                pose = ego.get_transform()
+                geometry = inspect_route_geometry(serialize_dense_route(gps, route),
+                    [pose.location.x, pose.location.y, pose.location.z], pose.rotation.yaw)
+                if geometry['ambiguous']:
+                    raise ValueError('benchmark diagnostic route has ambiguous nearby progress')
+            index = route_alignment['removed_waypoints']
+            gps, route = gps[index:], route[index:]
+            route_alignment['scope'] = 'experimental benchmark diagnostic; not accepted route or production takeover'
+        elif align_route:
             gps, route, route_alignment = align_controlled_route(gps, route, ego.get_transform())
         elif ego.get_location().distance(route[0][0].location) > 5.0:
             raise RuntimeError('saved synthetic route starts too far from the reconstructed ego')
@@ -98,15 +120,79 @@ def main():
                       'route_sha256': file_digest(route_path),
                       'speed_limits_sha256': file_digest(GARAGE / 'team_code/speed_limits' /
                           (world.get_map().name.rsplit('/', 1)[-1] + '_speed_limits.npy')),
-                      'scenario_state': []}
+                      'scenario_state': scenario_entries}
+        if diagnostic:
+            provenance['diagnostic_benchmark'] = True
+            provenance['training_ready'] = False
+            provenance['diagnostic_reanchor'] = reanchor
         if route_alignment is not None:
             provenance['route_alignment'] = route_alignment
         adapter = PdmLiteAdapter(AutoPilot, CarlaDataProvider, config_path='', route_index=0,
-            world=world, ego=ego, gps_route=gps, world_route=route, scenario_state=[], provenance=provenance)
+            world=world, ego=ego, gps_route=gps, world_route=route,
+            scenario_state=decode_active_scenarios(scenario_entries, world.get_actor), provenance=provenance)
+        diagnostic_data = []
+        if diagnostic:
+            from feedback_pipeline.pdm_actor_observation import (VehicleInputObserver, WalkerForecastObserver,
+                                                              single_walker_forecast)
+            vehicle_input_observer = VehicleInputObserver(adapter.agent._manage_route_obstacle_scenarios)
+            adapter.agent._manage_route_obstacle_scenarios = vehicle_input_observer
+            walker_forecast_observer = WalkerForecastObserver(adapter.agent.forecast_walkers)
+            adapter.agent.forecast_walkers = walker_forecast_observer
+            from feedback_pipeline.carla_windows import plain
+            original_save = adapter.agent.save
+            def observed_save(*args, **kwargs):
+                data = original_save(*args, **kwargs)
+                names = ('speed', 'target_speed', 'speed_limit', 'target_point', 'aim_wp', 'route',
+                         'vehicle_hazard', 'vehicle_affecting_id', 'light_hazard', 'walker_hazard',
+                         'walker_affecting_id', 'walker_close', 'walker_close_id',
+                         'speed_reduced_by_obj_type', 'speed_reduced_by_obj_id', 'speed_reduced_by_obj_distance',
+                         'stop_sign_hazard', 'brake', 'control_brake', 'junction', 'angle')
+                observation = plain({name: data[name] for name in names})
+                planner = adapter.agent._waypoint_planner
+                positions = np.asarray(planner.route_points)
+                location = ego.get_location()
+                deltas = np.linalg.norm(positions[:, :2] - np.array([location.x, location.y]), axis=1)
+                nearest = int(np.argmin(deltas))
+                selected = int(planner.route_index)
+                suffix_start = route[0][0].location
+                suffix_distances = np.linalg.norm(positions[:, :2] - np.array([suffix_start.x, suffix_start.y]), axis=1)
+                observation['planner_alignment'] = {
+                    'selected_index': selected, 'global_nearest_index': nearest,
+                    'suffix_start_index': int(np.argmin(suffix_distances)),
+                    'selected_distance_xy_m': float(deltas[selected]), 'global_nearest_distance_xy_m': float(deltas[nearest]),
+                    'selected_point_world': plain(positions[selected]), 'global_nearest_point_world': plain(positions[nearest]),
+                    'points_per_meter': int(planner.points_per_meter), 'extra_route_length': int(planner.extra_route_length),
+                    'initialization': planner_calls[0] if planner_calls else None,
+                    'scope': 'diagnostic nearest route point may be ambiguous at crossings'}
+                diagnostic_data.append(observation)
+                return data
+            adapter.agent.save = observed_save
         if world.get_snapshot().frame != frame:
             raise RuntimeError('world advanced during PDM initialization')
         send(stream, {'status': 'ready', 'frame': frame, 'provenance': adapter.provenance})
         previous_frame = frame - 1
+        original_setup = None
+        planner_calls = []
+        if diagnostic:
+            from privileged_route_planner import PrivilegedRoutePlanner
+            original_setup = PrivilegedRoutePlanner.setup_route
+            def diagnostic_setup(planner, plan, w, m, parking_exit, vehicle_loc):
+                result = original_setup(planner, plan, w, m, False, vehicle_loc)
+                before = int(planner.route_index)
+                chosen = before
+                selection = None
+                if reanchor:
+                    start = plan[0][0].location
+                    selection = diagnostic_reanchor_index(planner.route_points, (start.x, start.y),
+                                                          (vehicle_loc.x, vehicle_loc.y), int(planner.points_per_meter))
+                    chosen = selection['index']
+                    planner.route_index = chosen
+                    planner.last_route_index = chosen
+                planner_calls.append({'inferred_parking_exit': bool(parking_exit), 'used_parking_exit': False,
+                                      'index_before': before, 'index_after': chosen, 'reanchored': reanchor,
+                                      'selection': selection})
+                return result
+            PrivilegedRoutePlanner.setup_route = diagnostic_setup
         for line in stream:
             request = json.loads(line)
             if request == {'stop': True}:
@@ -121,10 +207,30 @@ def main():
             if snapshot.frame != frame or abs(snapshot.timestamp.elapsed_seconds - timestamp) > 1e-4:
                 raise RuntimeError('PDM observation is not the current simulator frame')
             CarlaDataProvider.on_carla_tick()
-            control = adapter.run_step({'imu': (frame, np.asarray(imu, dtype=np.float64))}, timestamp)
+            if diagnostic:
+                diagnostic_data.clear()
+                vehicle_input_observer.samples.clear()
+                walker_forecast_observer.samples.clear()
+            try:
+                control = adapter.run_step({'imu': (frame, np.asarray(imu, dtype=np.float64))}, timestamp)
+            finally:
+                if original_setup is not None:
+                    PrivilegedRoutePlanner.setup_route = original_setup
+                    original_setup = None
+            if diagnostic and len(planner_calls) != 1:
+                raise RuntimeError('diagnostic PDM initialization did not call planner once')
             if world.get_snapshot().frame != frame:
                 raise RuntimeError('world advanced during PDM inference')
-            send(stream, {'status': 'control', 'frame': frame, 'control': control_dict(control)})
+            if diagnostic and len(diagnostic_data) != 1:
+                raise RuntimeError('diagnostic PDM observations missing or ambiguous')
+            if diagnostic:
+                if len(vehicle_input_observer.samples) != 1:
+                    raise RuntimeError('diagnostic PDM vehicle input missing or ambiguous')
+                diagnostic_data[0]['vehicle_inputs'] = vehicle_input_observer.samples[0]
+                diagnostic_data[0]['walker_forecast'] = single_walker_forecast(
+                    walker_forecast_observer.samples, bool(scenario_entries))
+            send(stream, {'status': 'control', 'frame': frame, 'control': control_dict(control),
+                          'diagnostic': diagnostic_data[0] if diagnostic else None})
             previous_frame = frame
     except Exception as exc:
         traceback.print_exc()

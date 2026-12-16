@@ -10,6 +10,26 @@ def read_trace(path):
         records = [json.loads(line) for line in stream]
     if not records or records[-1].get('kind') != 'trace_complete' or records[-1].get('dropped') != 0:
         raise ValueError('trace did not close cleanly or lost records')
+    return _validate_records(records)
+
+
+def read_provisional_trace_snapshot(path):
+    """Read an immutable, complete-line snapshot for diagnostics only.
+
+    The producer's final dropped-record count is unknown. This does not certify
+    the trace or permit its use as an accepted event source.
+    """
+    with open(path, 'rb') as stream:
+        data = stream.read()
+    if not data or not data.endswith(b'\n'):
+        raise ValueError('provisional snapshot has an incomplete line')
+    records = [json.loads(line) for line in data.splitlines()]
+    if any(row.get('kind') == 'trace_complete' for row in records):
+        raise ValueError('provisional snapshot must not contain trace completion')
+    return _validate_records(records)
+
+
+def _validate_records(records):
     if [row.get('sequence') for row in records] != list(range(len(records))):
         raise ValueError('trace sequence is incomplete')
     errors = [row for row in records if row.get('kind') == 'trace_error']
@@ -134,6 +154,10 @@ def compare_traces(records_a, frames_a, settings_a, records_b, frames_b, setting
                        settings_b.get('scenario_scheduler', 'wall_clock')]
     if scheduler_modes[0] != scheduler_modes[1]:
         settings_difference['scenario_scheduler'] = scheduler_modes
+    hybrid_modes = [settings_a.get('diagnostic_tm_hybrid_disabled', False),
+                    settings_b.get('diagnostic_tm_hybrid_disabled', False)]
+    if any(type(mode) is not bool for mode in hybrid_modes) or hybrid_modes[0] != hybrid_modes[1]:
+        settings_difference['diagnostic_tm_hybrid_disabled'] = hybrid_modes
     observations_a = {row['frame']: row for row in records_a if row.get('kind') == 'observation'}
     observations_b = {row['frame']: row for row in records_b if row.get('kind') == 'observation'}
     if len(observations_a) != sum(row.get('kind') == 'observation' for row in records_a) or \

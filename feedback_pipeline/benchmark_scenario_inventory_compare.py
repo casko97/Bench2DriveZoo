@@ -94,6 +94,7 @@ def compare_scenario_inventories(source, target, *, tolerance=1e-6):
         _differences(ca.get('blocked_test_path'), cb.get('blocked_test_path'), 'blocked_timeout.blocked_test_path', differences, tolerance)
         _differences(ca.get('state'), cb.get('state'), 'blocked_timeout.state', differences, tolerance)
     return {'scope': 'sampled tree topology and selected controlled fields; not complete scenario validation',
+            'compared_fields_match': not differences,
             'observed_fields_match': not differences and coupled, 'differences': differences[:100],
             'differences_truncated': len(differences) >= 100, 'observed_node_paths': observed,
             'unobserved_nodes': unobserved, 'partially_observed_node_paths': partial,

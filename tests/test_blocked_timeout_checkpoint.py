@@ -63,6 +63,59 @@ def test_consumed_switch_and_blocked_timer_replay_together(environment):
     assert actual == expected
 
 
+def test_observer_records_consumed_timeout_as_partial(environment):
+    from feedback_pipeline.scenario_tree_state_observation import observe_node_state
+    carla, _, behaviors, criteria, _, board = environment
+    actor = SimpleNamespace(speed=2.0, location=carla.Location(x=1, y=2, z=3))
+    timeout = behaviors.ScenarioTimeout(3.0, 'shared')
+    blocked = criteria.ActorBlockedTest(actor, min_speed=1.0, max_time=1.0)
+    timeout.tick_once()
+    blocked.tick_once()
+    before = dict(board.__dict__)
+    observed = observe_node_state(timeout, 'srunner.scenariomanager.scenarioatomics.atomic_behaviors.ScenarioTimeout')
+    assert observed['status'] == 'partial'
+    assert observed['state']['blackboard']['AC_SwitchActorBlockedTest'] == {'present': True, 'value': None}
+    assert board.__dict__ == before
+
+
+def test_observer_records_invalid_nodes_without_assuming_they_are_fresh(environment):
+    from srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions import DriveDistance
+    from feedback_pipeline.scenario_tree_state_observation import observe_node_state
+    carla, py_trees, behaviors, _, _, board = environment
+    actor = SimpleNamespace(id=42)
+    distance = DriveDistance(actor, 10.0)
+    distance._distance = 2.0
+    distance._location = carla.Location(x=1, y=2, z=3)
+    timeout = behaviors.ScenarioTimeout(5.0, 'shared')
+    timeout._start_time = 3.0
+    before = dict(board.__dict__)
+    d = observe_node_state(distance, 'srunner.scenariomanager.scenarioatomics.atomic_trigger_conditions.DriveDistance')
+    t = observe_node_state(timeout, 'srunner.scenariomanager.scenarioatomics.atomic_behaviors.ScenarioTimeout')
+    assert d['status'] == t['status'] == 'partial'
+    assert d['state']['accumulated_distance'] == 2.0 and d['state']['previous_location'] == [1, 2, 3]
+    assert d['state']['actor_id'] == 42 and t['state']['start_time'] == 3.0
+    assert distance.status == timeout.status == py_trees.common.Status.INVALID
+    assert board.__dict__ == before
+
+
+def test_observer_records_running_blocked_test_with_inactive_timeout(environment):
+    from feedback_pipeline.scenario_tree_state_observation import observe_node_state
+    carla, _, _, criteria, clock, board = environment
+    actor = SimpleNamespace(id=42, speed=2.0, location=carla.Location(x=1, y=2, z=3))
+    blocked = criteria.ActorBlockedTest(actor, min_speed=1.0, max_time=10.0)
+    blocked.tick_once()
+    before = dict(board.__dict__)
+    clock._current_game_time = 11.0
+    result = observe_node_state(blocked, 'srunner.scenariomanager.scenarioatomics.atomic_criteria.ActorBlockedTest')
+    assert result['status'] == 'partial'
+    assert result['state']['actor_id'] == 42 and result['state']['active'] is True
+    assert result['state']['last_valid_time'] == {'kind': 'elapsed', 'seconds': 1.0}
+    assert result['state']['blocked_test_switch'] == {'present': False, 'value': None}
+    assert board.__dict__ == before
+    blocked._time_last_valid_state = 20.0
+    assert observe_node_state(blocked, 'srunner.scenariomanager.scenarioatomics.atomic_criteria.ActorBlockedTest')['status'] == 'error'
+
+
 def test_rejects_bad_target_before_mutating_timeout_or_board(environment):
     _, py_trees, behaviors, criteria, clock, board = environment
     actor = SimpleNamespace(speed=2.0)

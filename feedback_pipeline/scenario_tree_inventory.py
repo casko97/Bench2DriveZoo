@@ -50,7 +50,26 @@ def observe_scenario_tree(world, root, *, max_nodes=1024, include_node_state=Fal
                 result['errors'].append('{}: {}: {}'.format(list(path), type(exc).__name__, str(exc)[:300]))
     if include_node_state:
         result['blocked_timeout_observation'] = observe_blocked_timeout_pair(state_nodes)
+        try:
+            import math
+            from srunner.scenariomanager.timer import GameTime
+            game_time = GameTime.get_time()
+            if type(game_time) not in (int, float) or not math.isfinite(game_time) or game_time < 0:
+                raise ValueError('invalid ScenarioRunner game time')
+            result['scenario_game_time'] = {'status': 'observed', 'seconds': float(game_time)}
+        except Exception as exc:
+            result['scenario_game_time'] = {'status': 'unavailable',
+                'reason': '{}: {}'.format(type(exc).__name__, str(exc)[:300])}
+        if any(n['name'] == 'AdversaryCrossing' for n in result['nodes']):
+            try:
+                import py_trees
+                from .crossing_blackboard_observation import observe_crossing_requests
+                result['crossing_background_requests'] = observe_crossing_requests(py_trees.blackboard.Blackboard())
+            except Exception as exc:
+                result['crossing_background_requests'] = {'status': 'unavailable',
+                    'reason': '{}: {}'.format(type(exc).__name__, str(exc)[:300])}
         result['limitations'].append('controlled node observations do not establish benchmark restore support')
+        result['limitations'].append('ScenarioRunner clock and node fields are not read atomically')
     end = world.get_snapshot().frame
     result['end_frame'] = end
     result['same_frame'] = start == end

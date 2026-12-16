@@ -1,6 +1,8 @@
 import copy
+import hashlib
+import numpy as np
 import pytest
-from feedback_pipeline.benchmark_common_start import CAMERAS, compare_common_start
+from feedback_pipeline.benchmark_common_start import CAMERAS, DEFAULT_TOLERANCES, compare_common_start
 from feedback_pipeline.benchmark_trace import WEATHER_FIELDS
 
 
@@ -83,3 +85,32 @@ def test_rejects_missing_or_different_weather():
     args = evidence()
     args[1]['weather']['cloudiness'] = 1.
     assert 'weather is missing or different' in compare_common_start(*args, scenario_state_validated=True)['reasons']
+    limits = dict(DEFAULT_TOLERANCES, weather=1.)
+    assert compare_common_start(*args, scenario_state_validated=True, tolerances=limits)['status'] == 'accepted'
+
+
+def test_verified_pixels_allow_small_changes_but_reject_local_change_and_bad_binding():
+    args = evidence()
+    images = {}
+    for name in CAMERAS:
+        a = np.zeros((16, 16, 4), dtype=np.uint8)
+        b = a.copy()
+        b[:, :, :3] = 1
+        for obs, image in ((args[2], a), (args[3], b)):
+            obs['sensors'][name].update(shape=list(image.shape), sha256=hashlib.sha256(image.tobytes()).hexdigest())
+        images[name] = (a, b)
+    result = compare_common_start(*args, scenario_state_validated=True, camera_images=images,
+                                  camera_mean_limit=1, camera_tile_limit=1)
+    assert result['status'] == 'accepted'
+    assert result['camera_pixel_comparison']['CAM_FRONT']['mean_absolute_bgr'] == 1
+    images['CAM_FRONT'][1][:2, :2, :3] = 100
+    args[3]['sensors']['CAM_FRONT']['sha256'] = hashlib.sha256(images['CAM_FRONT'][1].tobytes()).hexdigest()
+    result = compare_common_start(*args, scenario_state_validated=True, camera_images=images,
+                                  camera_mean_limit=3, camera_tile_limit=10)
+    assert result['status'] == 'rejected'
+    assert result['camera_pixel_comparison']['CAM_FRONT']['maximum_tile_mean_absolute_bgr'] == 100
+    images['CAM_FRONT'][1][0, 0, 0] = 0
+    with pytest.raises(ValueError, match='pixels do not match trace'):
+        compare_common_start(*args, camera_images=images, camera_mean_limit=3, camera_tile_limit=10)
+    with pytest.raises(ValueError, match='camera limits require images'):
+        compare_common_start(*args, camera_mean_limit=3, camera_tile_limit=10)

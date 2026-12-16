@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 import hashlib
+import math
 import operator
 import queue
 import threading
@@ -11,7 +12,8 @@ import traceback
 import uuid
 
 from .contracts import Anchor, EventWindow, Frame, Trigger
-from .preflight_window_anchor import select_preflight_window_anchor
+from .preflight_window_anchor import (select_preflight_window_anchor, PREFLIGHT_HISTORY_SECONDS,
+                                      PREFLIGHT_CONTINUATION_SECONDS)
 from .store import FeedbackStore
 
 
@@ -35,7 +37,7 @@ class EncodedFrame:
     actors: list
     lights: list
     context: dict
-    sensors: dict  # name -> (sensor frame, PNG bytes)
+    sensors: dict  # name -> (sensor frame, encoded bytes)
     missing: list = field(default_factory=list)
 
     @property
@@ -46,12 +48,15 @@ class EncodedFrame:
 class WindowAssembler:
     """Match late triggers by frame number and emit complete or incomplete windows."""
 
-    def __init__(self, before, after, max_bytes, max_pending, callback):
+    def __init__(self, before, after, max_bytes, max_pending, callback, *, align_preflight_anchor=False):
         if before < 0 or after < 0 or max_bytes <= 0 or max_pending <= 0:
             raise ValueError('Window durations must be non-negative and limits positive')
         self.before, self.after = before, after
         self.max_bytes, self.max_pending = max_bytes, max_pending
         self.callback = callback
+        if type(align_preflight_anchor) is not bool:
+            raise ValueError('align_preflight_anchor must be a boolean')
+        self.align_preflight_anchor = align_preflight_anchor
         self.buffer = deque()
         self.buffer_bytes = 0
         self.pending = []
@@ -75,18 +80,30 @@ class WindowAssembler:
 
     def _enforce_memory_limit(self):
         # Windows can retain frames that have left the rolling buffer. Count
-        # distinct frame objects once, and truncate the oldest pending event
-        # if those retained frames would exceed the configured memory budget.
+        # distinct frame objects once. Discard older rolling-only frames first:
+        # an active window must not fail merely because spare late-trigger
+        # history competes with its frames and associated reports.
         while self.pending:
             unique = {id(frame): frame for frame in self.buffer}
             for item in self.pending:
                 unique.update({id(frame): frame for frame in item['frames'].values()})
-            checkpoint_bytes = sum(len(item['event'].get('_checkpoint', {}).get('recipe_bytes', b''))
-                                   for item in self.pending)
-            preflight_bytes = sum(len(item['event'].get('_preflight', {}).get('report_bytes', b''))
-                                  for item in self.pending)
-            if sum(frame.size for frame in unique.values()) + checkpoint_bytes + preflight_bytes <= self.max_bytes:
+            payloads = {}
+            for item in self.pending:
+                event = item['event']
+                values = [event.get('_checkpoint', {}).get('recipe_bytes'),
+                          event.get('_preflight', {}).get('report_bytes')]
+                candidates = event.get('_preflight_candidates', {}).get('samples', [])
+                if isinstance(candidates, list):
+                    values.extend(row.get('report_bytes') for row in candidates if isinstance(row, dict))
+                for data in values:
+                    if isinstance(data, bytes):
+                        payloads[id(data)] = data
+            if sum(frame.size for frame in unique.values()) + sum(map(len, payloads.values())) <= self.max_bytes:
                 break
+            retained = {id(frame) for item in self.pending for frame in item['frames'].values()}
+            if len(self.buffer) > 1 and id(self.buffer[0]) not in retained:
+                self.buffer_bytes -= self.buffer.popleft().size
+                continue
             self._finish(self.pending.pop(0), 'window buffer memory limit reached')
 
     def _advance(self):
@@ -100,6 +117,16 @@ class WindowAssembler:
             if item['anchor_time'] is not None:
                 start = item['anchor_time'] - self.before
                 end = item['anchor_time'] + self.after
+                preflight = item['event'].get('_preflight')
+                if self.align_preflight_anchor and isinstance(preflight, dict) and preflight.get('status') == 'sampled':
+                    candidate_time = preflight.get('simulation_time_seconds')
+                    candidate_frame = preflight.get('frame')
+                    if (type(candidate_time) in (int, float) and math.isfinite(candidate_time) and
+                            candidate_time <= item['anchor_time'] + 1e-6 and type(candidate_frame) is int and
+                            candidate_frame <= item['event']['frame']):
+                        start = min(start, candidate_time - PREFLIGHT_HISTORY_SECONDS)
+                        end = max(end, candidate_time + PREFLIGHT_CONTINUATION_SECONDS)
+                item['end_time'] = end
                 for frame in self.buffer:
                     if start - 1e-6 <= frame.time <= end + 1e-6:
                         item['frames'][frame.number] = frame
@@ -108,7 +135,7 @@ class WindowAssembler:
         self._enforce_memory_limit()
         for item in list(self.pending):
             if (item['anchor_time'] is not None and
-                    self.buffer[-1].time >= item['anchor_time'] + self.after - 1e-6):
+                    self.buffer[-1].time >= item['end_time'] - 1e-6):
                 self.pending.remove(item)
                 self._finish(item, None)
 
@@ -158,6 +185,7 @@ class AsyncWindowRecorder:
         self.raw_budget_dropped_frames = 0
         self.drops_during_persistence = 0
         self.persistence_count = 0
+        self._completed_window_count = 0
         self.persistence_seconds = 0.0
         self.persistence_max_seconds = 0.0
         self._persisting = False
@@ -169,7 +197,8 @@ class AsyncWindowRecorder:
         self.error = None
         self.error_traceback = None
         self._closed = False
-        self.assembler = WindowAssembler(before, after, max_bytes, max_pending, self._persist_measured)
+        self.assembler = WindowAssembler(before, after, max_bytes, max_pending, self._persist_measured,
+                                         align_preflight_anchor=align_preflight_anchor)
         self.thread = threading.Thread(target=self._run, name='feedback-window-writer', daemon=True)
         self.thread.start()
 
@@ -178,6 +207,12 @@ class AsyncWindowRecorder:
         """Pixel bytes admitted to the queue, including the active encoder."""
         with self._raw_lock:
             return self._raw_bytes
+
+    @property
+    def completed_window_count(self):
+        """Successfully persisted windows with no coverage or sensor failure."""
+        with self._raw_lock:
+            return self._completed_window_count
 
     @staticmethod
     def _raw_frame_bytes(frame):
@@ -302,6 +337,10 @@ class AsyncWindowRecorder:
         sensors = {}
         missing = list(frame.missing)
         for name, (sensor_frame, image) in frame.sensors.items():
+            if name == 'LIDAR_TOP':
+                from .lidar_capture import encode_lidar_points
+                sensors[name] = (sensor_frame, encode_lidar_points(image))
+                continue
             success, encoded = cv2.imencode('.png', image)
             if not success:
                 missing.append(name + ': encoding failed')
@@ -316,6 +355,9 @@ class AsyncWindowRecorder:
         start = time.monotonic()
         try:
             self._persist(*args)
+            if args[-1] is None:
+                with self._raw_lock:
+                    self._completed_window_count += 1
         finally:
             elapsed = time.monotonic() - start
             with self._raw_lock:
@@ -325,11 +367,15 @@ class AsyncWindowRecorder:
                 self.persistence_max_seconds = max(self.persistence_max_seconds, elapsed)
 
     def _persist(self, event, frames, anchor_time, actual_before, actual_after, reason):
+        with self.store.artifact_batch():
+            self._persist_artifacts(event, frames, anchor_time, actual_before, actual_after, reason)
+
+    def _persist_artifacts(self, event, frames, anchor_time, actual_before, actual_after, reason):
         event_id = uuid.uuid4().hex
         run_id = self.run_data.id
         records = []
         for frame in frames:
-            artifacts = {name: self.store.put_artifact(data, 'image/png')
+            artifacts = {name: self.store.put_artifact(data, 'application/x-npy' if name == 'LIDAR_TOP' else 'image/png')
                          for name, (_, data) in frame.sensors.items()}
             records.append(Frame('{}:{}'.format(run_id, frame.number), run_id=run_id,
                 frame_number=frame.number, simulation_time_seconds=frame.time,
@@ -371,6 +417,21 @@ class AsyncWindowRecorder:
                 else:
                     trigger_artifacts['checkpoint_preflight'] = self.store.put_artifact(report_bytes, 'application/json')
             trigger_metadata['checkpoint_preflight'] = preflight_metadata
+        candidate_value = event.get('_preflight_candidates')
+        if candidate_value is not None:
+            from .preflight_candidate_reports import select_retained_candidate_reports
+            candidates, candidate_metadata = select_retained_candidate_reports(
+                candidate_value, frames, event['frame'], anchor_time)
+            if candidate_metadata['status'] == 'sampled':
+                candidate_metadata['samples'] = []
+                for candidate in candidates:
+                    artifact_name = 'checkpoint_preflight_candidate_{:010d}'.format(candidate['frame'])
+                    trigger_artifacts[artifact_name] = self.store.put_artifact(candidate['report_bytes'], 'application/json')
+                    candidate_metadata['samples'].append({'frame': candidate['frame'],
+                        'simulation_time_seconds': candidate['simulation_time_seconds'],
+                        'capability_status': candidate['capability_status'], 'sha256': candidate['sha256'],
+                        'artifact': artifact_name})
+            trigger_metadata['checkpoint_preflight_candidates'] = candidate_metadata
         preflight_anchor = None
         if self.align_preflight_anchor and checkpoint is None:
             preflight_anchor = select_preflight_window_anchor(

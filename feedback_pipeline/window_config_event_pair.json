@@ -1,0 +1,19 @@
+{
+  "before_seconds": 3.5,
+  "after_seconds": 2.0,
+  "max_buffer_mib": 1536,
+  "writer_queue_frames": 4,
+  "max_writer_queue_mib": 128,
+  "writer_backpressure_timeout_seconds": 90,
+  "max_pending_events": 4,
+  "actor_radius_m": 120.0,
+  "record": {
+    "cameras": ["CAM_FRONT", "CAM_FRONT_LEFT", "CAM_FRONT_RIGHT", "CAM_BACK", "CAM_BACK_LEFT", "CAM_BACK_RIGHT", "bev"],
+    "sensors": ["GPS", "IMU", "SPEED", "LIDAR_TOP"],
+    "ego_state": true,
+    "actor_states": true,
+    "traffic_lights": true,
+    "policy_outputs": true,
+    "previous_controls": true
+  }
+}

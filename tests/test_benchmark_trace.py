@@ -72,3 +72,45 @@ def test_trace_records_wrapper_returned_control_separately_from_policy(tmp_path)
     assert row['policy_command']['manual_gear_shift'] is True
     assert row['submitted_command']['manual_gear_shift'] is False
     assert row['submitted_command']['steer'] == .1
+
+
+def test_optional_background_controls_are_sampled_and_failures_reported(tmp_path):
+    path = tmp_path / 'trace.jsonl'
+    trace = BenchmarkTrace(path, background_vehicle_controls=True)
+    ego = SimpleNamespace(id=1, type_id='vehicle.test', attributes={'role_name': 'hero'}, get_control=control,
+                          get_speed_limit=lambda: 30.)
+    other = SimpleNamespace(id=2, type_id='vehicle.other', attributes={'role_name': 'background'}, get_control=control,
+                            get_speed_limit=lambda: 50.)
+    def failed_control():
+        raise RuntimeError('actor destroyed')
+    failed = SimpleNamespace(id=3, type_id='vehicle.other', attributes={'role_name': 'background'},
+                             get_control=failed_control)
+    snapshot = SimpleNamespace(frame=100, timestamp=SimpleNamespace(elapsed_seconds=5.), find=lambda ident: state(ident))
+    world = SimpleNamespace(get_snapshot=lambda: snapshot, get_actors=lambda: [ego, other, failed],
+                            get_weather=lambda: SimpleNamespace(**{key: 0. for key in WEATHER_FIELDS}))
+    trace.frame(world, 1)
+    trace.close()
+    row = next(json.loads(line) for line in path.read_text().splitlines() if json.loads(line)['kind'] == 'frame')
+    assert next(actor for actor in row['actors'] if actor['id'] == 2)['observed_control']['throttle'] == .5
+    assert next(actor for actor in row['actors'] if actor['id'] == 2)['observed_speed_limit_kmh'] == 50.
+    assert row['failures'][0]['id'] == 3
+
+
+def test_trace_records_full_paired_route_before_downsampling(tmp_path):
+    path = tmp_path / 'trace.jsonl'
+    trace = BenchmarkTrace(path)
+    option = SimpleNamespace(value=4)
+    gps = [({'lat': 1., 'lon': 2., 'z': 3.}, option),
+           ({'lat': 1.1, 'lon': 2.1, 'z': 3.}, option)]
+    world = [(SimpleNamespace(location=vector(i, 2, 3),
+                              rotation=SimpleNamespace(pitch=0., yaw=90., roll=0.)), option)
+             for i in range(2)]
+    trace.dense_route(gps, world)
+    gps[0][0]['lat'] = 999.
+    trace.close()
+    route = json.loads(path.read_text().splitlines()[0])
+    assert route['kind'] == 'dense_route'
+    assert len(route['route']) == 2
+    assert route['route'][0]['gps']['lat'] == 1.
+    assert route['route'][1]['location']['x'] == 1
+    assert route['route'][0]['road_option'] == 4

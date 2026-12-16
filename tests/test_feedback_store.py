@@ -8,6 +8,38 @@ from feedback_pipeline import (Anchor, CollectionRun, Correction, DatasetSnapsho
                                Rerun, TrainingRound, Trigger, Validation)
 
 
+def test_artifact_batch_syncs_directory_before_record_commit(tmp_path, monkeypatch):
+    with FeedbackStore(tmp_path) as store:
+        calls = []
+        original = store._sync_blob_directory
+        def sync_directory():
+            calls.append('directory')
+            original()
+        monkeypatch.setattr(store, '_sync_blob_directory', sync_directory)
+        with store.artifact_batch():
+            a = store.put_artifact(b'one')
+            b = store.put_artifact(b'two')
+            assert calls == []
+            store.save(TrainingRound('round', artifacts={'a': a, 'b': b}))
+            assert calls == ['directory']
+        assert calls == ['directory']
+        assert store.read_artifact(a) == b'one'
+        assert store.read_artifact(b) == b'two'
+
+
+def test_artifact_batch_directory_sync_failure_prevents_commit(tmp_path, monkeypatch):
+    with FeedbackStore(tmp_path) as store:
+        def fail_sync():
+            raise OSError('directory sync failed')
+        monkeypatch.setattr(store, '_sync_blob_directory', fail_sync)
+        with pytest.raises(OSError, match='directory sync failed'):
+            with store.artifact_batch():
+                blob = store.put_artifact(b'data')
+                store.save(TrainingRound('round', artifacts={'data': blob}))
+        with pytest.raises(KeyError):
+            store.get('round')
+
+
 def test_round_trip_linked_records_and_artifacts(tmp_path):
     with FeedbackStore(tmp_path) as store:
         image = store.put_artifact(b'camera bytes', 'image/png')

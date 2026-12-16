@@ -11,11 +11,19 @@
 #   FEEDBACK_TRIGGERS (default 1; 0 disables collision/route-lane logging),
 #   FEEDBACK_TRIGGER_CONFIG (default feedback_pipeline/trigger_config.json),
 #   FEEDBACK_CAPTURE_WINDOWS (default 1), FEEDBACK_WINDOW_CONFIG (window settings JSON),
+#   FEEDBACK_CAPTURE_SENSOR_HEADERS (default 0; observe physical sensor callback metadata),
+#   FEEDBACK_SENSOR_LIFECYCLE_TRACE (default 0; observe GNSS/IMU registration and callbacks),
+#   FEEDBACK_AUTO_EXPORT_EVENT_SOURCES (default 0; export verified diagnostic bundles after a successful run),
+#   FEEDBACK_STOP_AFTER_COMPLETE_WINDOW (default 0; end after one complete saved event window),
+#   FEEDBACK_LIDAR_CAPTURE (0 or 1; attach collector-configured LiDAR),
 #   FEEDBACK_DETERMINISM_TRACE (default 0), FEEDBACK_PROVIDER_MUTATION_TRACE (default 1 when tracing),
 #   FEEDBACK_CONTROL_REPLAY_TRACE (optional closed source trace; diagnostic only),
 #   FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME (optional last source frame),
 #   FEEDBACK_CONTROL_REPLAY_CAMERA_FRAME (optional diagnostic source frame),
 #   FEEDBACK_CONTROL_REPLAY_TREE_FRAME (optional diagnostic source frame),
+#   FEEDBACK_REPLAY_TREE_THROUGH_FRAME and FEEDBACK_REPLAY_TREE_STRIDE (optional sampled series),
+#   FEEDBACK_REPLAY_STREET_LIGHTS (0 or 1; observe light manager at replay tree frame),
+#   FEEDBACK_DIAGNOSTIC_PHYSICAL (0 or 1; diagnostic PDM live boxes and projected waypoint),
 #   FEEDBACK_PROVIDER_BATCH_FIX (default 0; requires both tracing modes),
 #   FEEDBACK_SPAWN_RECIPE_TRACE (default 0; requires determinism tracing),
 #   FEEDBACK_BATCH_RPC_TRACE (default 0; requires determinism tracing),
@@ -27,7 +35,15 @@
 #   FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT (default 0),
 #   FEEDBACK_ALIGN_PREFLIGHT_ANCHOR (default 0; requires rolling preflight),
 #   FEEDBACK_SCENARIO_TREE_INVENTORY (default 0; requires rolling preflight),
+#   FEEDBACK_RETAIN_PREFLIGHT_CANDIDATES (default 0; requires rolling preflight),
 #   FEEDBACK_SCENARIO_NODE_STATE (default 0; requires scenario tree inventory),
+#   FEEDBACK_SCENARIO_OBSERVATION_GUARD (default 0; experimental nonblocking worker exclusion),
+#   FEEDBACK_TRACE_BACKGROUND_CONTROLS (default 0; extra sampled vehicle-control RPCs),
+#   FEEDBACK_DIAGNOSTIC_LIGHTS_BUILD_ID and FEEDBACK_DIAGNOSTIC_LIGHTS_RPC
+#     (optional portable traffic-light samples; require rolling preflight),
+#   FEEDBACK_CAPTURE_PDM_CONTEXT (default 0; observe crossing context at rolling samples),
+#   FEEDBACK_TARGET_VELOCITY_TRACE (default 0; observe Python actor target-velocity calls),
+#   FEEDBACK_ACTOR_MUTATION_TRACE (default 0; observe selected Python actor mutations),
 #   FEEDBACK_PREFLIGHT_INTERVAL_FRAMES (default 20), FEEDBACK_PREFLIGHT_LOOKBACK_SECONDS (default 1),
 #   FEEDBACK_ROUND_ID (default: launch run ID),
 #   FEEDBACK_RANDOM_SEED (optional seed for Python, NumPy, PyTorch and hashing),
@@ -48,6 +64,58 @@ if [[ -n "${B2D_EVALUATOR_TIMEOUT_SECONDS:-}" ]] &&
     printf '%s\n' 'B2D_EVALUATOR_TIMEOUT_SECONDS must be a positive number.' >&2; exit 2
 fi
 if [[ "${launcher_mode}" == feedback ]]; then
+    case "${FEEDBACK_SENSOR_LIFECYCLE_TRACE:-0}" in
+        0) ;;
+        1) if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 ]]; then
+               printf '%s\n' 'Sensor lifecycle observation requires determinism tracing.' >&2; exit 2
+           fi ;;
+        *) printf '%s\n' 'FEEDBACK_SENSOR_LIFECYCLE_TRACE must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_STOP_AFTER_COMPLETE_WINDOW:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_TRIGGERS:-1}" != 1 || "${FEEDBACK_CAPTURE_WINDOWS:-1}" != 1 ||
+                  "${SUSTAINED_COLLISION_FRAMES:-1}" != 0 ]]; then
+                printf '%s\n' 'Stopping after a complete window requires triggers, window capture and SUSTAINED_COLLISION_FRAMES=0.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_STOP_AFTER_COMPLETE_WINDOW must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_ACTOR_MUTATION_TRACE:-0}" in
+        0) ;;
+        1) if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 ]]; then
+               printf '%s\n' 'Actor mutation observation requires determinism tracing.' >&2; exit 2
+           fi ;;
+        *) printf '%s\n' 'FEEDBACK_ACTOR_MUTATION_TRACE must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_AUTO_EXPORT_EVENT_SOURCES:-0}" in
+        0) ;;
+        1)
+            if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 || "${FEEDBACK_TRIGGERS:-1}" != 1 ||
+                  "${FEEDBACK_CAPTURE_WINDOWS:-1}" != 1 || "${FEEDBACK_CHECKPOINT_PREFLIGHT:-0}" != 1 ||
+                  "${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}" != 1 || "${FEEDBACK_ALIGN_PREFLIGHT_ANCHOR:-0}" != 1 ]]; then
+                printf '%s\n' 'Automatic event-source export requires tracing, triggers, windows, startup and rolling preflight, and preflight anchor alignment.' >&2; exit 2
+            fi ;;
+        *) printf '%s\n' 'FEEDBACK_AUTO_EXPORT_EVENT_SOURCES must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_DIAGNOSTIC_MULTICAMERA:-0}" in
+        0) ;;
+        1) if [[ -z "${FEEDBACK_DIAGNOSTIC_PDM_FRAME:-}" || -z "${FEEDBACK_CONTROL_REPLAY_UNTIL_FRAME:-}" ]]; then
+               printf '%s\n' 'Diagnostic multicamera capture requires a PDM diagnostic and an explicit replay end.' >&2; exit 2
+           fi ;;
+        *) printf '%s\n' 'Diagnostic multicamera capture must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_DIAGNOSTIC_PDM_REANCHOR:-0}" in
+        0) ;;
+        1) if [[ -z "${FEEDBACK_DIAGNOSTIC_PDM_FRAME:-}" ]]; then
+               printf '%s\n' 'PDM reanchoring requires an enabled diagnostic.' >&2; exit 2
+           fi ;;
+        *) printf '%s\n' 'PDM diagnostic reanchoring must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    if [[ -n "${FEEDBACK_DIAGNOSTIC_PDM_FRAME:-}" ]] &&
+       { [[ -z "${FEEDBACK_CONTROL_REPLAY_TRACE:-}" ]] || ! [[ "${FEEDBACK_DIAGNOSTIC_PDM_FRAME}" =~ ^[0-9]+$ ]] ||
+         [[ ! -x "${FEEDBACK_DIAGNOSTIC_PDM_PYTHON:-}" ]]; }; then
+        printf '%s\n' 'PDM diagnostic requires a replay source, non-negative source frame and executable PDM Python.' >&2; exit 2
+    fi
     if [[ -n "${FEEDBACK_CONTROL_REPLAY_TRACE:-}" ]]; then
         if [[ "${FEEDBACK_DETERMINISM_TRACE:-0}" != 1 || "${FEEDBACK_TRIGGERS:-1}" != 1 ||
               "${FEEDBACK_CAPTURE_WINDOWS:-1}" != 0 ]]; then
@@ -145,6 +213,13 @@ if [[ "${launcher_mode}" == feedback ]]; then
                 printf '%s\n' 'Preflight anchor alignment requires rolling preflight.' >&2; exit 2
             fi ;;
         *) printf '%s\n' 'FEEDBACK_ALIGN_PREFLIGHT_ANCHOR must be 0 or 1.' >&2; exit 2 ;;
+    esac
+    case "${FEEDBACK_RETAIN_PREFLIGHT_CANDIDATES:-0}" in
+        0) ;;
+        1) if [[ "${FEEDBACK_CHECKPOINT_ROLLING_PREFLIGHT:-0}" != 1 ]]; then
+               printf '%s\n' 'Retaining preflight candidates requires rolling preflight.' >&2; exit 2
+           fi ;;
+        *) printf '%s\n' 'FEEDBACK_RETAIN_PREFLIGHT_CANDIDATES must be 0 or 1.' >&2; exit 2 ;;
     esac
     case "${FEEDBACK_SCENARIO_TREE_INVENTORY:-0}" in
         0) ;;
@@ -309,6 +384,11 @@ save_path="${SAVE_PATH:-$(dirname "${checkpoint_endpoint}")/${run_id}}"
 if [[ "${save_path}" != /* ]]; then
     save_path="${bench2drive_root}/${save_path}"
 fi
+if [[ "${launcher_mode}" == feedback && "${FEEDBACK_AUTO_EXPORT_EVENT_SOURCES:-0}" == 1 ]] &&
+   [[ -e "${save_path}/event_sources" || -L "${save_path}/event_sources" ]]; then
+    printf 'Event-source output already exists: %s/event_sources\n' "${save_path}" >&2
+    exit 2
+fi
 mkdir -p "${save_path}"
 exec > >(tee -a "${save_path}/run.log") 2>&1
 printf '\n[launcher] Starting run at %s\n' "$(date --iso-8601=seconds)"
@@ -342,6 +422,9 @@ cd "${bench2drive_root}"
 if [[ "${split}" != all ]]; then
     python "${zoo_root}/scripts/select_closed_loop_split.py" \
         "${source_routes}" "${split}" "${selected_routes}"
+fi
+if [[ "${launcher_mode}" == feedback && "${FEEDBACK_AUTO_EXPORT_EVENT_SOURCES:-0}" == 1 ]]; then
+    python "${zoo_root}/scripts/validate_feedback_event_source_routes.py" "${selected_routes}"
 fi
 
 export CARLA_SERVER="${carla_root}/CarlaUE4.sh"
@@ -458,6 +541,13 @@ fi
 kill "${heartbeat_pid}" 2>/dev/null || true
 wait "${heartbeat_pid}" 2>/dev/null || true
 heartbeat_pid=""
+
+if [[ "${launcher_mode}" == feedback && "${FEEDBACK_AUTO_EXPORT_EVENT_SOURCES:-0}" == 1 ]]; then
+    printf '[launcher] Exporting verified event-source observations.\n'
+    python "${zoo_root}/scripts/export_benchmark_event_sources.py" \
+        --trace "${save_path}/determinism_trace.jsonl" --feedback-data "${save_path}/feedback_data" \
+        --output-dir "${save_path}/event_sources" --fail-on-rejection
+fi
 
 if command -v ffmpeg >/dev/null 2>&1; then
     generated_gifs=0

@@ -75,6 +75,16 @@ def test_global_multiple_retains_per_reason_limits():
     assert monitor.collision(3, 3, 11, {}) is None
 
 
+def test_disabled_lane_does_not_consume_global_once():
+    monitor = TriggerMonitor(global_mode='once', route_lanes_policy=TriggerPolicy('disabled', 0))
+    assert monitor.route_lanes_infraction(1, .1, {}) is None
+    assert monitor.collision(2, .2, 7, {})['type'] == 'collision'
+    assert monitor.collision(3, .3, 8, {}) is None
+    monitor.reset()
+    assert monitor.route_lanes_infraction(4, .4, {}) is None
+    assert monitor.collision(5, .5, 7, {}) is not None
+
+
 @pytest.mark.parametrize('value', [-1, float('nan'), float('inf')])
 def test_invalid_cooldown_rejected(value):
     with pytest.raises(ValueError):
@@ -82,7 +92,7 @@ def test_invalid_cooldown_rejected(value):
 
 
 def test_invalid_mode_rejected():
-    with pytest.raises(ValueError, match='once or multiple'):
+    with pytest.raises(ValueError, match='once, multiple or disabled'):
         TriggerPolicy('unlimited', 1)
     with pytest.raises(ValueError, match='Global trigger mode'):
         TriggerMonitor(global_mode='unlimited')
@@ -129,6 +139,16 @@ def test_unrelated_events_and_inappropriate_changes_are_ignored(tmp_path):
     assert not path.exists()
 
 
+def test_adapter_ignores_disabled_reason_without_reading_its_payload(tmp_path):
+    path = tmp_path / 'feedback_triggers.jsonl'
+    adapter = CarlaTriggerAdapter(str(path), collision_policy=TriggerPolicy('disabled', 0),
+                                  route_lanes_policy=TriggerPolicy('multiple', 0), global_mode='once')
+    adapter.benchmark_event(benchmark_event('COLLISION_STATIC', {}), 'created', 1, .1)
+    adapter.benchmark_event(benchmark_event('OUTSIDE_ROUTE_LANES_INFRACTION', {'distance': 1}), 'updated', 2, .2)
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [row['type'] for row in rows] == ['outside_route_lanes_infraction']
+
+
 def test_adapter_is_opt_in(tmp_path, monkeypatch):
     monkeypatch.delenv('FEEDBACK_TRIGGERS', raising=False)
     assert adapter_from_environment() is None
@@ -155,6 +175,15 @@ def test_per_reason_config_file(tmp_path, monkeypatch):
     assert monitor.policies['collision'] == TriggerPolicy('once', 0.5)
     assert monitor.policies['outside_route_lanes_infraction'] == TriggerPolicy('multiple', 3)
     assert monitor.global_mode == 'once'
+
+
+def test_collision_only_example_config():
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / 'feedback_pipeline/trigger_config_collision_once.json'
+    policies = load_trigger_config(path)
+    assert policies['global_mode'] == 'once'
+    assert policies['collision'].mode == 'once'
+    assert policies['outside_route_lanes_infraction'].mode == 'disabled'
 
 
 def test_global_once_from_config_limits_adapter_output_per_route(tmp_path, monkeypatch):

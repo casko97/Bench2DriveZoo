@@ -19,7 +19,8 @@ for line in stream:
     request = json.loads(line)
     if request.get('stop'): break
     result_frame = request['frame'] + (1 if request['imu'][0] == 99 else 0)
-    send({'status': 'control', 'frame': result_frame, 'control': {'throttle': 0.25}})
+    send({'status': 'control', 'frame': result_frame, 'control': {'throttle': 0.25},
+          'diagnostic': {'target_speed': 4.0}})
 '''
 
 
@@ -30,9 +31,16 @@ def test_worker_round_trip_and_frame_guard(tmp_path):
                              log_path=tmp_path / 'worker.log')
     process = client.process
     try:
+        with pytest.raises(ValueError, match='requires route alignment'):
+            client.initialize(ego_id=3, actor_ids=[3, 4], route=tmp_path / 'route', frame=5,
+                              diagnostic_benchmark=True)
+        with pytest.raises(ValueError, match='only in the benchmark diagnostic'):
+            client.initialize(ego_id=3, actor_ids=[3, 4], route=tmp_path / 'route', frame=5,
+                              diagnostic_reanchor=True)
         client.initialize(ego_id=3, actor_ids=[3, 4], route=tmp_path / 'route', frame=5)
         assert client.provenance == {'revision': 'test'}
         assert client.step(5, 1.0, [0] * 7) == {'throttle': 0.25}
+        assert client.last_diagnostic == {'target_speed': 4.0}
         with pytest.raises(RuntimeError, match='frame differs'):
             client.step(6, 1.05, [99] * 7)
     finally:
@@ -56,3 +64,12 @@ def test_worker_rejects_wrong_episode(tmp_path):
     with pytest.raises(RuntimeError, match='wrong episode'):
         PdmWorkerClient(sys.executable, worker, port=1, tm_port=2, episode_id=99,
                         log_path=tmp_path / 'worker.log')
+def test_diagnostic_worker_uses_evaluator_selected_ports():
+    from types import SimpleNamespace
+    from feedback_pipeline.pdm_worker_client import diagnostic_worker_ports
+    agent = SimpleNamespace(_feedback_carla_host='localhost', _feedback_carla_port=36001)
+    assert diagnostic_worker_ports(agent, 8601) == (36001, 8601)
+    with pytest.raises(ValueError):
+        diagnostic_worker_ports(SimpleNamespace(_feedback_carla_host='localhost'), 8601)
+    with pytest.raises(ValueError):
+        diagnostic_worker_ports(SimpleNamespace(_feedback_carla_host='remote', _feedback_carla_port=36001), 8601)

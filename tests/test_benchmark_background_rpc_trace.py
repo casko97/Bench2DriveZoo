@@ -124,3 +124,17 @@ def test_rejects_unrecognized_wrapper_even_if_source_unwraps():
     with pytest.raises(ValueError, match='wrapped'):
         BackgroundRpcTrace(Sink(), context).install(cls)
     assert cls._destroy_actor is unknown_wrapper
+
+
+def test_destroy_callsite_is_recorded_without_changing_execution():
+    cls, sink = behavior_class(), Sink()
+    BackgroundRpcTrace(sink, context).install(cls)
+    def exit_junction(behavior, actor):
+        behavior._destroy_actor(actor)
+    actor = Actor()
+    exit_junction(cls(), actor)
+    begin = next(row for row in sink.rows if row['kind'] == 'background_rpc_begin')
+    assert begin['caller']['function'] == 'exit_junction'
+    assert begin['caller']['file'] == __file__
+    assert type(begin['caller']['line']) is int
+    assert not actor.is_alive

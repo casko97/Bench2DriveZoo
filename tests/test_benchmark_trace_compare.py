@@ -1,6 +1,7 @@
 import json
 import pytest
-from feedback_pipeline.benchmark_trace_compare import compare_manifests, compare_traces, read_trace, summarize_worker
+from feedback_pipeline.benchmark_trace_compare import (compare_manifests, compare_traces, read_trace,
+    read_provisional_trace_snapshot, summarize_worker)
 
 
 def data(base, *, extra_actor=False, ego_x=0, digest='same'):
@@ -37,6 +38,15 @@ def test_compares_relative_frames_without_using_episode_actor_ids():
     assert result['ego_error_summary']['max_position']['position_error_m'] == 1
 
 
+def test_hybrid_mode_difference_is_not_comparable():
+    a = data(100)
+    b = data(200)
+    b[2]['diagnostic_tm_hybrid_disabled'] = True
+    result = compare_traces(*a, *b)
+    assert not result['comparable_settings']
+    assert result['settings_difference']['diagnostic_tm_hybrid_disabled'] == [False, True]
+
+
 def test_loader_rejects_unfinished_or_missing_frames(tmp_path):
     records, _, _ = data(100)
     path = tmp_path / 'trace.jsonl'
@@ -50,6 +60,28 @@ def test_loader_rejects_unfinished_or_missing_frames(tmp_path):
     path.write_text(''.join(json.dumps(row)+'\n' for row in records))
     with pytest.raises(ValueError, match='out of order'):
         read_trace(path)
+
+
+def test_provisional_snapshot_is_explicit_and_checks_integrity(tmp_path):
+    records, _, _ = data(100)
+    for i, record in enumerate(records):
+        record['sequence'] = i
+    path = tmp_path / 'snapshot.jsonl'
+    content = ''.join(json.dumps(row) + '\n' for row in records)
+    path.write_text(content)
+    assert len(read_provisional_trace_snapshot(path)[1]) == 2
+    with pytest.raises(ValueError, match='close cleanly'):
+        read_trace(path)
+    path.write_text(content[:-1])
+    with pytest.raises(ValueError, match='incomplete line'):
+        read_provisional_trace_snapshot(path)
+    path.write_text(content + json.dumps({'sequence': len(records), 'kind': 'trace_complete', 'dropped': 0}) + '\n')
+    with pytest.raises(ValueError, match='must not contain trace completion'):
+        read_provisional_trace_snapshot(path)
+    records[1]['sequence'] = 999
+    path.write_text(''.join(json.dumps(row) + '\n' for row in records))
+    with pytest.raises(ValueError, match='sequence is incomplete'):
+        read_provisional_trace_snapshot(path)
 
 
 def test_reports_skipped_frames_instead_of_assuming_consecutive_ticks():

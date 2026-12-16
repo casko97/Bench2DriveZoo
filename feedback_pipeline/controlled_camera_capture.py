@@ -44,15 +44,20 @@ def validate_camera_configs(configs):
 
 class ControlledCameraCapture:
     """Record actual camera callbacks; image writing happens off the tick thread."""
-    def __init__(self, world, ego, carla, output, capture_metadata=False, camera_configs=None):
+    def __init__(self, world, ego, carla, output, capture_metadata=False, camera_configs=None,
+                 capture_arrival_time=False):
         self.world, self.output = world, Path(output)
         self.capture_metadata = capture_metadata
+        self.capture_arrival_time = capture_arrival_time
+        if capture_arrival_time and not capture_metadata:
+            raise ValueError('arrival time capture requires sensor metadata')
         self.wait_for_writes = camera_configs is not None
         self.configs = validate_camera_configs(default_camera_configs() if camera_configs is None else camera_configs)
         self.names = tuple(self.configs)
         self.output.mkdir(parents=True, exist_ok=False)
         self.sensors, self.queues, self.workers = {}, {}, {}
         self.targets, self.errors, self.saved = [], [], {name: set() for name in self.names}
+        self.deferred = False
         self.lock, self.closed = threading.Lock(), False
         self.ready = threading.Condition(self.lock)
         self.received = {name: {} for name in self.names}
@@ -80,12 +85,15 @@ class ControlledCameraCapture:
                 worker.start()
                 def callback(image, label=name, target=q):
                     try:
+                        arrival_ns = time.monotonic_ns() if self.capture_arrival_time else None
                         digest = hashlib.sha256(image.raw_data).digest()
                         if self.capture_metadata:
                             transform = image.transform
                             metadata = {'timestamp': float(image.timestamp),
                                 'location': [transform.location.x, transform.location.y, transform.location.z],
                                 'rotation': [transform.rotation.pitch, transform.rotation.yaw, transform.rotation.roll]}
+                            if self.capture_arrival_time:
+                                metadata['arrival_monotonic_ns'] = arrival_ns
                     except Exception as exc:
                         with self.lock:
                             self.errors.append({'camera': label, 'frame': image.frame, 'error': str(exc)})
@@ -97,7 +105,8 @@ class ControlledCameraCapture:
                         previous = self.pixel_hashes[label].setdefault(image.frame, digest)
                         if self.capture_metadata:
                             prior_metadata = self.measurement_metadata[label].setdefault(image.frame, metadata)
-                            if prior_metadata != metadata:
+                            if {k: v for k, v in prior_metadata.items() if k != 'arrival_monotonic_ns'} != {
+                                    k: v for k, v in metadata.items() if k != 'arrival_monotonic_ns'}:
                                 self.conflicting[label].add(image.frame)
                         if occurrence > 1:
                             self.duplicate_hashes[label].setdefault(image.frame, []).append(digest.hex())
@@ -140,11 +149,14 @@ class ControlledCameraCapture:
             finally:
                 images.task_done()
 
-    def observe(self, snapshot, phase):
+    def observe(self, snapshot, phase, *, wait_for_frame=True):
         frame = snapshot.frame
         if phase not in ('prefix', 'continuation') or (self.targets and frame != self.targets[-1]['frame'] + 1):
             raise ValueError('invalid phase or nonconsecutive camera target frame')
         self.targets.append({'frame': frame, 'elapsed_seconds': snapshot.timestamp.elapsed_seconds, 'phase': phase})
+        if not wait_for_frame:
+            self.deferred = True
+            return
         deadline = time.monotonic() + 10.
         with self.ready:
             while any(not self.received[name].get(frame) for name in self.names):
@@ -163,9 +175,43 @@ class ControlledCameraCapture:
                         raise RuntimeError('camera writer timeout for frame {}: {}'.format(frame, missing))
                     self.ready.wait(remaining)
 
-    def finish(self):
+    def wait_capacity(self, limit=4, timeout=60.):
+        deadline = time.monotonic() + timeout
+        with self.ready:
+            while any(q.qsize() > limit for q in self.queues.values()) and not self.errors:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('camera writer queues did not drain')
+                self.ready.wait(remaining)
+            if self.errors:
+                raise RuntimeError('camera writer failed: ' + str(self.errors[:3]))
+
+    def wait_received(self, frame, timeout=30.):
+        deadline = time.monotonic() + timeout
+        with self.ready:
+            while any(not self.received[name].get(frame) for name in self.names) and not self.errors:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('camera callbacks missing for frame {}'.format(frame))
+                self.ready.wait(remaining)
+            if self.errors:
+                raise RuntimeError('camera capture failed: ' + str(self.errors[:3]))
+
+    def finish(self, post_sequence_flush_ticks=0):
+        if not isinstance(post_sequence_flush_ticks, int) or post_sequence_flush_ticks < 0:
+            raise ValueError('post_sequence_flush_ticks must be a nonnegative integer')
         if not self.targets:
             raise ValueError('no target frames')
+        if self.deferred:
+            deadline = time.monotonic() + 120.
+            with self.ready:
+                while any(row['frame'] not in self.saved[name] for row in self.targets for name in self.names):
+                    if self.errors:
+                        raise RuntimeError('camera writer failed: ' + str(self.errors[:3]))
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError('deferred camera frames did not arrive')
+                    self.ready.wait(remaining)
         self.close()
         diagnostics = {'target_frames': [row['frame'] for row in self.targets], 'errors': self.errors,
                        'cameras': {name: {
@@ -202,7 +248,8 @@ class ControlledCameraCapture:
                     'fov': common_value('fov'), 'sensor_tick': common_value('sensor_tick'),
                     'frame_association': 'CARLA reported frame IDs; capture-time alignment not independently verified',
                     'cameras': {name: spec['pose'] for name, spec in self.configs.items()},
-                    'camera_configurations': self.configs, 'frames': frames, 'post_sequence_flush_ticks': 0,
+                    'camera_configurations': self.configs, 'frames': frames,
+                    'post_sequence_flush_ticks': post_sequence_flush_ticks,
                     'identical_duplicate_callbacks': {name: sum(max(self.received[name].get(row['frame'], 0) - 1, 0)
                                                                for row in self.targets) for name in self.names}}
         (self.output / 'manifest.json').write_text(json.dumps(manifest, indent=2, allow_nan=False) + '\n')

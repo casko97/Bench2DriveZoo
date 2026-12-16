@@ -3,9 +3,13 @@ import json
 import hashlib
 import math
 
+PREFLIGHT_HISTORY_SECONDS = 1.0
+PREFLIGHT_CONTINUATION_SECONDS = 3.0
+
 
 def select_preflight_window_anchor(preflight, report_bytes, frames, trigger_frame, trigger_time, window_reason,
-                                   history_seconds=1.0, continuation_seconds=3.0):
+                                   history_seconds=PREFLIGHT_HISTORY_SECONDS,
+                                   continuation_seconds=PREFLIGHT_CONTINUATION_SECONDS):
     def failed(reason):
         return {'status': 'failed', 'reason': reason, 'checkpoint_capture_allowed': False}
 

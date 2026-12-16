@@ -25,7 +25,10 @@ def _transform(value):
 
 class BenchmarkTrace:
     """One asynchronous writer; tracing adds overhead but no simulator commands."""
-    def __init__(self, path, max_pending=4096):
+    def __init__(self, path, max_pending=4096, *, background_vehicle_controls=False):
+        if type(background_vehicle_controls) is not bool:
+            raise ValueError('background_vehicle_controls must be boolean')
+        self.background_vehicle_controls = background_vehicle_controls
         self.path = path
         self.queue = queue.Queue(max_pending)
         self.lock = threading.Lock()
@@ -46,6 +49,11 @@ class BenchmarkTrace:
                 self.queue.put_nowait(record)
             except queue.Full:
                 self.dropped += 1
+
+    def dense_route(self, gps_route, world_route):
+        """Record the benchmark's paired route before agent downsampling."""
+        from .controlled_route import serialize_dense_route
+        self.emit('dense_route', route=serialize_dense_route(gps_route, world_route))
 
     def _write(self):
         try:
@@ -118,8 +126,10 @@ class BenchmarkTrace:
                     row.update(velocity=_vector(state.get_velocity()),
                                angular_velocity=_vector(state.get_angular_velocity()),
                                acceleration=_vector(state.get_acceleration()))
-                    if actor.id == ego_id:
+                    if actor.id == ego_id or (self.background_vehicle_controls and actor.type_id.startswith('vehicle.')):
                         row['observed_control'] = control_dict(actor.get_control())
+                    if self.background_vehicle_controls and actor.type_id.startswith('vehicle.'):
+                        row['observed_speed_limit_kmh'] = float(actor.get_speed_limit())
                     actors.append(row)
             except RuntimeError as exc:
                 failures.append({'id': actor.id, 'type': actor.type_id, 'reason': str(exc)})

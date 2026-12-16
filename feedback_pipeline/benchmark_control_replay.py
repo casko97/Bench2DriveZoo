@@ -6,7 +6,7 @@ an experimental way to locate divergence while the real benchmark runs.
 import hashlib
 
 from .benchmark_trace_compare import read_trace
-from .benchmark_submitted_control_audit import audit_submitted_controls
+from .benchmark_submitted_control_audit import audit_submitted_controls, audit_submitted_control_prefix
 
 
 class BenchmarkControlReplay:
@@ -17,13 +17,19 @@ class BenchmarkControlReplay:
         with open(path, 'rb') as stream:
             if hashlib.sha256(stream.read()).hexdigest() != digest:
                 raise ValueError('source trace changed while reading')
-        audit = audit_submitted_controls(records, frames)
-        if not audit['valid']:
-            raise ValueError('source trace has incomplete submitted controls')
         controls = [row for row in records if row.get('kind') == 'submitted_control']
         if until_frame is not None:
-            if type(until_frame) is not int or until_frame not in {row['frame'] for row in controls}:
+            if type(until_frame) is not int or until_frame not in {row.get('frame') for row in controls}:
                 raise ValueError('requested last source frame is absent')
+            # A stopped run can end between a world observation and policy
+            # return. Audit the entire requested prefix, while keeping any
+            # unscoped malformed records so they cannot silently pass.
+            audit = audit_submitted_control_prefix(records, frames, until_frame)
+        else:
+            audit = audit_submitted_controls(records, frames)
+        if not audit['valid']:
+            raise ValueError('source trace has incomplete submitted controls')
+        if until_frame is not None:
             controls = [row for row in controls if row['frame'] <= until_frame]
         if not controls:
             raise ValueError('source control stream is empty')

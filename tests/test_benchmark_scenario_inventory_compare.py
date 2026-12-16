@@ -21,6 +21,16 @@ def test_match_still_does_not_validate_unobserved_state():
     assert len(result['unobserved_nodes']) == 1 and result['observed_node_paths'] == [[0]]
 
 
+def test_equal_compared_fields_do_not_certify_an_unobserved_coupled_state():
+    source = inventory()
+    source['blocked_timeout_observation'] = {'status': 'unsupported', 'reason': 'timeout inactive'}
+    result = compare_scenario_inventories(source, copy.deepcopy(source))
+    assert result['compared_fields_match'] is True
+    assert result['observed_fields_match'] is False
+    assert result['coupled_blocked_timeout_observed'] is False
+    assert result['scenario_state_validated'] is False
+
+
 def test_reports_topology_and_component_state_differences():
     source, target = inventory(), inventory()
     target['nodes'][1]['state_observation']['state']['distance'] = 1.5

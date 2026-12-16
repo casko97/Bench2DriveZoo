@@ -10,6 +10,8 @@ import threading
 
 
 def _scalar(value):
+    if type(value).__module__ == 'numpy' and hasattr(value, 'item'):
+        value = value.item()  # Scenarios pick blueprints with numpy.random.choice.
     if value is None or type(value) in (str, bool, int):
         return value
     if type(value) is float and math.isfinite(value):

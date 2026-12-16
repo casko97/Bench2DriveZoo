@@ -135,6 +135,30 @@ On a normal scenario shutdown, `run.log` reports observed-frame and sample
 counts, sampled and failed events, retained bytes, and any sampling error;
 this distinguishes a trigger-free route from a broken sampler.
 
+Set `FEEDBACK_RETAIN_PREFLIGHT_CANDIDATES=1` to also retain the eligible
+earlier samples that fall inside the saved event window. When scenario tree
+inventory is enabled, those reports include its partial observations too.
+Each is a digest-checked trigger artifact named by source frame and listed in
+`metadata.checkpoint_preflight_candidates`; samples outside the saved window
+are counted and excluded. Retention uses the existing bounded rolling history
+and reports, and pending report bytes count toward the window memory budget.
+Corrupt candidate data is marked failed rather than silently published. The
+original selected anchor and its status are unchanged. Retained samples are
+not complete scenario snapshots, and samples already evicted or never taken
+cannot be recovered.
+
+`scripts/audit_retained_preflight_candidates.py` verifies retained artifacts
+and reports which candidates have one second of recorded history and three
+seconds of continuation. Its coverage and inventory checks are diagnostic;
+they do not establish that the scenario can be reconstructed.
+
+`scripts/compare_event_candidate_inventory.py --candidate-frame FRAME` can
+inspect a retained sample against a trace-linked replay at that same candidate
+frame. It verifies the artifact, its event-window membership, source frame and
+commands, and target alignment. It reports partial field comparisons without
+accepting the candidate or establishing checkpoint restoration. Omit the option
+to compare the original selected anchor as before.
+
 These reports are read-only observations and may perturb wall-clock timing.
 They do not freeze the world, serialize any state, establish an atomic actor
 inventory, or authorize checkpoint capture. In particular, a matching frame

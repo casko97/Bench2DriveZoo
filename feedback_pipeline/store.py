@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict
 
 from .contracts import Artifact, RECORD_TYPES, Record, Validation
@@ -24,6 +25,8 @@ class FeedbackStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self.blobs = self.root / 'blobs'
         self.blobs.mkdir(exist_ok=True)
+        self._batch_artifacts = False
+        self._pending_directory_sync = False
         self.connection = sqlite3.connect(str(self.root / 'feedback.sqlite3'), timeout=30)
         self.connection.execute('PRAGMA foreign_keys=ON')
         self.connection.execute('PRAGMA journal_mode=WAL')
@@ -51,11 +54,37 @@ class FeedbackStore:
             raise IntegrityError('Invalid artifact digest')
         return self.blobs / digest
 
+    def _sync_blob_directory(self):
+        directory = os.open(str(self.blobs), os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        self._pending_directory_sync = False
+
+    @contextmanager
+    def artifact_batch(self):
+        """Group directory syncs while syncing every artifact's contents.
+
+        ``save`` flushes the directory before committing references. A failed
+        batch can leave unreferenced blobs, just like a failed record save.
+        """
+        if self._batch_artifacts:
+            raise RuntimeError('nested artifact batches are not supported')
+        self._batch_artifacts = True
+        try:
+            yield
+            if self._pending_directory_sync:
+                self._sync_blob_directory()
+        finally:
+            self._batch_artifacts = False
+
     def put_artifact(self, data, media_type='application/octet-stream'):
-        """Durably publish bytes before referencing them in a record transaction.
+        """Publish bytes before referencing them in a record transaction.
 
         An interrupted or failed record transaction can leave an unreferenced blob;
-        it cannot publish a record referring to a partially written blob.
+        it cannot publish a record referring to a partially written blob. Inside
+        an artifact batch, the directory sync is deferred until save or exit.
         """
         if not isinstance(data, bytes):
             raise TypeError('Artifact data must be bytes')
@@ -64,6 +93,11 @@ class FeedbackStore:
         artifact = Artifact(digest, len(data), media_type)
         if path.exists():
             self.read_artifact(artifact)
+            # Another writer may have published the name but not yet synced
+            # its directory entry. Sync before we commit a reference to it.
+            self._pending_directory_sync = True
+            if not self._batch_artifacts:
+                self._sync_blob_directory()
             return artifact
         fd, name = tempfile.mkstemp(prefix='.pending-', dir=str(self.blobs))
         try:
@@ -72,11 +106,9 @@ class FeedbackStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(name, str(path))
-            directory = os.open(str(self.blobs), os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            self._pending_directory_sync = True
+            if not self._batch_artifacts:
+                self._sync_blob_directory()
         finally:
             if os.path.exists(name):
                 os.unlink(name)
@@ -93,6 +125,8 @@ class FeedbackStore:
 
     def save(self, *records):
         """Atomically save records; referenced records may appear anywhere in the batch."""
+        if self._pending_directory_sync:
+            self._sync_blob_directory()
         if len({record.id for record in records}) != len(records):
             raise IntegrityError('Duplicate record ID in batch')
         with self.connection:

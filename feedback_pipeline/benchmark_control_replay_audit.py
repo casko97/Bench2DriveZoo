@@ -3,7 +3,7 @@ import math
 
 from .benchmark_trace import WEATHER_FIELDS
 from .benchmark_trace_compare import compare_traces
-from .benchmark_submitted_control_audit import audit_submitted_controls
+from .benchmark_submitted_control_audit import audit_submitted_controls, audit_submitted_control_prefix
 
 
 def audit_control_replay(source_records, source_frames, source_settings, target_records, target_frames,
@@ -18,8 +18,8 @@ def audit_control_replay(source_records, source_frames, source_settings, target_
     target_commands = {r['frame']: r['submitted_command'] for r in target_records if r.get('kind') == 'submitted_control'}
     markers = [r for r in target_records if r.get('kind') == 'replayed_control']
     errors = []
-    if not audit_submitted_controls(source_records, source_frames)['valid']:
-        errors.append('source submitted-control audit failed')
+    if not audit_submitted_control_prefix(source_records, source_frames, last)['valid']:
+        errors.append('source submitted-control prefix audit failed')
     if not audit_submitted_controls(target_records, target_frames)['valid']:
         errors.append('target submitted-control audit failed')
     if len(markers) != len(target_commands) or len({m.get('frame') for m in markers}) != len(markers):
@@ -28,6 +28,9 @@ def audit_control_replay(source_records, source_frames, source_settings, target_
         source_frame, target_frame = marker.get('source_frame'), marker.get('frame')
         if source_frame != first+i or marker.get('source_trace_sha256') != source_sha256:
             errors.append('source frame mapping or digest differs at index {}'.format(i))
+        if type(target_frame) is not int or (i and
+                (type(markers[i-1].get('frame')) is not int or target_frame != markers[i-1]['frame'] + 1)):
+            errors.append('target replay frames are not consecutive at index {}'.format(i))
         if source_frame not in source_commands or target_frame not in target_commands or source_commands[source_frame] != target_commands[target_frame]:
             errors.append('submitted control differs at index {}'.format(i))
     completions = [r for r in target_records if r.get('kind') == 'replay_control_complete']
@@ -42,6 +45,13 @@ def audit_control_replay(source_records, source_frames, source_settings, target_
     first_differences = comparison['first_differences']
     source_world = {row['frame']: row for row in selected}
     target_world = {row['frame']: row for row in target_frames}
+    # compare_traces pairs world observations by trace offset. Explicitly
+    # verify that this is the same alignment as the replay-control markers.
+    for i, marker in enumerate(markers):
+        a, b = source_world.get(marker.get('source_frame')), target_world.get(marker.get('frame'))
+        if a is None or b is None or a.get('offset') != b.get('offset'):
+            errors.append('world trace offsets do not align with replay marker at index {}'.format(i))
+            break
     for i, marker in enumerate(markers):
         a, b = source_world.get(marker.get('source_frame')), target_world.get(marker.get('frame'))
         wa = a.get('weather') if a else None
@@ -64,7 +74,9 @@ def audit_control_replay(source_records, source_frames, source_settings, target_
                         'angular_velocity_degps': 0.0, 'acceleration_mps2': 0.0}
     for marker in markers:
         a, b = source_world.get(marker.get('source_frame')), target_world.get(marker.get('frame'))
-        if a is None or b is None:
+        if (a is None or b is None or a.get('end_frame') != a.get('frame') or
+                b.get('end_frame') != b.get('frame') or not isinstance(a.get('failures'), list) or
+                not isinstance(b.get('failures'), list) or a['failures'] or b['failures']):
             actor_read_failures += 1
             continue
         try:

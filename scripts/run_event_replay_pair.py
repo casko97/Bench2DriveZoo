@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Create and check one VAD/PDM pair from a recorded event, in a single CARLA run.
+
+Replays the source controls from the route start, hands over to PDM-Lite at the
+event's candidate frame, checks the common start and the PDM continuation, and
+exports the pair. result.json is written even when the pair is rejected.
+Exit codes: 0 accepted, 1 rejected, 2 failed to produce a checkable pair.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from feedback_pipeline.benchmark_event_source_bundle import load_event_source_bundle
+from feedback_pipeline.benchmark_trace_compare import read_trace
+from feedback_pipeline.event_source_readiness import assess_reconstruction_inputs
+from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
+from feedback_pipeline.stall_guard import STALLED, run_guarded
+from feedback_pipeline.replay_pair_acceptance import (assess_extension, assess_pdm, assess_start, assess_unstuck,
+                                                      contact_before_takeover, replay_blockers)
+from scripts.run_event_recorded_replay import replay_environment, sha, validate_route
+
+
+def extract_route(routes_file, settings, output):
+    """Write the event's single route from a benchmark route file."""
+    wanted = settings['scenario'][len('RouteScenario_'):]
+    matches = [r for r in ET.parse(routes_file).getroot().findall('route') if r.get('id') == wanted]
+    if len(matches) != 1:
+        raise ValueError('route {} not found exactly once in {}'.format(wanted, routes_file))
+    root = ET.Element('routes')
+    root.append(matches[0])
+    ET.ElementTree(root).write(output, encoding='utf-8', xml_declaration=True)
+    validate_route(output, settings)
+    return output
+
+
+def read_events(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.is_file() else []
+
+
+def launch(env, route, watch):
+    with tempfile.TemporaryDirectory(prefix='feedback-replay-pair-') as namespace:
+        (Path(namespace) / 'Bench2DriveZoo').symlink_to(ROOT, target_is_directory=True)
+        env['PYTHONPATH'] = namespace + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
+        return run_guarded(['bash', str(ROOT / 'scripts/closed_loop_common.sh'), 'feedback', '--routes', str(route)],
+                           watch, env=env)
+
+
+def simulate(run_once, start_matches, output, attempts):
+    """Run until the start matches. Return the exit status and the set-aside runs.
+
+    CARLA can lose a tick, or let traffic drift slightly, in one replay and not
+    in the next. A failed or uncheckable run is returned as it is.
+    """
+    set_aside, stalled = [], False
+    while True:
+        status = run_once()
+        if status == STALLED and not stalled:
+            stalled, reason = True, 'stalled'
+        elif status == 0 and len([r for r in set_aside if r['reason'] == 'start mismatch']) + 1 < attempts and (
+                start_matches() is False):
+            reason = 'start mismatch'
+        else:
+            return status, set_aside
+        if output.exists():
+            kept = output.rename(output.with_name('{}_attempt{}'.format(output.name, len(set_aside) + 1)))
+            set_aside.append({'reason': reason, 'directory': str(kept)})
+        else:
+            set_aside.append({'reason': reason, 'directory': None})
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--source-run', required=True, type=Path, help='event collection output directory')
+    p.add_argument('--bundle', type=Path, help='event bundle; required when the run exported several')
+    p.add_argument('--routes', required=True, type=Path, help='route XML, e.g. bench2drive220.xml')
+    p.add_argument('--output-dir', required=True, type=Path)
+    p.add_argument('--pdm-python', required=True, type=Path)
+    p.add_argument('--vad-config', type=Path, default=ROOT / 'adzoo/vad/configs/VAD/VAD_base_e2e_b2d.py')
+    p.add_argument('--port', type=int, default=30000)
+    p.add_argument('--tm-port', type=int, default=50000)
+    p.add_argument('--start-attempts', type=int, default=3, help='replays to try until the start matches')
+    p.add_argument('--pdm-seconds', type=int, default=6, help='how long PDM drives, at least 3')
+    p.add_argument('--reuse-run', action='store_true', help='check an existing run in --output-dir; do not start CARLA')
+    p.add_argument('--dry-run', action='store_true')
+    args = p.parse_args()
+    began, output = time.time(), args.output_dir.resolve()
+    if output.exists() != args.reuse_run:
+        raise ValueError('output directory must {}exist'.format('' if args.reuse_run else 'not '))
+    if args.start_attempts < 1:
+        raise ValueError('at least one attempt is required')
+    if args.pdm_seconds < 3:
+        raise ValueError('PDM must drive at least three seconds')
+    if args.port == args.tm_port or not all(1 <= x <= 65535 for x in (args.port, args.tm_port)):
+        raise ValueError('invalid ports')
+    if not os.access(args.pdm_python, os.X_OK):
+        raise ValueError('PDM interpreter is not executable')
+    run = args.source_run.resolve()
+    bundles = [args.bundle.resolve()] if args.bundle else sorted((run / 'event_sources').glob('event_*.json'))
+    if len(bundles) != 1:
+        raise ValueError('expected one event bundle, found {}; use --bundle'.format(len(bundles)))
+    bundle_path, trace, store_path = bundles[0], run / 'determinism_trace.jsonl', run / 'feedback_data'
+    bundle, digest = json.loads(bundle_path.read_text()), sha(trace)
+    source, source_frames, settings = read_trace(trace)
+    with ReadOnlyFeedbackStore(store_path) as store:
+        if load_event_source_bundle(store, bundle['anchor_id'], source, source_frames, settings, digest) != bundle:
+            raise ValueError('event bundle differs from its trace or stored window')
+    blockers = replay_blockers(assess_reconstruction_inputs(bundle))
+    if settings.get('diagnostic_lidar') is not True:
+        blockers.append('source has no LiDAR')
+    if blockers:
+        raise ValueError('event cannot be replayed: ' + '; '.join(blockers))
+    candidate = bundle['candidate_frame']
+    env = replay_environment(os.environ, settings, trace, output, candidate, args.port, args.tm_port)
+    env.update({'FEEDBACK_DIAGNOSTIC_PDM_FRAME': str(candidate), 'FEEDBACK_DIAGNOSTIC_PDM_REANCHOR': '1',
+                # Keep the venv symlink: resolving it would leave the environment.
+                'FEEDBACK_DIAGNOSTIC_PDM_PYTHON': str(args.pdm_python.absolute()),
+                'FEEDBACK_DIAGNOSTIC_MULTICAMERA': '1', 'FEEDBACK_DIAGNOSTIC_PHYSICAL': '1',
+                'FEEDBACK_DIAGNOSTIC_PDM_EXTENSION_FRAMES': str(20 * (args.pdm_seconds - 3))})
+    print(json.dumps({'candidate_frame': candidate, 'trigger_frame': bundle.get('trigger_frame'),
+                      'scenario': settings['scenario'], 'output_dir': str(output)}), flush=True)
+    if args.dry_run:
+        return 0
+    marker = run / 'standin_driver.json'  # Present when the recording is not VAD's driving.
+    result = {'schema': 'feedback-replay-pair-v1', 'status': 'failed', 'reasons': [],
+              'event_bundle': str(bundle_path), 'event_bundle_sha256': sha(bundle_path), 'source_trace_sha256': digest,
+              'candidate_frame': candidate, 'trigger_type': bundle.get('trigger_record', {}).get('trigger_type'),
+              'source_driver': json.loads(marker.read_text()) if marker.is_file() else 'policy',
+              'steps': {}, 'training_ready': False,
+              'note': 'accepted means the start matched and PDM passed these checks; labels are still estimates'}
+    if not args.reuse_run:
+        with tempfile.TemporaryDirectory(prefix='feedback-route-') as folder:
+            route, watch = extract_route(args.routes, settings, Path(folder) / 'route.xml'), output / 'determinism_trace.jsonl'
+
+            def start_matches():
+                try:
+                    target, frames, _ = read_trace(watch)
+                    return assess_start(source, source_frames, target, frames, candidate)['passed']
+                except (KeyError, TypeError, ValueError, OSError):
+                    return None  # Reported by the checks below; repeating would not help.
+
+            status, result['earlier_attempts'] = simulate(lambda: launch(dict(env), route, watch), start_matches,
+                                                          output, args.start_attempts)
+        output.mkdir(parents=True, exist_ok=True)
+        result['simulation_exit_code'] = status
+        result['simulation_seconds'] = round(time.time() - began, 1)
+    checks = output / 'pair'
+    checks.mkdir()  # An earlier assessment is never overwritten.
+    target_path, capture = output / 'determinism_trace.jsonl', output / 'diagnostic_multicamera'
+
+    def step(script, *arguments):
+        command = [sys.executable, str(ROOT / 'scripts' / (script + '.py'))] + [str(a) for a in arguments]
+        started = time.time()
+        with (checks / (script + '.log')).open('w') as log:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+        result['steps'][script] = {'exit_code': code, 'seconds': round(time.time() - started, 1)}
+        if code:
+            raise ValueError('{} failed; see {}'.format(script, checks / (script + '.log')))
+
+    def together(*calls):
+        # The steps are separate read-only processes writing distinct files.
+        with ThreadPoolExecutor(len(calls)) as pool:
+            for future in [pool.submit(step, *call) for call in calls]:
+                future.result()
+
+    traces = ('--source-trace', trace, '--target-trace', target_path)
+    data = traces + ('--feedback-data', store_path)
+    try:
+        if result.get('simulation_exit_code'):
+            raise ValueError('simulation exited with status {}'.format(result['simulation_exit_code']))
+        target, target_frames, target_settings = read_trace(target_path)
+        if target_settings.get('control_replay_source_sha256') != digest:
+            raise ValueError('run replayed a different source trace')
+        result['start'] = assess_start(source, source_frames, target, target_frames, candidate)
+        together(('analyze_diagnostic_pdm_geometry', *traces, '--output', checks / 'geometry.json'),
+                 ('audit_diagnostic_physical', '--trace', target_path, '--output', checks / 'physical.json'))
+        result['pdm'] = assess_pdm(target, read_events(output / 'live_events.jsonl'),
+                                   json.loads((checks / 'geometry.json').read_text()),
+                                   json.loads((checks / 'physical.json').read_text()), candidate)
+        result['extension'] = assess_extension(target, target_frames, 20 * (args.pdm_seconds - 3))
+        result['unstuck'] = assess_unstuck(target, target_frames) if result['trigger_type'] == 'stuck' else None
+        # Rejected pairs are exported too, so that they can be inspected.
+        together(('audit_diagnostic_multicamera', '--capture', capture, '--trace', target_path,
+                  '--output', checks / 'capture.json'),
+                 ('compare_diagnostic_camera_history', '--source-bundle', bundle_path, *data, '--capture', capture,
+                  '--output', checks / 'camera_history.json', '--include-boundary'),
+                 ('export_diagnostic_event_pair', '--source-bundle', bundle_path, *data, '--capture', capture,
+                  '--output', checks / 'pair_10hz.json'),
+                 ('render_diagnostic_pdm_comparison', '--source-bundle', bundle_path, '--feedback-data', store_path,
+                  '--target-trace', target_path, '--target-video', output / 'diagnostic_pdm_front.mp4',
+                  '--output', checks / 'comparison.mp4'))
+        step('export_diagnostic_merged_lidar', '--pair', checks / 'pair_10hz.json', *data, '--capture', capture,
+             '--output-dir', checks / 'merged_lidar')
+        step('export_diagnostic_merged_actor_annotations', '--pair', checks / 'pair_10hz.json', '--merge-report',
+             checks / 'merged_lidar/report.json', *data, '--vad-config', args.vad_config, '--output', checks / 'annotations.json')
+        cameras = json.loads((checks / 'camera_history.json').read_text())['camera_observations']
+        result['max_camera_difference_bgr'] = max(row['mean_absolute_bgr'] for rows in cameras.values() for row in rows)
+        result['contact_before_takeover'] = contact_before_takeover(target, target_frames)
+        result['reasons'] = (result['start']['reasons'] + result['pdm']['reasons'] + result['extension']['reasons'] +
+                             (result['unstuck']['reasons'] if result['unstuck'] else []) +
+                             (['contact before takeover'] if result['contact_before_takeover'] else []))
+        result['status'] = 'rejected' if result['reasons'] else 'accepted'
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        result['reasons'].append('{}: {}'.format(type(exc).__name__, exc))
+    result['total_seconds'] = round(time.time() - began, 1)
+    with (checks / 'result.json').open('x') as stream:
+        json.dump(result, stream, indent=2, allow_nan=False)
+        stream.write('\n')
+    print(json.dumps({k: result.get(k) for k in ('status', 'reasons', 'start', 'pdm', 'max_camera_difference_bgr',
+                                                'simulation_seconds', 'total_seconds')}, indent=2))
+    return {'accepted': 0, 'rejected': 1}.get(result['status'], 2)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

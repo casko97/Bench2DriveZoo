@@ -10,6 +10,15 @@ camera input hashes. Default numerical tolerances are recorded in the report
 and can be supplied explicitly. Camera hashes require exact raw-image equality,
 a deliberately strict criterion that can reject visually similar inputs.
 
+For investigations where small weather differences are acceptable, the CLI's
+`--weather-tolerance` can adjust the per-field limit, and its optional camera
+pixel comparison can assess images without requiring identical hashes. Record
+the chosen limits with the results; these checks do not establish that the scene
+evolves similarly. That requires a separate continuation comparison under
+similar ego controls, including nearby actors, traffic lights and scenario
+behavior. Weather fields with different units or effects need individual
+judgment; a single tolerance is not a general equivalence guarantee.
+
 The comparison rejects missing observations, frame mismatch, actor read
 failures, missing or different weather and unvalidated scenario state. Matching
 frame reads do not prove an atomic capture. Actor/light correspondence and the

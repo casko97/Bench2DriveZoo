@@ -3,6 +3,16 @@ from collections import Counter
 import math
 
 
+def audit_submitted_control_prefix(records, frames, last_frame):
+    """Audit all control observations through an explicit source boundary."""
+    if type(last_frame) is not int:
+        raise ValueError('invalid prefix boundary')
+    prefix_records = [row for row in records if row.get('kind') in ('observation', 'submitted_control')
+                      and (type(row.get('frame')) is not int or row['frame'] <= last_frame)]
+    prefix_frames = [row for row in frames if row['frame'] <= last_frame]
+    return audit_submitted_controls(prefix_records, prefix_frames)
+
+
 def audit_submitted_controls(records, frames):
     observations = [row for row in records if row.get('kind') == 'observation']
     submitted = [row for row in records if row.get('kind') == 'submitted_control']
