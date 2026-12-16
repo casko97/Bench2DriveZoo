@@ -1,4 +1,4 @@
-"""Opt-in single-event collection stop after a complete persisted window."""
+"""Opt-in single-event collection stop once the event's window is saved or lost."""
 
 
 class StopAfterCompleteWindow:
@@ -10,7 +10,9 @@ class StopAfterCompleteWindow:
         self.monitor = trigger_monitor
 
     def ready(self, capture):
-        return capture is not None and capture.recorder.completed_window_count > 0
+        # No second event can follow, so driving on after a failed window would be useless.
+        return capture is not None and (capture.recorder.completed_window_count > 0 or
+                                        capture.recorder.failed_window_count > 0)
 
     def waiting(self, capture):
         """Whether the event has happened but its window is not saved yet."""

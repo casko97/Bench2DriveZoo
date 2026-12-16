@@ -161,7 +161,7 @@ def test_async_recorder_persists_missing_trigger_frame_as_failed(tmp_path):
                                    before=1, after=1)
     recorder.trigger(event(42))
     recorder.close()
-    assert recorder.completed_window_count == 0
+    assert recorder.completed_window_count == 0 and recorder.failed_window_count == 1
     with FeedbackStore(tmp_path) as store:
         window = store.get(store.list_ids('event_window')[0])
         assert window.status == 'failed' and window.reason

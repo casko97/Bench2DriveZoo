@@ -39,7 +39,7 @@ def test_postponing_is_limited_and_reset():
 def test_waiting_only_between_event_and_saved_window():
     monitor = SimpleNamespace(global_mode='once', policies={'c': SimpleNamespace(mode='once')}, _emitted_reasons=set())
     stop = StopAfterCompleteWindow(monitor)
-    capture = SimpleNamespace(recorder=SimpleNamespace(completed_window_count=0))
+    capture = SimpleNamespace(recorder=SimpleNamespace(completed_window_count=0, failed_window_count=0))
     assert not stop.waiting(capture) and not stop.waiting(None)
     monitor._emitted_reasons.add('c')
     assert stop.waiting(capture)

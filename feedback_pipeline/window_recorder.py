@@ -185,7 +185,7 @@ class AsyncWindowRecorder:
         self.raw_budget_dropped_frames = 0
         self.drops_during_persistence = 0
         self.persistence_count = 0
-        self._completed_window_count = 0
+        self._completed_window_count = self._failed_window_count = 0
         self.persistence_seconds = 0.0
         self.persistence_max_seconds = 0.0
         self._persisting = False
@@ -213,6 +213,12 @@ class AsyncWindowRecorder:
         """Successfully persisted windows with no coverage or sensor failure."""
         with self._raw_lock:
             return self._completed_window_count
+
+    @property
+    def failed_window_count(self):
+        """Windows that were saved as incomplete and cannot be used."""
+        with self._raw_lock:
+            return self._failed_window_count
 
     @staticmethod
     def _raw_frame_bytes(frame):
@@ -358,6 +364,9 @@ class AsyncWindowRecorder:
             if args[-1] is None:
                 with self._raw_lock:
                     self._completed_window_count += 1
+            else:
+                with self._raw_lock:
+                    self._failed_window_count += 1
         finally:
             elapsed = time.monotonic() - start
             with self._raw_lock:

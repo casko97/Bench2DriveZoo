@@ -906,7 +906,7 @@ def tick_scenario_with_stop(self):
         if benchmark_trace is not None:
             benchmark_trace.emit('feedback_stop_after_complete_window',
                                  frame=CarlaDataProvider.get_world().get_snapshot().frame)
-        print('[feedback] stopped route after the first complete window was persisted', flush=True)
+        print('[feedback] stopped route: event window {}'.format('saved' if window_capture.recorder.completed_window_count else 'incomplete, see feedback_data'), flush=True)
         self._running = False
     stop = collision_stop.take_stop()
     if stop is not None:
