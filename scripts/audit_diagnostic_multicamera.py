@@ -6,12 +6,11 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-import cv2
-import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.benchmark_trace_compare import read_trace
 from feedback_pipeline.replay_candidate_images import CAMERAS
+from feedback_pipeline.saved_images import captured
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--capture', required=True, type=Path)
@@ -47,17 +46,11 @@ for index, row in enumerate(rows):
             raise ValueError('navigation differs for {}'.format(name))
     for name in CAMERAS:
         item = row['cameras'][name]
-        if item['file'] != '{:08d}_{}.png'.format(row['source_frame'], name) or item['sensor_frame'] != target:
-            raise ValueError('invalid camera filename or frame')
-        data = (args.capture / item['file']).read_bytes()
-        if hashlib.sha256(data).hexdigest() != item['png_sha256']:
-            raise ValueError('camera PNG digest differs')
-        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
-        if image is None or list(image.shape) != item['shape'] or str(image.dtype) != item['dtype']:
-            raise ValueError('camera PNG shape or dtype differs')
-        raw = hashlib.sha256(image.tobytes()).hexdigest()
+        if item['sensor_frame'] != target:
+            raise ValueError('invalid camera frame')
+        captured(args.capture, item, '{:08d}_{}'.format(row['source_frame'], name))
         traced = observation['sensors'][name]
-        if (raw != item['raw_sha256'] or raw != traced['sha256'] or traced['frame'] != target or
+        if (item['raw_sha256'] != traced['sha256'] or traced['frame'] != target or
                 traced['shape'] != item['shape'] or traced['dtype'] != item['dtype']):
             raise ValueError('camera raw bytes differ from trace')
         pose = row['camera_pose_observations'][name]

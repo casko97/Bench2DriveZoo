@@ -26,7 +26,7 @@ scripts/run_event_replay_pair.py --source-run /path/to/source \
 
 The event's route is taken from the route file by ID. One CARLA run is enough:
 the takeover run's own prefix is compared with the source, so a separate
-recorded-control baseline is not needed. `--reuse-run` checks an existing run.
+recorded-control baseline is not needed. `--reuse-run` checks an existing run. `--simulate-only` stops before the checks.
 
 `pair/result.json` holds the verdict. `pair/` also contains the 10 Hz pair,
 merged LiDAR, estimated annotations, camera comparison and a side-by-side video.

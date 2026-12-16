@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 import sys
 
-import cv2
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.benchmark_trace_compare import read_trace
 from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
 from feedback_pipeline.replay_candidate_images import CAMERAS
+from feedback_pipeline.saved_images import captured, decode
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--source-bundle', required=True, type=Path)
@@ -93,19 +93,14 @@ with ReadOnlyFeedbackStore(args.feedback_data) as store:
         for name in CAMERAS:
             source_data = store.read_artifact(frame_record.artifacts[name])
             item = row['cameras'][name]
-            if item['file'] != '{:08d}_{}.png'.format(sf, name):
-                raise ValueError('invalid diagnostic image filename')
-            target_data = (args.capture / item['file']).read_bytes()
-            if hashlib.sha256(target_data).hexdigest() != item['png_sha256']:
-                raise ValueError('diagnostic PNG digest mismatch')
-            source_image = cv2.imdecode(np.frombuffer(source_data, np.uint8), cv2.IMREAD_UNCHANGED)
-            target_image = cv2.imdecode(np.frombuffer(target_data, np.uint8), cv2.IMREAD_UNCHANGED)
-            if source_image is None or target_image is None or source_image.shape != target_image.shape:
+            # Digests are those of the original pixels; differences of JPEG images are approximate.
+            source_image, source_hash = decode(source_data, frame_record.metadata.get('raw_sha256', {}).get(name))
+            target_image, _ = captured(args.capture, item, '{:08d}_{}'.format(sf, name))
+            target_hash = item['raw_sha256']
+            if source_image.shape != target_image.shape:
                 raise ValueError('camera image shapes differ')
-            source_hash = hashlib.sha256(source_image.tobytes()).hexdigest()
-            target_hash = hashlib.sha256(target_image.tobytes()).hexdigest()
             if (source_hash != source_obs[sf]['sensors'][name]['sha256'] or
-                    target_hash != target_obs[tf]['sensors'][name]['sha256'] or target_hash != item['raw_sha256']):
+                    target_hash != target_obs[tf]['sensors'][name]['sha256']):
                 raise ValueError('decoded camera bytes differ from trace')
             difference = np.abs(source_image[:, :, :3].astype(np.int16) - target_image[:, :, :3].astype(np.int16))
             camera_stats[name].append({'source_frame': sf, 'mean_absolute_bgr': float(difference.mean()),

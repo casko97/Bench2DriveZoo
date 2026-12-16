@@ -11,6 +11,11 @@ python scripts/collect_route_pairs.py --settings ~/collection.json \
 
 - **Continue:** run the same command again. Finished routes are skipped, and a route continues after its last finished
   stage. Only `failed` routes are tried again.
+- **Background work:** a route is checked and exported while the next one already drives, on the CPU and with low
+  priority. At most one route waits. Its line is printed when it is finished, so the output can lag by one route.
+- **Images:** saved as JPEG quality 20, like the dataset, and copied unchanged into the clips. The digest of the original
+  pixels is kept, so every image is still checked against the trace. `--lossless` saves PNG instead, for debugging and
+  for the older checkpoint tools that compare pixels.
 - **Several GPUs:** start one process per GPU with the same `--output`, and its own `--shard 1/4` (`2/4`, ...), `--gpu`,
   `--port` and `--tm-port` (at least 100 apart). Recording and replay of a route always run on the same machine and GPU.
 - **Several machines:** use separate outputs, or a shared file system that supports `flock`.
@@ -27,7 +32,7 @@ python scripts/collect_route_pairs.py --settings ~/collection.json \
 | `failed` | technical problem; tried again by the next run |
 
 Events with `needs_correction` are exported to `OUT/needs_correction`, never to `OUT/dataset`, and keep their whole
-recording (about 1 GB), so that a better correction can be tried later. `clips.json` and `pair/result.json` hold the label
+recording, so that a better correction can be tried later. `clips.json` and `pair/result.json` hold the label
 (`unsafe`, `ineffective` or `no_takeover`) and each reason with its code and time after the takeover. Codes: `collision`, `contact`,
 `near_miss` (under 0.3 m), `left_lane`, `left_route`, `red_light`, `stop_sign`, `reversed`, `no_progress`, `still_stuck`.
 Label `no_takeover` means that PDM could not start from there, so only VAD's clip exists. Codes: `off_route` (3 m or more),

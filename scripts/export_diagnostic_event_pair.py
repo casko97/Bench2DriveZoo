@@ -9,7 +9,6 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,7 +16,8 @@ from feedback_pipeline.benchmark_trace_compare import read_trace
 from feedback_pipeline.diagnostic_lidar_pair import verify_lidar_pair
 from feedback_pipeline.openloop_camera_calibration import (camera_calibration, carla_transform_matrix,
                                                             predicted_world_transforms, snapshot_world_to_camera)
-from feedback_pipeline.vad_observation_replay import CAMERAS, read_image, read_window
+from feedback_pipeline.saved_images import captured, is_jpeg, stored
+from feedback_pipeline.vad_observation_replay import CAMERAS, read_window
 
 
 def sha(data):
@@ -101,23 +101,18 @@ def main():
         source_images, target_images = {}, {}
         for name in CAMERAS:
             ref = frame['artifacts'][name]
-            image = read_image(args.feedback_data, ref)
-            if obs['sensors'][name]['frame'] != number or sha(image.tobytes()) != obs['sensors'][name]['sha256']:
-                raise ValueError('source image/trace mismatch')
-            source_images[name] = {'path': str((args.feedback_data / 'blobs' / ref['digest']).resolve()),
-                                   'sha256': ref['digest'], 'encoding': 'png'}
-            item = row['cameras'][name]
-            if item['file'] != '{:08d}_{}.png'.format(number, name) or item['sensor_frame'] != target_frame:
-                raise ValueError('invalid target camera filename or frame')
-            path = args.capture / item['file']
+            path = args.feedback_data / 'blobs' / ref['digest']
             data = path.read_bytes()
-            pixels = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
-            if (sha(data) != item['png_sha256'] or pixels is None or list(pixels.shape) != item['shape'] or
-                    str(pixels.dtype) != item['dtype'] or sha(pixels.tobytes()) != item['raw_sha256'] or
-                    item['raw_sha256'] != target_obs['sensors'][name]['sha256'] or
+            _, digest = stored(ref['digest'], data, frame['metadata'], name)
+            if obs['sensors'][name]['frame'] != number or digest != obs['sensors'][name]['sha256']:
+                raise ValueError('source image/trace mismatch')
+            source_images[name] = {'path': str(path.resolve()), 'sha256': ref['digest'],
+                                   'encoding': 'jpeg' if is_jpeg(data) else 'png'}
+            item = row['cameras'][name]
+            _, target_images[name] = captured(args.capture, item, '{:08d}_{}'.format(number, name))
+            if (item['sensor_frame'] != target_frame or item['raw_sha256'] != target_obs['sensors'][name]['sha256'] or
                     target_obs['sensors'][name]['frame'] != target_frame):
                 raise ValueError('target image/trace mismatch')
-            target_images[name] = {'path': str(path.resolve()), 'sha256': item['png_sha256'], 'encoding': 'png'}
         source_ego = frame['ego_state']
         source_cameras, source_world2ego = derived_cameras(source_images, source_ego['location'],
             source_ego['rotation_degrees'], frame['policy_context'].get('camera_pose_observations', {}), number)

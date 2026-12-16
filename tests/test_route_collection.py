@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from feedback_pipeline.route_collection import (LowDiskSpace, RouteCollector, combine, load_settings, locked, plan_routes,
+from feedback_pipeline.route_collection import (LowDiskSpace, RouteCollector, combine, load_settings, lock, locked, plan_routes,
                                                 read_routes, run_command, summarize)
 from feedback_pipeline.stall_guard import STALLED, TIMED_OUT
 
@@ -57,18 +57,22 @@ class Fake:
 
     def run(self, command, log, env=None):
         command = [str(c) for c in command]
-        if command[1].endswith('run_event_replay_pair.py'):
-            self.calls.append('replay')
+        if any(c.endswith('run_event_replay_pair.py') for c in command):
             pair = Path(command[command.index('--output-dir') + 1])
-            (pair / 'pair').mkdir(parents=True)
-            (pair / 'diagnostic_multicamera').mkdir()
+            if '--simulate-only' in command:
+                self.calls.append('replay')
+                (pair / 'diagnostic_multicamera').mkdir(parents=True)
+                return 0
+            assert command[:3] == ['nice', '-n', '10'] and env['CUDA_VISIBLE_DEVICES'] == '' and '--reuse-run' in command
+            self.calls.append('check')
+            (pair / 'pair').mkdir()
             (pair / 'pair/result.json').write_text(json.dumps(
                 {'status': self.pair, 'reasons': [] if self.pair == 'accepted' else ['PDM collided'], 'trigger_type': 'x',
                  'correction': {'label': 'unsafe', 'reasons': [
                      {'code': 'near_miss', 'detail': '0.03 m from car', 'seconds_after_takeover': 1.}]}}))
             return {'accepted': 0, 'rejected': 1, 'needs_correction': 3}.get(self.pair, 2)
         self.calls.append('export')
-        clips, pair = Path(command[command.index('--output') + 1]), Path(command[2])
+        clips, pair = Path(command[command.index('--output') + 1]), Path(command[command.index('--output') - 1])
         if self.export:
             return self.export
         report = {}
@@ -104,7 +108,7 @@ def test_accepted_route_is_trimmed_combined_and_not_repeated(tmp_path, routes_fi
     status = c.collect(r)
     folder = tmp_path / 'out/routes/7'
     assert status['outcome'] == 'accepted' and status['pdm_samples'] == 1
-    assert fake.calls == ['record', 'replay', 'export']
+    assert fake.calls == ['record', 'replay', 'check', 'export']
     assert not (folder / 'recording/feedback_data/blobs').exists() and not (folder / 'route_7/diagnostic_multicamera').exists()
     assert (folder / 'route_7/pair/result.json').is_file()
     assert c.collect(r) is None
@@ -118,9 +122,9 @@ def test_accepted_route_is_trimmed_combined_and_not_repeated(tmp_path, routes_fi
 
 
 @pytest.mark.parametrize('options,outcome,calls', [
-    ({'events': 0}, 'no_event', 1), ({'pair': 'rejected'}, 'rejected', 2), ({'recordings': (2,)}, 'failed', 1),
+    ({'events': 0}, 'no_event', 1), ({'pair': 'rejected'}, 'rejected', 3), ({'recordings': (2,)}, 'failed', 1),
     ({'recordings': (TIMED_OUT,)}, 'failed', 1), ({'recordings': (STALLED, STALLED)}, 'failed', 2),
-    ({'recordings': (STALLED, 0)}, 'accepted', 4), ({'pair': 'failed'}, 'failed', 2)])
+    ({'recordings': (STALLED, 0)}, 'accepted', 5), ({'pair': 'failed'}, 'failed', 3)])
 def test_outcomes(tmp_path, routes_file, options, outcome, calls):
     fake = Fake(**options)
     assert collector(tmp_path, routes_file, fake).collect(route(routes_file))['outcome'] == outcome
@@ -134,7 +138,7 @@ def test_failed_export_keeps_data_and_continues_there(tmp_path, routes_file):
     assert (tmp_path / 'out/routes/7/recording/feedback_data/blobs').exists()
     fake.export = 0
     assert c.collect(r)['outcome'] == 'accepted'
-    assert fake.calls == ['record', 'replay', 'export', 'export']
+    assert fake.calls == ['record', 'replay', 'check', 'export', 'export']
 
 
 def test_interrupted_recording_is_repeated_and_an_error_only_fails_its_route(tmp_path, routes_file):
@@ -187,3 +191,65 @@ def test_unsafe_correction_is_kept_with_its_reason_but_not_for_training(tmp_path
     assert combine(tmp_path / 'out') == 0 and combine(tmp_path / 'out', 'needs_correction', 'needs_correction') == 2
     assert summarize(tmp_path / 'out')['needs_correction_because'] == {'near_miss': 1}
     assert c.collect(r) is None
+
+
+def test_interrupted_check_keeps_the_simulation_but_an_unusable_one_is_repeated(tmp_path, routes_file):
+    fake = Fake()
+    c, r = collector(tmp_path, routes_file, fake), route(routes_file)
+    normal = c.run
+
+    def interrupted(command, log, env=None):
+        if '--reuse-run' not in command:
+            return normal(command, log, env=env)
+        (tmp_path / 'out/routes/7/route_7/pair').mkdir()
+        return -15
+    c.run = interrupted
+    assert c.collect(r)['outcome'] == 'failed'
+    c.run, fake.pair = normal, 'failed'
+    assert c.collect(r)['outcome'] == 'failed'
+    fake.pair = 'accepted'
+    assert c.collect(r)['outcome'] == 'accepted'
+    assert fake.calls == ['record', 'replay', 'check', 'replay', 'check', 'export']
+
+
+def test_route_stays_locked_until_its_background_work_ends(tmp_path, routes_file):
+    c, r = collector(tmp_path, routes_file, Fake()), route(routes_file)
+    work = c.simulate(r)
+    assert c.simulate(r) is None
+    assert c.finish(work)['outcome'] == 'accepted'
+    assert c.simulate(r) is None  # Finished.
+    assert lock(tmp_path / 'out/routes/7/lock', wait=False) is not None
+
+
+def test_next_route_drives_while_the_previous_one_is_checked(tmp_path, routes_file, monkeypatch, capsys):
+    import threading
+    from scripts import collect_route_pairs as script
+    second_drives, events = threading.Event(), []
+
+    class Collector:
+        def __init__(self, *args):
+            pass
+
+        def status(self, route):
+            return {}
+
+        def simulate(self, route):
+            events.append(('drive', route['id']))
+            if route['id'] == '9':
+                second_drives.set()
+            return route
+
+        def finish(self, route):
+            assert second_drives.wait(5)  # Would time out if the first route blocked the second.
+            events.append(('finish', route['id']))
+            return {'outcome': 'failed' if route['id'] == '9' else 'accepted', 'reason': '', 'seconds': {}}
+
+    monkeypatch.setattr(script, 'RouteCollector', Collector)
+    monkeypatch.setattr(script, 'load_settings', lambda path: {})
+    monkeypatch.setattr(script.signal, 'signal', lambda *args: None)
+    (tmp_path / 'out/routes').mkdir(parents=True)
+    monkeypatch.setattr(sys, 'argv', ['x', '--settings', 'x', '--routes', str(routes_file), '--output', str(tmp_path / 'out'),
+                                      '--route-ids', '7', '9'])
+    assert script.main() == 1
+    assert sorted(events) == [('drive', '7'), ('drive', '9'), ('finish', '7'), ('finish', '9')]
+    assert '[1/2] 7' in capsys.readouterr().out

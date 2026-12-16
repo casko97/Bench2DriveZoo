@@ -74,4 +74,4 @@ def test_history_audit_verifies_images_and_excludes_pdm_frames(tmp_path):
     image_path = capture.path / rows[0]['cameras']['CAM_FRONT']['file']
     image_path.write_bytes(image_path.read_bytes() + b'corrupt')
     bad = subprocess.run(args[:-1] + [str(tmp_path / 'bad.json')], capture_output=True, text=True)
-    assert bad.returncode != 0 and 'PNG digest mismatch' in bad.stderr
+    assert bad.returncode != 0 and 'file digest differs' in bad.stderr

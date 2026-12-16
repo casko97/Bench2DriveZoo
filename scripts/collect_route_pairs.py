@@ -7,8 +7,11 @@ Run the same command again to continue. With several GPUs, start one process
 per GPU with its own --shard I/N, --gpu, --port and --tm-port; they may share
 OUTPUT. The finished dataset is OUTPUT/dataset. Exit code 1 means that some
 routes failed and will be tried again by the next run.
+
+A route is checked and exported while the next one already drives.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import signal
@@ -39,7 +42,8 @@ def main():
     p.add_argument('--tm-port', type=int, default=46000)
     p.add_argument('--max-seconds', type=float, default=3600., help='limit for recording one route')
     p.add_argument('--min-free-gb', type=float, default=20.)
-    p.add_argument('--keep-raw', action='store_true', help='keep all raw images, about 2.5 GB per event')
+    p.add_argument('--keep-raw', action='store_true', help='keep all raw images')
+    p.add_argument('--lossless', action='store_true', help='record PNG instead of JPEG images, about 3.4 GB per event')
     p.add_argument('--dry-run', action='store_true', help='check the settings and print the order')
     p.add_argument('--combine-only', action='store_true', help='rebuild OUTPUT/dataset, for example after moving it')
     args = p.parse_args()
@@ -49,7 +53,7 @@ def main():
     settings = load_settings(args.settings)
     routes = plan_routes(read_routes(args.routes), args.route_ids, tuple(int(v) for v in args.shard.split('/')))
     collector = RouteCollector(ROOT, args.output, args.routes, settings, args.port, args.tm_port, args.gpu,
-                               args.max_seconds, args.keep_raw, args.min_free_gb)
+                               args.max_seconds, args.keep_raw, args.min_free_gb, args.lossless)
     waiting = [r for r in routes if collector.status(r).get('outcome') not in FINISHED]
     print('{} routes, {} still to do: {}'.format(len(routes), len(waiting), ' '.join(
         '{}({})'.format(r['id'], r['town']) for r in waiting)), flush=True)
@@ -57,19 +61,30 @@ def main():
         return 0
     signal.signal(signal.SIGTERM, stop)
     failed = 0
-    for number, route in enumerate(waiting, 1):
-        try:
-            status = collector.collect(route)
-        except LowDiskSpace as exc:
-            print('Stopped: {}'.format(exc), flush=True)
-            failed += 1
-            break
-        if status is None:
-            print('[{}/{}] {}: done or in progress in another process'.format(number, len(waiting), route['id']), flush=True)
-            continue
-        failed += status['outcome'] == 'failed'
+
+    def finish(number, route, work):
+        status = collector.finish(work)
         print('[{}/{}] {} {} {}: {} {} {}'.format(number, len(waiting), route['id'], route['town'], '+'.join(
             route['scenarios']), status['outcome'], status['reason'], status['seconds']), flush=True)
+        return status['outcome'] == 'failed'
+
+    with ThreadPoolExecutor(1) as background:  # Leaving this block waits for the last route.
+        previous = None
+        for number, route in enumerate(waiting, 1):
+            try:
+                work = collector.simulate(route)
+            except LowDiskSpace as exc:
+                print('Stopped: {}'.format(exc), flush=True)
+                failed += 1
+                break
+            if work is None:
+                print('[{}/{}] {}: done or in progress in another process'.format(number, len(waiting), route['id']), flush=True)
+                continue
+            if previous is not None:
+                failed += previous.result()  # At most one route waits, which also limits the disk use.
+            previous = background.submit(finish, number, route, work)
+        if previous is not None:
+            failed += previous.result()
     combine(args.output)
     combine(args.output, *NEEDS_CORRECTION)
     summary = summarize(args.output)

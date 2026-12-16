@@ -7,6 +7,9 @@ exports the pair. result.json is written even when the pair is rejected.
 Exit codes: 0 accepted, 1 rejected because the situation was not the recorded one,
 2 failed to produce a checkable pair, 3 valid but PDM's driving needs a better
 correction (see "correction" in result.json).
+
+With --simulate-only the script stops after CARLA; --reuse-run then does the checks,
+which need no GPU. Images are JPEG like the dataset's, unless --lossless is given.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -94,11 +97,15 @@ def main():
     p.add_argument('--start-attempts', type=int, default=3, help='replays to try until the start matches')
     p.add_argument('--pdm-seconds', type=int, default=6, help='how long PDM drives, at least 3')
     p.add_argument('--reuse-run', action='store_true', help='check an existing run in --output-dir; do not start CARLA')
+    p.add_argument('--simulate-only', action='store_true', help='stop before the checks; finish with --reuse-run')
+    p.add_argument('--lossless', action='store_true', help='save PNG instead of JPEG images')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args()
     began, output = time.time(), args.output_dir.resolve()
     if output.exists() != args.reuse_run:
         raise ValueError('output directory must {}exist'.format('' if args.reuse_run else 'not '))
+    if args.simulate_only and args.reuse_run:
+        raise ValueError('--simulate-only and --reuse-run exclude each other')
     if args.start_attempts < 1:
         raise ValueError('at least one attempt is required')
     if args.pdm_seconds < 3:
@@ -127,6 +134,7 @@ def main():
     env.update({'FEEDBACK_DIAGNOSTIC_PDM_FRAME': str(candidate), 'FEEDBACK_DIAGNOSTIC_PDM_REANCHOR': '1',
                 # Keep the venv symlink: resolving it would leave the environment.
                 'FEEDBACK_DIAGNOSTIC_PDM_PYTHON': str(args.pdm_python.absolute()),
+                'FEEDBACK_LOSSLESS_IMAGES': str(int(args.lossless)),
                 'FEEDBACK_DIAGNOSTIC_MULTICAMERA': '1', 'FEEDBACK_DIAGNOSTIC_PHYSICAL': '1',
                 'FEEDBACK_DIAGNOSTIC_PDM_EXTENSION_FRAMES': str(20 * (args.pdm_seconds - 3))})
     print(json.dumps({'candidate_frame': candidate, 'trigger_frame': bundle.get('trigger_frame'),
@@ -140,7 +148,11 @@ def main():
               'source_driver': json.loads(marker.read_text()) if marker.is_file() else 'policy',
               'steps': {}, 'training_ready': False,
               'note': 'accepted means the start matched and PDM passed these checks; labels are still estimates'}
-    if not args.reuse_run:
+    simulation = output / 'simulation.json'
+    if args.reuse_run:
+        if simulation.is_file():  # Older runs have none.
+            result.update(json.loads(simulation.read_text()))
+    else:
         with tempfile.TemporaryDirectory(prefix='feedback-route-') as folder:
             route, watch = extract_route(args.routes, settings, Path(folder) / 'route.xml'), output / 'determinism_trace.jsonl'
 
@@ -156,6 +168,10 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
         result['simulation_exit_code'] = status
         result['simulation_seconds'] = round(time.time() - began, 1)
+        simulation.write_text(json.dumps({k: result[k] for k in (
+            'earlier_attempts', 'simulation_exit_code', 'simulation_seconds')}, indent=1) + '\n')
+        if args.simulate_only:
+            return 0  # A failed simulation is reported by the checks.
     checks = output / 'pair'
     checks.mkdir()  # An earlier assessment is never overwritten.
     target_path, capture = output / 'determinism_trace.jsonl', output / 'diagnostic_multicamera'
@@ -241,9 +257,9 @@ def main():
     except (KeyError, TypeError, ValueError, OSError) as exc:
         result['reasons'].append('{}: {}'.format(type(exc).__name__, exc))
     result['total_seconds'] = round(time.time() - began, 1)
+    text = json.dumps(result, indent=2, allow_nan=False) + '\n'  # Before opening: no half-written result.
     with (checks / 'result.json').open('x') as stream:
-        json.dump(result, stream, indent=2, allow_nan=False)
-        stream.write('\n')
+        stream.write(text)
     print(json.dumps({k: result.get(k) for k in ('status', 'reasons', 'correction', 'start', 'pdm', 'max_camera_difference_bgr',
                                                 'simulation_seconds', 'total_seconds')}, indent=2))
     return {'accepted': 0, 'rejected': 1, 'needs_correction': 3}.get(result['status'], 2)

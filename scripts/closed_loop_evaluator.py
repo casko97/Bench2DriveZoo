@@ -261,15 +261,18 @@ if control_replay_path:
     if multicamera_option == '1':
         from Bench2DriveZoo.feedback_pipeline.diagnostic_multicamera_capture import (
             DiagnosticMulticameraCapture, diagnostic_capture_start)
+        from Bench2DriveZoo.feedback_pipeline.saved_images import jpeg_requested
         first = diagnostic_capture_start(control_replay.controls[0]['frame'], int(diagnostic_pdm_frame),
                                          lidar_option == '1')
         diagnostic_multicamera = DiagnosticMulticameraCapture(
             os.path.join(os.environ['SAVE_PATH'], 'diagnostic_multicamera'), first,
-            control_replay.controls[-1]['frame'], int(diagnostic_pdm_frame), include_lidar=lidar_option == '1')
+            control_replay.controls[-1]['frame'], int(diagnostic_pdm_frame), include_lidar=lidar_option == '1',
+            jpeg=jpeg_requested())
         if pdm_extension_frames:
             first = control_replay.controls[-1]['frame'] + 1
             pdm_extension_capture = DiagnosticMulticameraCapture(
-                os.path.join(os.environ['SAVE_PATH'], 'pdm_extension'), first, first + pdm_extension_frames - 1, first)
+                os.path.join(os.environ['SAVE_PATH'], 'pdm_extension'), first, first + pdm_extension_frames - 1, first,
+                jpeg=jpeg_requested())
     if control_replay_tree_frame and int(control_replay_tree_frame) not in {row['frame'] for row in control_replay.controls}:
         raise RuntimeError('Replay tree frame is outside the selected source stream')
     if control_replay_camera_frame:

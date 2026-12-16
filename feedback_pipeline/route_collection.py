@@ -100,25 +100,36 @@ class LowDiskSpace(Exception):
     pass
 
 
+def lock(path, wait=True):
+    """Return the open lock file, or None if another process holds it. Closing it ends the lock."""
+    stream = open(str(path), 'w')
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    except BlockingIOError:
+        stream.close()
+        return None
+    return stream
+
+
 @contextmanager
-def locked(path, wait=True):
-    """Yield whether this process holds the lock; it ends with the process."""
-    with open(str(path), 'w') as stream:
-        try:
-            fcntl.flock(stream, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-        except BlockingIOError:
-            yield False
-            return
-        yield True
+def locked(path):
+    with lock(path):
+        yield
+
+
+class Work:
+    """One route in progress; it keeps the route locked until it is closed."""
+    def __init__(self, folder, stream):
+        self.folder, self.stream, self.status = folder, stream, {}
 
 
 class RouteCollector:
     def __init__(self, root, output, routes_file, settings, port=45000, tm_port=46000, gpu=0, max_seconds=3600.,
-                 keep_raw=False, min_free_gb=20., run=run_command, guarded=run_guarded):
+                 keep_raw=False, min_free_gb=20., lossless=False, run=run_command, guarded=run_guarded):
         self.root, self.output, self.routes_file = Path(root), Path(output).resolve(), Path(routes_file).resolve()
         self.settings, self.port, self.tm_port, self.gpu = settings, port, tm_port, gpu
         self.max_seconds, self.keep_raw, self.min_free_gb = max_seconds, keep_raw, min_free_gb
-        self.run, self.guarded = run, guarded
+        self.lossless, self.run, self.guarded = lossless, run, guarded
 
     def environment(self):
         s = self.settings
@@ -128,7 +139,8 @@ class RouteCollector:
                    BENCH2DRIVE_ROOT=s['bench2drive_root'], B2D_ZOO_VENV=s['vad_venv'], CARLA_GARAGE_ROOT=s['garage_root'],
                    CARLA_CHECKPOINT_ROOT=s['carla_root'],
                    PYTHON_EGG_CACHE=str(self.output / 'egg_cache_{}'.format(self.port)), GPU_RANK=str(self.gpu),
-                   PORT=str(self.port), TM_PORT=str(self.tm_port))
+                   PORT=str(self.port), TM_PORT=str(self.tm_port),
+                   FEEDBACK_LOSSLESS_IMAGES=str(int(self.lossless)))
         return env
 
     def status(self, route):
@@ -136,22 +148,49 @@ class RouteCollector:
         return json.loads(path.read_text()) if path.is_file() else {}
 
     def collect(self, route):
-        """Process one route; return None if another process has or had it."""
+        """Process one route completely; return None if another process has or had it."""
+        work = self.simulate(route)
+        return None if work is None else self.finish(work)
+
+    def simulate(self, route):
+        """Do the part that needs CARLA. Pass the result to ``finish``, at most once and from any thread."""
         folder = self.output / 'routes' / route['id']
         folder.mkdir(parents=True, exist_ok=True)
-        with locked(folder / 'lock', wait=False) as mine:
-            if not mine or self.status(route).get('outcome') in FINISHED:
+        stream = lock(folder / 'lock', wait=False)
+        if stream is None:
+            return None
+        try:
+            if self.status(route).get('outcome') in FINISHED:
+                stream.close()
                 return None
-            return self.run_stages(folder, route)
+            if shutil.disk_usage(str(folder)).free < self.min_free_gb * 1e9:
+                raise LowDiskSpace('less than {} GB free'.format(self.min_free_gb))
+            work = Work(folder, stream)
+            # Stages finished by an interrupted run are kept, a half-done one is repeated.
+            work.status = {k: v for k, v in self.status(route).items()
+                           if k in ('recorded', 'simulated', 'replayed', 'seconds')}
+            work.status.update(route=route, machine=socket.gethostname(), seconds=work.status.get('seconds', {}))
+            self.run_stages(work, self.record, self.replay)
+            return work
+        except BaseException:
+            stream.close()
+            raise
 
-    def run_stages(self, folder, route):
-        # Stages finished by an interrupted run are kept, a half-done one is repeated.
-        status = {k: v for k, v in self.status(route).items() if k in ('recorded', 'replayed', 'seconds')}
-        status.update(route=route, machine=socket.gethostname(), seconds=status.get('seconds', {}))
-        path = folder / 'status.json'
-        if shutil.disk_usage(str(folder)).free < self.min_free_gb * 1e9:
-            raise LowDiskSpace('less than {} GB free'.format(self.min_free_gb))
-        for stage in (self.record, self.replay, self.export):
+    def finish(self, work):
+        """Check and export. This needs no GPU, so the next route can already drive."""
+        with work.stream:
+            status = work.status
+            if 'outcome' not in status:
+                self.run_stages(work, self.check, self.export)
+            if not self.keep_raw and status['outcome'] in FINISHED:
+                self.trim(work.folder, status['outcome'])
+            status['finished'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+            write_json(work.folder / 'status.json', status)
+            return status
+
+    def run_stages(self, work, *stages):
+        folder, status = work.folder, work.status
+        for stage in stages:
             began = time.monotonic()
             name = stage.__name__
             try:
@@ -162,13 +201,8 @@ class RouteCollector:
                 status['seconds'][name] = round(time.monotonic() - began, 1)
             if outcome:
                 status['outcome'], status['reason'] = outcome
-                break
-            write_json(path, status)
-        if not self.keep_raw and status['outcome'] in FINISHED:
-            self.trim(folder, status['outcome'])
-        status['finished'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-        write_json(path, status)
-        return status
+                return
+            write_json(folder / 'status.json', status)
 
     def record(self, folder, status):
         if status.get('recorded'):
@@ -208,19 +242,40 @@ class RouteCollector:
         # Also the name of the exported clips, so it must be unique.
         return folder / 'route_{}'.format(folder.name)
 
+    def replay_command(self, folder, *options):
+        command = [self.settings['vad_venv'] + '/bin/python', self.root / 'scripts/run_event_replay_pair.py',
+                   '--source-run', folder / 'recording', '--routes', self.routes_file, '--output-dir', self.pair(folder),
+                   '--pdm-python', self.settings['pdm_python'], '--port', self.port, '--tm-port', self.tm_port]
+        return command + ['--lossless'] * self.lossless + list(options)
+
+    def background(self, command, log):
+        """Run a step beside the simulator of the next route: no GPU, low priority."""
+        return self.run(['nice', '-n', '10'] + command, log, env=dict(self.environment(), CUDA_VISIBLE_DEVICES=''))
+
     def replay(self, folder, status):
+        if status.get('simulated') or status.get('replayed'):
+            return None
+        pair = self.pair(folder)
+        for old in [pair, *folder.glob(pair.name + '_attempt*')]:
+            if old.exists():
+                shutil.rmtree(str(old))
+        code = self.run(self.replay_command(folder, '--simulate-only'), folder / 'replay.log', env=self.environment())
+        if code:
+            return 'failed', 'replay exited with status {}; see replay.log'.format(code)
+        status['simulated'] = True
+        return None
+
+    def check(self, folder, status):
         if not status.get('replayed'):
-            pair = self.pair(folder)
-            for old in [pair, *folder.glob(pair.name + '_attempt*')]:
-                if old.exists():
-                    shutil.rmtree(str(old))
-            code = self.run([self.settings['vad_venv'] + '/bin/python', self.root / 'scripts/run_event_replay_pair.py',
-                             '--source-run', folder / 'recording', '--routes', self.routes_file, '--output-dir', pair,
-                             '--pdm-python', self.settings['pdm_python'], '--port', self.port, '--tm-port', self.tm_port],
-                            folder / 'replay.log', env=self.environment())
-            result = pair / 'pair/result.json'
+            checks = self.pair(folder) / 'pair'
+            if checks.exists():
+                shutil.rmtree(str(checks))  # An interrupted or failed check; the simulation is kept.
+            code = self.background(self.replay_command(folder, '--reuse-run'), folder / 'check.log')
+            result = checks / 'result.json'
+            if code == 2:
+                status.pop('simulated', None)  # The simulation itself was not usable, so repeat it.
             if code not in (0, 1, 3) or not result.is_file():
-                return 'failed', 'replay exited with status {}; see replay.log'.format(code)
+                return 'failed', 'check exited with status {}; see check.log and pair/result.json'.format(code)
             result = json.loads(result.read_text())
             status['replayed'] = {k: result.get(k) for k in ('status', 'reasons', 'correction', 'trigger_type', 'earlier_attempts')}
         if status['replayed']['status'] == 'rejected':
@@ -231,8 +286,8 @@ class RouteCollector:
         clips = folder / 'clips'
         if clips.exists():
             shutil.rmtree(str(clips))
-        code = self.run([self.settings['vad_venv'] + '/bin/python', self.root / 'scripts/export_openloop_pair.py',
-                         self.pair(folder), '--output', clips, '--allow-needs-correction'], folder / 'export.log', env=self.environment())
+        code = self.background([self.settings['vad_venv'] + '/bin/python', self.root / 'scripts/export_openloop_pair.py',
+                                self.pair(folder), '--output', clips, '--allow-needs-correction'], folder / 'export.log')
         if code:
             return 'failed', 'export exited with status {}; see export.log'.format(code)
         report = verify_clips(clips)

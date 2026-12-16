@@ -8,6 +8,7 @@ import time
 
 from .carla_windows import plain
 from .replay_candidate_images import CAMERAS
+from .saved_images import encode
 
 
 def diagnostic_capture_start(first_available, boundary, include_lidar):
@@ -57,7 +58,7 @@ def diagnostic_sample_rows(rows, boundary):
 
 class DiagnosticMulticameraCapture:
     def __init__(self, path, first_source_frame, last_source_frame, boundary, queue_frames=3, timeout=30.,
-                 include_lidar=False):
+                 include_lidar=False, jpeg=False):
         if (any(type(v) is not int for v in (first_source_frame, last_source_frame, boundary, queue_frames)) or
                 not first_source_frame <= boundary <= last_source_frame or queue_frames < 1 or timeout <= 0):
             raise ValueError('invalid diagnostic capture bounds')
@@ -66,7 +67,7 @@ class DiagnosticMulticameraCapture:
         self.first, self.last, self.boundary = first_source_frame, last_source_frame, boundary
         if type(include_lidar) is not bool:
             raise ValueError('include_lidar must be a Boolean')
-        self.include_lidar = include_lidar
+        self.include_lidar, self.jpeg = include_lidar, jpeg
         self.expected = last_source_frame - first_source_frame + 1
         self.queue, self.timeout = queue.Queue(queue_frames), timeout
         self.error, self.accepted, self.written, self.closed = None, 0, 0, False
@@ -126,7 +127,7 @@ class DiagnosticMulticameraCapture:
         return True
 
     def _write(self):
-        import cv2
+        kind, suffix = ('jpeg', 'jpg') if self.jpeg else ('png', 'png')
         try:
             with (self.path / 'frames.jsonl').open('x', encoding='utf-8') as stream:
                 while True:
@@ -136,17 +137,14 @@ class DiagnosticMulticameraCapture:
                     row, cameras, lidar = item
                     row['cameras'] = {}
                     for name, image in cameras.items():
-                        ok, encoded = cv2.imencode('.png', image)
-                        if not ok:
-                            raise RuntimeError('PNG encoding failed: {}'.format(name))
-                        data = encoded.tobytes()
-                        filename = '{:08d}_{}.png'.format(row['source_frame'], name)
+                        data = encode(image, self.jpeg)
+                        filename = '{:08d}_{}.{}'.format(row['source_frame'], name, suffix)
                         with (self.path / filename).open('xb') as out:
                             out.write(data)
                         row['cameras'][name] = {'file': filename, 'sensor_frame': row['target_frame'],
                             'shape': list(image.shape), 'dtype': str(image.dtype),
                             'raw_sha256': hashlib.sha256(image.tobytes()).hexdigest(),
-                            'png_sha256': hashlib.sha256(data).hexdigest()}
+                            kind + '_sha256': hashlib.sha256(data).hexdigest()}
                     if lidar is not None:
                         from .lidar_capture import encode_lidar_points
                         data = encode_lidar_points(lidar)

@@ -10,6 +10,7 @@ import uuid
 
 from .contracts import CollectionRun, TrainingRound
 from .controlled_backpressure import enqueue_with_backpressure
+from .saved_images import jpeg_requested
 from .window_recorder import AsyncWindowRecorder, CapturedFrame
 
 CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT',
@@ -138,7 +139,7 @@ class CarlaWindowCapture:
             max_bytes=int(config['max_buffer_mib'] * 1024 * 1024),
             max_raw_bytes=int(config.get('max_writer_queue_mib', config['max_buffer_mib']) * 1024 * 1024),
             queue_size=config['writer_queue_frames'], max_pending=config['max_pending_events'],
-            align_preflight_anchor=align_preflight_anchor)
+            align_preflight_anchor=align_preflight_anchor, jpeg=jpeg_requested())
 
     def capture(self, input_data, previous_controls, policy_command=None, submitted_command=None):
         snapshot = self.world.get_snapshot()

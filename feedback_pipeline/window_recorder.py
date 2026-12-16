@@ -39,6 +39,7 @@ class EncodedFrame:
     context: dict
     sensors: dict  # name -> (sensor frame, encoded bytes)
     missing: list = field(default_factory=list)
+    raw_sha256: dict = field(default_factory=dict)  # Original pixels of JPEG images.
 
     @property
     def size(self):
@@ -169,7 +170,8 @@ class AsyncWindowRecorder:
 
     def __init__(self, root, round_data, run_data, before=1.0, after=1.0,
                  max_bytes=256 * 1024 * 1024, queue_size=2, max_pending=4,
-                 max_raw_bytes=None, align_preflight_anchor=False):
+                 max_raw_bytes=None, align_preflight_anchor=False, jpeg=False):
+        self.jpeg = jpeg
         if queue_size <= 0:
             raise ValueError('queue_size must be positive')
         if type(align_preflight_anchor) is not bool:
@@ -308,7 +310,7 @@ class AsyncWindowRecorder:
                     else:
                         frame, size = payload
                         try:
-                            self.assembler.frame(self._encode(frame))
+                            self.assembler.frame(self._encode(frame, True) if self.jpeg else self._encode(frame))
                         finally:
                             del frame, payload
                             self._release_raw_bytes(size)
@@ -338,22 +340,24 @@ class AsyncWindowRecorder:
                     self._release_raw_bytes(size)
 
     @staticmethod
-    def _encode(frame):
-        import cv2
-        sensors = {}
+    def _encode(frame, jpeg=False):
+        from .saved_images import encode
+        sensors, raw_sha256 = {}, {}
         missing = list(frame.missing)
         for name, (sensor_frame, image) in frame.sensors.items():
             if name == 'LIDAR_TOP':
                 from .lidar_capture import encode_lidar_points
                 sensors[name] = (sensor_frame, encode_lidar_points(image))
                 continue
-            success, encoded = cv2.imencode('.png', image)
-            if not success:
+            try:
+                sensors[name] = (sensor_frame, encode(image, jpeg))
+            except RuntimeError:
                 missing.append(name + ': encoding failed')
                 continue
-            sensors[name] = (sensor_frame, encoded.tobytes())
+            if jpeg:
+                raw_sha256[name] = hashlib.sha256(image.tobytes()).hexdigest()
         return EncodedFrame(frame.number, frame.time, frame.ego, frame.actors,
-                            frame.lights, frame.context, sensors, missing)
+                            frame.lights, frame.context, sensors, missing, raw_sha256)
 
     def _persist_measured(self, *args):
         with self._raw_lock:
@@ -384,7 +388,8 @@ class AsyncWindowRecorder:
         run_id = self.run_data.id
         records = []
         for frame in frames:
-            artifacts = {name: self.store.put_artifact(data, 'application/x-npy' if name == 'LIDAR_TOP' else 'image/png')
+            artifacts = {name: self.store.put_artifact(data, 'application/x-npy' if name == 'LIDAR_TOP' else
+                                                     'image/jpeg' if name in frame.raw_sha256 else 'image/png')
                          for name, (_, data) in frame.sensors.items()}
             records.append(Frame('{}:{}'.format(run_id, frame.number), run_id=run_id,
                 frame_number=frame.number, simulation_time_seconds=frame.time,
@@ -392,7 +397,8 @@ class AsyncWindowRecorder:
                 ego_state=frame.ego, actor_states=frame.actors, traffic_lights=frame.lights,
                 policy_context=frame.context, artifacts=artifacts,
                 metadata={'sensor_frames': {name: number for name, (number, _) in frame.sensors.items()},
-                          'missing': frame.missing}))
+                          'missing': frame.missing,
+                          **({'raw_sha256': frame.raw_sha256} if frame.raw_sha256 else {})}))
         trigger_frame_id = '{}:{}'.format(run_id, event['frame'])
         if not any(frame.number == event['frame'] for frame in frames):
             records.append(Frame(trigger_frame_id, run_id=run_id, frame_number=event['frame'],

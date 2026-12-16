@@ -9,6 +9,8 @@ import math
 from pathlib import Path
 import sqlite3
 
+from .saved_images import is_jpeg
+
 CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT',
            'CAM_BACK', 'CAM_BACK_LEFT', 'CAM_BACK_RIGHT')
 
@@ -66,8 +68,10 @@ def read_image(root, artifact):
     if len(data) != artifact['size'] or hashlib.sha256(data).hexdigest() != digest:
         raise ValueError('camera artifact integrity failure')
     image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    if image is not None and is_jpeg(data):
+        image = cv2.cvtColor(image, cv2.COLOR_BGR2BGRA)  # Close to the original, not equal.
     if image is None or image.shape != (900, 1600, 4) or image.dtype != np.uint8:
-        raise ValueError('expected an original 1600×900 BGRA camera image')
+        raise ValueError('expected a 1600×900 camera image')
     return image
 
 

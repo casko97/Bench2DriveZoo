@@ -109,4 +109,4 @@ def test_audit_rejects_tampered_image(tmp_path):
     image_path = capture.path / row['cameras']['CAM_FRONT']['file']
     image_path.write_bytes(image_path.read_bytes() + b'tamper')
     bad = subprocess.run(args[:-1] + [str(tmp_path / 'bad.json')], capture_output=True, text=True)
-    assert bad.returncode != 0 and 'PNG digest differs' in bad.stderr
+    assert bad.returncode != 0 and 'file digest differs' in bad.stderr

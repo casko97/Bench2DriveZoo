@@ -18,16 +18,15 @@ from feedback_pipeline.benchmark_trace_compare import read_trace
 from feedback_pipeline.replay_pair_acceptance import takeover_refusal
 from feedback_pipeline.openloop_infos import (CAMERA_FOLDERS, build_info, build_meta, command_index, has_target,
                                               near_commands, source_actor, trace_actor)
+from feedback_pipeline.saved_images import encode, is_jpeg
 from feedback_pipeline.vad_observation_replay import read_window
 
 
 def save_image(source, target):
-    """Write the lossless capture with Bench2Drive's own JPEG quality."""
-    ok, encoded = cv2.imencode('.jpg', cv2.imread(str(source), cv2.IMREAD_COLOR), [cv2.IMWRITE_JPEG_QUALITY, 20])
-    if not ok:
-        raise ValueError('cannot encode {}'.format(source))
+    """Copy a JPEG unchanged; give a lossless image Bench2Drive's own JPEG quality."""
+    data = Path(source).read_bytes()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(encoded.tobytes())
+    target.write_bytes(data if is_jpeg(data) else encode(cv2.imread(str(source), cv2.IMREAD_COLOR), jpeg=True))
 
 
 def load_pair(pair, allowed):
