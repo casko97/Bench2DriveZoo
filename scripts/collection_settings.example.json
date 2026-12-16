@@ -1,0 +1,9 @@
+{
+ "carla_root": "~/carla",
+ "carla_python_egg": "~/carla/PythonAPI/carla/dist/carla-0.9.15-py3.8-linux-x86_64.egg",
+ "unreal_root": "~/UnrealEngine",
+ "bench2drive_root": "~/Bench2Drive",
+ "vad_venv": "~/Bench2DriveZoo/b2d_zoo.venv",
+ "pdm_python": "~/pdm-light.venv/bin/python",
+ "garage_root": "~/carla_garage"
+}

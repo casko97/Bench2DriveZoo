@@ -1,5 +1,6 @@
 """Shared evaluator instrumentation for standard and feedback entry points."""
 
+import contextlib
 import runpy
 import json
 import os
@@ -17,7 +18,7 @@ from leaderboard.scenarios.scenario_manager import ScenarioManager
 from leaderboard.autoagents.agent_wrapper import AgentWrapper
 from leaderboard.autoagents.autonomous_agent import AutonomousAgent
 from leaderboard.envs.sensor_interface import SensorInterface
-from srunner.scenariomanager.scenarioatomics.atomic_criteria import CollisionTest, Criterion, RouteCompletionTest
+from srunner.scenariomanager.scenarioatomics.atomic_criteria import CollisionTest, Criterion, InRouteTest, RouteCompletionTest
 from srunner.scenariomanager.traffic_events import TrafficEvent
 
 feedback_mode = len(sys.argv) > 1 and sys.argv[1] == '--feedback-pipeline'
@@ -382,6 +383,22 @@ window_capture = None
 rolling_preflight = None
 window_config = (config_from_environment() if feedback_triggers is not None and
                  os.environ.get('FEEDBACK_CAPTURE_WINDOWS', '1') == '1' else None)
+pdm_takeover_refused = False
+
+
+@contextlib.contextmanager
+def report_refused_takeover(frame, source_frame):
+    """Record why PDM could not start, then let the route end."""
+    global pdm_takeover_refused
+    from Bench2DriveZoo.feedback_pipeline.pdm_worker_client import PdmTakeoverRefused
+    try:
+        yield
+    except PdmTakeoverRefused as exc:
+        pdm_takeover_refused = True
+        benchmark_trace.emit('pdm_takeover_refused', frame=frame, source_frame=source_frame, code=exc.code, detail=exc.detail)
+        raise
+
+
 original_collision_callback = CollisionTest._count_collisions
 original_load_scenario = ScenarioManager.load_scenario
 def collision_callback_with_stop(self, event):
@@ -395,6 +412,8 @@ def collision_callback_with_stop(self, event):
 def load_scenario_with_stop_reset(self, *args, **kwargs):
     global window_capture, rolling_preflight, diagnostic_pdm_worker, diagnostic_pdm_initialized
     collision_stop.reset()
+    if route_end_hold is not None:
+        route_end_hold.reset()
     if diagnostic_disable_hybrid == '1':
         tm = CarlaDataProvider.get_client().get_trafficmanager(CarlaDataProvider.get_traffic_manager_port())
         tm.set_hybrid_physics_mode(False)
@@ -754,15 +773,18 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                             context = inspect_pdm_context(self.scenario, self.ego_vehicles[0],
                                                           os.path.join(garage, 'team_code/autopilot.py'))
                             if not context['supported']:
-                                raise RuntimeError('PDM scenario context unsupported: {}'.format(context['unsupported_reasons']))
+                                from Bench2DriveZoo.feedback_pipeline.pdm_worker_client import PdmTakeoverRefused
+                                with report_refused_takeover(target_frame, source_frame):
+                                    raise PdmTakeoverRefused('scenario_state', '; '.join(context['unsupported_reasons']))
                             route_path = os.path.join(os.environ['SAVE_PATH'], 'diagnostic_benchmark_route.json')
                             with open(route_path, 'x', encoding='utf-8') as stream:
                                 json.dump(serialize_dense_route(self.scenario.gps_route, self.scenario.route), stream, allow_nan=False)
                             vehicle_ids = [actor.id for actor in world.get_actors().filter('vehicle.*')]
-                            diagnostic_pdm_worker.initialize(ego_id=self.ego_vehicles[0].id, actor_ids=vehicle_ids,
-                                route=route_path, frame=target_frame, align_route=True, diagnostic_benchmark=True,
-                                diagnostic_reanchor=(diagnostic_reanchor == '1'),
-                                active_scenarios=context['active_scenarios'])
+                            with report_refused_takeover(target_frame, source_frame):
+                                diagnostic_pdm_worker.initialize(ego_id=self.ego_vehicles[0].id, actor_ids=vehicle_ids,
+                                    route=route_path, frame=target_frame, align_route=True, diagnostic_benchmark=True,
+                                    diagnostic_reanchor=(diagnostic_reanchor == '1'),
+                                    active_scenarios=context['active_scenarios'])
                             diagnostic_pdm_initialized = True
                             benchmark_trace.emit('diagnostic_pdm_start', frame=target_frame, source_frame=source_frame,
                                 context=context, provenance=diagnostic_pdm_worker.provenance, training_ready=False)
@@ -770,7 +792,8 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                         if imu_frame != target_frame:
                             raise RuntimeError('PDM diagnostic IMU is not synchronized')
                         snapshot_time = CarlaDataProvider.get_world().get_snapshot().timestamp.elapsed_seconds
-                        control = diagnostic_pdm_worker.step(target_frame, snapshot_time, [float(value) for value in imu])
+                        with report_refused_takeover(target_frame, source_frame):
+                            control = diagnostic_pdm_worker.step(target_frame, snapshot_time, [float(value) for value in imu])
                         result = carla.VehicleControl(**control)
                         benchmark_trace.emit('diagnostic_pdm_control', frame=target_frame, source_frame=source_frame,
                                              control=control, policy_diagnostic=diagnostic_pdm_worker.last_diagnostic,
@@ -807,7 +830,8 @@ def stop_scenario_with_window_flush(self, *args, **kwargs):
                 summary = diagnostic_multicamera.close()
                 print('[feedback] diagnostic multicamera: {}'.format(json.dumps(summary)), flush=True)
             except Exception as exc:
-                benchmark_trace.emit('trace_error', operation='diagnostic_multicamera_close', error=str(exc))
+                if not pdm_takeover_refused:  # Then PDM's images are missing for a known reason.
+                    benchmark_trace.emit('trace_error', operation='diagnostic_multicamera_close', error=str(exc))
                 print('[feedback] diagnostic multicamera failed: {}'.format(exc), flush=True)
             diagnostic_multicamera = None
         if pdm_extension_capture is not None:
@@ -1022,6 +1046,23 @@ if frame_scheduler_enabled:
 stop_monitor = eval_telemetry.start_monitor(
     os.path.join(os.environ['SAVE_PATH'], 'telemetry.jsonl'))
 
+
+
+def more_driving_needed():
+    if diagnostic_pdm_initialized:  # PDM drives until the replay ends itself.
+        return True
+    return window_stop is not None and window_stop.waiting(window_capture)
+
+
+route_end_hold = None
+if feedback_mode:
+    import py_trees
+    from Bench2DriveZoo.feedback_pipeline.route_end_hold import RouteEndHold
+    # 7 s: longer than the window after an event and the default PDM continuation.
+    route_end_hold = RouteEndHold(more_driving_needed, 140, py_trees.common.Status)
+    original_in_route_update = InRouteTest.update
+    InRouteTest.update = lambda criterion: route_end_hold.update(criterion, original_in_route_update(criterion))
+
 original_update = RouteCompletionTest.update
 original_terminate = RouteCompletionTest.terminate
 
@@ -1032,6 +1073,8 @@ def report_progress(criterion):
 
 def update_with_progress(criterion):
     result = original_update(criterion)
+    if route_end_hold is not None:
+        result = route_end_hold.update(criterion, result, completion=True)
     now = time.monotonic()
     if now - getattr(criterion, "_progress_log_time", float("-inf")) >= 30:
         report_progress(criterion)
@@ -1050,8 +1093,13 @@ RouteCompletionTest.terminate = terminate_with_progress
 
 if feedback_mode:
     import carla
-    from Bench2DriveZoo.feedback_pipeline.carla_startup import install_ready_wait
+    import subprocess
+    import time
+    from Bench2DriveZoo.feedback_pipeline.carla_startup import (install_ready_wait, keep_other_simulators,
+                                                                skip_fixed_wait)
     install_ready_wait(carla)
+    skip_fixed_wait(time)
+    keep_other_simulators(subprocess)
 
 evaluator = sys.argv[1]
 sys.argv = sys.argv[1:]

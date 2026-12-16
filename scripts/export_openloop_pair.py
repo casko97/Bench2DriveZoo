@@ -15,6 +15,7 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.benchmark_trace_compare import read_trace
+from feedback_pipeline.replay_pair_acceptance import takeover_refusal
 from feedback_pipeline.openloop_infos import (CAMERA_FOLDERS, build_info, build_meta, command_index, has_target,
                                               near_commands, source_actor, trace_actor)
 from feedback_pipeline.vad_observation_replay import read_window
@@ -29,10 +30,10 @@ def save_image(source, target):
     target.write_bytes(encoded.tobytes())
 
 
-def load_pair(pair, allow_rejected):
+def load_pair(pair, allowed):
     result = json.loads((pair / 'pair/result.json').read_text())
-    if result['status'] != 'accepted' and not allow_rejected:
-        raise ValueError('{} is {}; only accepted pairs are exported'.format(pair.name, result['status']))
+    if result['status'] not in allowed:
+        raise ValueError('{} is {}; this is not exported by default'.format(pair.name, result['status']))
     bundle_path = Path(result['event_bundle'])
     run = bundle_path.parents[1]
     bundle = json.loads(bundle_path.read_text())
@@ -43,9 +44,9 @@ def load_pair(pair, allow_rejected):
     return result, run, bundle, (source, source_frames, settings), (target, target_frames)
 
 
-def clip_rows(pair, allow_rejected=False):
+def clip_rows(pair, allowed=('accepted',)):
     """Return clip-independent rows for both branches at 10 Hz."""
-    result, run, bundle, (source, source_frames, settings), (target, target_frames) = load_pair(pair, allow_rejected)
+    result, run, bundle, (source, source_frames, settings), (target, target_frames) = load_pair(pair, allowed)
     window = read_window(run / 'feedback_data', bundle['window_id'])
     candidate = bundle['candidate_frame']
     dense = [r for r in source if r['kind'] == 'dense_route'][0]['route']
@@ -102,7 +103,10 @@ def clip_rows(pair, allow_rejected=False):
     info = {'source_driver': result.get('source_driver', 'policy'), 'scenario': settings['scenario'],
             'town': settings['map'].rsplit('/', 1)[-1], 'trigger': result['trigger_type'],
             'trigger_relative_seconds': (bundle['trigger_frame'] - candidate) * .05,
-            'command_agreement': [agreed, checked], 'status': result['status']}
+            'command_agreement': [agreed, checked], 'status': result['status'],
+            'correction': result.get('correction')}
+    if takeover_refusal(target):
+        return info, specs, {'vad': vad}
     return info, specs, {'vad': vad, 'pdm': history + pdm}
 
 
@@ -129,12 +133,15 @@ def main():
     p.add_argument('pairs', nargs='+', type=Path, help='output directories of run_event_replay_pair.py')
     p.add_argument('--output', required=True, type=Path)
     p.add_argument('--allow-rejected', action='store_true')
+    p.add_argument('--allow-needs-correction', action='store_true',
+                   help='also export PDM driving labelled unsafe or ineffective; not for training')
     args = p.parse_args()
+    allowed = ['accepted'] + ['needs_correction'] * args.allow_needs_correction + ['rejected'] * args.allow_rejected
     root = args.output.resolve()
     (root / 'infos').mkdir(parents=True)
     clips, report = [], {}
     for pair in args.pairs:
-        info, specs, branches = clip_rows(pair.resolve(), args.allow_rejected)
+        info, specs, branches = clip_rows(pair.resolve(), allowed)
         stand_in = isinstance(info['source_driver'], dict)
         for branch, rows in branches.items():
             driver = 'standin' if branch == 'vad' and stand_in else branch

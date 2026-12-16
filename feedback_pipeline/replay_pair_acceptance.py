@@ -15,6 +15,8 @@ START_LIMITS = {'position_m': .05, 'rotation_deg': .5, 'velocity_mps': .05,
 PDM_LIMITS = {'max_route_distance_m': 2., 'max_reverse_m': .5, 'min_progress_m': 1.}
 # Passing an obstacle moves PDM's own route by about one lane, not the saved one.
 OBSTACLE_ROUTE_DISTANCE_M = 5.5
+# PDM may take over a car that VAD already drove off the route, and must return it.
+RECOVERY_MARGIN_M = .5
 MIN_UNSTUCK_M = 3.  # More than a stuck driver creeps in six seconds.
 VIOLATIONS = ('COLLISION_STATIC', 'COLLISION_VEHICLE', 'COLLISION_PEDESTRIAN', 'OUTSIDE_ROUTE_LANES_INFRACTION')
 # These readiness rules concern component restoration only. Replaying the whole
@@ -46,9 +48,13 @@ def _actor_errors(x, y):
 
 
 def assess_start(source, source_frames, target, target_frames, candidate, limits=None):
-    """Compare every replayed frame up to and including the takeover frame."""
+    """Compare every replayed frame up to and including the takeover frame.
+
+    If PDM refused the takeover, the run ended there, so that frame is missing.
+    """
+    refused = takeover_refusal(target)
     limits = dict(START_LIMITS if limits is None else limits)
-    reasons, start = [], _single(target, 'diagnostic_pdm_start')
+    reasons, start = [], refused or _single(target, 'diagnostic_pdm_start')
     if start['source_frame'] != candidate:
         raise ValueError('takeover did not start at the candidate frame')
     markers = [r for r in target if r.get('kind') == 'replayed_control']
@@ -64,7 +70,7 @@ def assess_start(source, source_frames, target, target_frames, candidate, limits
     left, right = ({f['frame']: f for f in frames} for frames in (source_frames, target_frames))
     maximum, boundary = dict.fromkeys(limits, 0.), dict.fromkeys(limits, 0.)
     first_bad, compared, flags = None, 0, set()
-    pairs = [(m['source_frame'], m['frame']) for m in markers] + [(candidate, start['frame'])]
+    pairs = [(m['source_frame'], m['frame']) for m in markers] + ([] if refused else [(candidate, start['frame'])])
     for source_frame, target_frame in pairs:
         a, b = left[source_frame], right[target_frame]
         if any(f['failures'] or f['end_frame'] != f['frame'] for f in (a, b)):
@@ -94,7 +100,17 @@ def assess_start(source, source_frames, target, target_frames, candidate, limits
             'takeover_frame_errors': boundary, 'first_mismatch_source_frame': first_bad}
 
 
-def _first_contact(target, target_frames, first, last):
+def takeover_refusal(target):
+    return next((r for r in target if r.get('kind') == 'pdm_takeover_refused'), None)
+
+
+def violations_before(live_events, frame):
+    return ['violation before takeover: {}'.format(v) for v in sorted(
+        {e['type'] for e in live_events if e['type'] in VIOLATIONS and e['frame'] < frame})]
+
+
+def _gaps(target, target_frames, first, last):
+    """Yield frame, road user and planar gap for everyone near the ego."""
     boxes = {a['id']: a['bounding_box'] for r in target
              if r.get('kind') in ('diagnostic_physical_observation', 'pdm_extension_physical_observation')
              for a in r['actors'] if a['bounding_box'] is not None}
@@ -110,9 +126,23 @@ def _first_contact(target, target_frames, first, last):
             if (actor is ego or actor['id'] not in boxes or not actor['type'].startswith(('vehicle.', 'walker.pedestrian.')) or
                     math.dist(actor['transform']['location'], ego['transform']['location']) > 15.):
                 continue
-            if separating_axis_gap(own, footprint(actor, boxes[actor['id']])) == 0:
-                return frame['frame'], actor
-    return None
+            yield frame['frame'], actor, separating_axis_gap(own, footprint(actor, boxes[actor['id']]))
+
+
+def _first_contact(target, target_frames, first, last):
+    return next(((number, actor) for number, actor, gap in _gaps(target, target_frames, first, last) if gap == 0), None)
+
+
+def closest_approach(target, target_frames):
+    """PDM's smallest gap to a road user during its whole drive, or None."""
+    start = _single(target, 'diagnostic_pdm_start')['frame']
+    rows = list(_gaps(target, target_frames, start, math.inf))
+    if not rows:
+        return None
+    number, actor, gap = min(rows, key=lambda r: r[2])
+    return {'gap_m': gap, 'seconds_after_takeover': round((number - start) * .05, 2), 'actor_id': actor['id'],
+            'type': actor['type'], 'gap_at_takeover_m': next(
+                (g for n, a, g in rows if n == start and a['id'] == actor['id']), math.inf)}
 
 
 def contact_before_takeover(target, target_frames):
@@ -121,7 +151,7 @@ def contact_before_takeover(target, target_frames):
     Bench2Drive can report a collision seconds after the real contact, which
     would place the takeover after it. Box sizes come from the takeover run.
     """
-    start = _single(target, 'diagnostic_pdm_start')['frame']
+    start = (takeover_refusal(target) or _single(target, 'diagnostic_pdm_start'))['frame']
     contact = _first_contact(target, target_frames, 0, start)
     return contact and {'frames_before_takeover': start - contact[0], 'actor_id': contact[1]['id'],
                         'type': contact[1]['type']}
@@ -169,17 +199,23 @@ def assess_pdm(target, live_events, geometry, physical, candidate, limits=None):
         raise ValueError('geometry or physical report does not cover the continuation')
     reasons = []
     violations = sorted({e['type'] for e in live_events if e['type'] in VIOLATIONS and e['frame'] >= controls[0]['frame']})
-    before = sorted({e['type'] for e in live_events if e['type'] in VIOLATIONS and e['frame'] < controls[0]['frame']})
     reasons += ['PDM {}'.format(v) for v in violations]
-    reasons += ['violation before takeover: {}'.format(v) for v in before]
+    reasons += violations_before(live_events, controls[0]['frame'])
     if physical['frames_with_planar_overlap']:
         reasons.append('PDM footprint overlaps another road user')
     if physical['frames_with_missing_boxes']:
         reasons.append('nearby actor boxes missing')
     progress = [row['pdm']['route']['progress_m'] for row in geometry['per_frame']]
     gained, reversed_by = progress[-1] - progress[0], progress[0] - min(progress)
-    if not geometry['pdm']['max_route_distance_m'] <= limits['max_route_distance_m']:
+    # After the route end there is no route to compare with.
+    on_route = [row['pdm']['route']['lateral_distance_m'] for row in geometry['per_frame']
+                if not row['pdm']['route'].get('beyond_route_end_m')]
+    started, limit = geometry['per_frame'][0]['pdm']['route']['lateral_distance_m'], limits['max_route_distance_m']
+    farthest = max(on_route, default=started)
+    if not farthest <= (limit if started <= limit else started + RECOVERY_MARGIN_M):
         reasons.append('PDM too far from the route')
+    elif on_route and not on_route[-1] <= limit:
+        reasons.append('PDM did not return to the route')
     if not reversed_by <= limits['max_reverse_m']:
         reasons.append('PDM moved backwards along the route')
     hazards = sum(any(row['policy'].get(k) is True for k in ('vehicle_hazard', 'walker_hazard', 'light_hazard'))
@@ -188,9 +224,12 @@ def assess_pdm(target, live_events, geometry, physical, candidate, limits=None):
     slowed = sum(row['policy'].get('speed_reduced_by_obj_type') is not None for row in geometry['per_frame'])
     if not gained >= limits['min_progress_m'] and not hazards and not slowed:
         reasons.append('PDM stopped without a reported hazard')
-    return {'passed': not reasons, 'reasons': reasons, 'limits': limits, 'violations': violations,
+    return {'passed': not reasons, 'reasons': reasons, 'limits': limits,
+            # These make the comparison itself invalid; the others concern PDM's driving.
+            'situation_reasons': [r for r in reasons if r.startswith(('violation before', 'nearby actor boxes'))], 'violations': violations,
             'progress_m': gained, 'source_progress_m': geometry['per_frame'][-1]['source']['route']['progress_m'] -
             geometry['per_frame'][0]['source']['route']['progress_m'],
-            'max_route_distance_m': geometry['pdm']['max_route_distance_m'], 'hazard_frames': hazards,
+            'max_route_distance_m': farthest, 'start_route_distance_m': started,
+            'frames_after_route_end': len(controls) - len(on_route), 'hazard_frames': hazards,
             'slowed_for_object_frames': slowed, 'pdm_scenario_entries': entries,
             'minimum_gap_m': physical['minimum_axis_gap_m'], 'full_steer_frames': geometry['full_steer_frames']}

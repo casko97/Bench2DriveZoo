@@ -52,3 +52,23 @@ def test_only_first_client_waits_and_class_is_restored(failures, options):
     assert module.Client is not client
     assert isinstance(module.Client('localhost', 7), client)
     assert module.Client is client and len(messages) == 1
+
+
+def test_fixed_wait_is_skipped_once():
+    from feedback_pipeline.carla_startup import skip_fixed_wait
+    calls = []
+    module = SimpleNamespace(sleep=calls.append)
+    skip_fixed_wait(module)
+    for duration in (5, 30, 30):
+        module.sleep(duration)
+    assert calls == [5, 30]
+
+
+def test_crash_cleanup_spares_other_simulators():
+    import subprocess
+    from feedback_pipeline.carla_startup import keep_other_simulators
+    module = SimpleNamespace(Popen=subprocess.Popen)
+    keep_other_simulators(module)
+    spared = module.Popen("ps -ef | grep '-graphicsadapter=0' | echo killed", shell=True, stdout=subprocess.PIPE)
+    other = module.Popen('echo run', shell=True, stdout=subprocess.PIPE)
+    assert spared.communicate()[0] == b'' and other.communicate()[0] == b'run\n'

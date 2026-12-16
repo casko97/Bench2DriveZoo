@@ -27,3 +27,9 @@ def test_zero_length_and_invalid_points():
         inspect_route_geometry(rows([(0, 0, 0), (0, 0, 1)]), (0, 0, 0), 0)
     with pytest.raises(ValueError):
         inspect_route_geometry(rows([(0, 0, 0), (1, 0, 0)]), (float('nan'), 0, 0), 0)
+
+
+def test_distance_beyond_the_route_end_is_reported():
+    route = rows([(0, 0, 0), (10, 0, 0), (20, 0, 0)])
+    assert inspect_route_geometry(route, (26, 1, 0), 0)['closest']['beyond_route_end_m'] == pytest.approx(6)
+    assert inspect_route_geometry(route, (12, 1, 0), 0)['closest']['beyond_route_end_m'] == 0

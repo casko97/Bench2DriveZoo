@@ -396,7 +396,10 @@ printf 'Console log: %s/run.log\n' "${save_path}"
 printf 'Checkpoint: %s\n' "${checkpoint_endpoint}"
 printf 'Run artifacts: %s\n' "${save_path}"
 planner_type="${PLANNER_TYPE:-only_traj}"
-team_agent="${TEAM_AGENT:-leaderboard/team_code/vad_b2d_agent.py}"
+# Bench2Drive's own link may point to another checkout, so use the agent beside this script.
+own_agent="$(realpath --relative-to="${bench2drive_root}" "${zoo_root}/team_code/vad_b2d_agent.py")"
+team_agent="${TEAM_AGENT:-${own_agent}}"
+printf 'Agent: %s\n' "$(realpath -m "${bench2drive_root}/${team_agent}")"
 team_config="${TEAM_CONFIG:-Bench2DriveZoo/adzoo/vad/configs/VAD/VAD_base_e2e_b2d.py+Bench2DriveZoo/ckpts/vad_b2d_base/vad_b2d_base.pth}"
 
 required_paths=(
@@ -506,7 +509,7 @@ printf 'CARLA GNSS/IMU noise seed: %s (IMU uses seed + 1)\n' "${sensor_noise_see
 if [[ "${launcher_mode}" == feedback && -n "${FEEDBACK_RANDOM_SEED:-}" ]]; then
     printf 'Feedback Python, NumPy, PyTorch and hash seed: %s\n' "${FEEDBACK_RANDOM_SEED}"
 fi
-printf 'Starting evaluator on GPU %s. It launches CARLA offscreen and waits 30 seconds before connecting.\n' "${gpu_rank}"
+printf 'Starting evaluator on GPU %s. It launches CARLA offscreen first.\n' "${gpu_rank}"
 printf 'Evaluator output follows; periodic messages indicate elapsed time, not simulation progress.\n'
 (
     elapsed=0

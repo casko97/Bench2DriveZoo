@@ -1,8 +1,17 @@
-"""Pure-pursuit route following without any perception."""
+"""Pure-pursuit route following without any perception, or playback of a recording."""
+import json
 import math
 
 BEND_SPEED, BEND_DEGREES = 4.5, 20.
 WHEELBASE, MAX_STEER = 2.9, math.radians(70)
+
+
+def recorded_controls(trace):
+    """Steer, throttle and brake of every step in a determinism trace."""
+    with open(str(trace)) as stream:
+        rows = [json.loads(line) for line in stream if '"submitted_control"' in line]
+    return [tuple(r['submitted_command'][k] for k in ('steer', 'throttle', 'brake'))
+            for r in rows if r['kind'] == 'submitted_control']
 
 
 def _wrap(angle):

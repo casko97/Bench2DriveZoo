@@ -59,7 +59,8 @@ by judgement, not tuned.  Camera differences are reported but not limited.
 
 `TEAM_AGENT=<path from the Bench2Drive root>/team_code/standin_b2d_agent.py` replaces
 VAD by a route follower that ignores traffic, about 2.7 times faster per step.
-`STANDIN_SPEED` and `STANDIN_LEFT_OFFSET` adjust it. Its results are marked as not VAD
+`STANDIN_SPEED` and `STANDIN_LEFT_OFFSET` adjust it, and
+`STANDIN_CONTROLS=<determinism_trace.jsonl>` repeats the driving of an earlier recording. Its results are marked as not VAD
 in `source_driver` and must not be used for training.
 
 ## Scenario types

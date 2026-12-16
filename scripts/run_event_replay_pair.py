@@ -4,7 +4,9 @@
 Replays the source controls from the route start, hands over to PDM-Lite at the
 event's candidate frame, checks the common start and the PDM continuation, and
 exports the pair. result.json is written even when the pair is rejected.
-Exit codes: 0 accepted, 1 rejected, 2 failed to produce a checkable pair.
+Exit codes: 0 accepted, 1 rejected because the situation was not the recorded one,
+2 failed to produce a checkable pair, 3 valid but PDM's driving needs a better
+correction (see "correction" in result.json).
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -21,11 +23,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from feedback_pipeline.benchmark_event_source_bundle import load_event_source_bundle
 from feedback_pipeline.benchmark_trace_compare import read_trace
+from feedback_pipeline.correction_label import label_correction, label_refusal
 from feedback_pipeline.event_source_readiness import assess_reconstruction_inputs
 from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
 from feedback_pipeline.stall_guard import STALLED, run_guarded
-from feedback_pipeline.replay_pair_acceptance import (assess_extension, assess_pdm, assess_start, assess_unstuck,
-                                                      contact_before_takeover, replay_blockers)
+from feedback_pipeline.replay_pair_acceptance import (assess_extension, assess_pdm, assess_start, assess_unstuck, closest_approach,
+                                                      contact_before_takeover, replay_blockers, takeover_refusal,
+                                                      violations_before)
 from scripts.run_event_recorded_replay import replay_environment, sha, validate_route
 
 
@@ -173,12 +177,8 @@ def main():
 
     traces = ('--source-trace', trace, '--target-trace', target_path)
     data = traces + ('--feedback-data', store_path)
-    try:
-        if result.get('simulation_exit_code'):
-            raise ValueError('simulation exited with status {}'.format(result['simulation_exit_code']))
-        target, target_frames, target_settings = read_trace(target_path)
-        if target_settings.get('control_replay_source_sha256') != digest:
-            raise ValueError('run replayed a different source trace')
+
+    def check_driving():
         result['start'] = assess_start(source, source_frames, target, target_frames, candidate)
         together(('analyze_diagnostic_pdm_geometry', *traces, '--output', checks / 'geometry.json'),
                  ('audit_diagnostic_physical', '--trace', target_path, '--output', checks / 'physical.json'))
@@ -204,19 +204,49 @@ def main():
         cameras = json.loads((checks / 'camera_history.json').read_text())['camera_observations']
         result['max_camera_difference_bgr'] = max(row['mean_absolute_bgr'] for rows in cameras.values() for row in rows)
         result['contact_before_takeover'] = contact_before_takeover(target, target_frames)
-        result['reasons'] = (result['start']['reasons'] + result['pdm']['reasons'] + result['extension']['reasons'] +
-                             (result['unstuck']['reasons'] if result['unstuck'] else []) +
+        result['reasons'] = (result['start']['reasons'] + result['pdm']['situation_reasons'] +
                              (['contact before takeover'] if result['contact_before_takeover'] else []))
-        result['status'] = 'rejected' if result['reasons'] else 'accepted'
+        result['closest_approach'] = closest_approach(target, target_frames)
+        driving = ([r for r in result['pdm']['reasons'] if r not in result['pdm']['situation_reasons']] +
+                   result['extension']['reasons'] + (result['unstuck']['reasons'] if result['unstuck'] else []))
+        takeover = next(r['frame'] for r in target if r['kind'] == 'diagnostic_pdm_start')
+        result['correction'] = label_correction(takeover, read_events(output / 'live_events.jsonl'), driving,
+                                                result['closest_approach'])
+        result['status'] = ('rejected' if result['reasons'] else
+                            'accepted' if result['correction']['label'] == 'good' else 'needs_correction')
+
+    def check_refusal(refusal):
+        """PDM drove nothing, so only the recorded situation can be checked."""
+        result['start'] = assess_start(source, source_frames, target, target_frames, candidate)
+        result['contact_before_takeover'] = contact_before_takeover(target, target_frames)
+        result['reasons'] = (result['start']['reasons'] +
+                             violations_before(read_events(output / 'live_events.jsonl'), refusal['frame']) +
+                             (['contact before takeover'] if result['contact_before_takeover'] else []))
+        result['correction'] = label_refusal(refusal)
+        result['status'] = 'rejected' if result['reasons'] else 'needs_correction'
+
+    try:
+        target, target_frames, target_settings = [], [], {}
+        if target_path.is_file():
+            target, target_frames, target_settings = read_trace(target_path)
+        refusal = takeover_refusal(target)
+        if result.get('simulation_exit_code') and refusal is None:
+            raise ValueError('simulation exited with status {}'.format(result['simulation_exit_code']))
+        if target_settings.get('control_replay_source_sha256') != digest:
+            raise ValueError('run replayed a different source trace')
+        if refusal is None:
+            check_driving()
+        else:
+            check_refusal(refusal)
     except (KeyError, TypeError, ValueError, OSError) as exc:
         result['reasons'].append('{}: {}'.format(type(exc).__name__, exc))
     result['total_seconds'] = round(time.time() - began, 1)
     with (checks / 'result.json').open('x') as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
         stream.write('\n')
-    print(json.dumps({k: result.get(k) for k in ('status', 'reasons', 'start', 'pdm', 'max_camera_difference_bgr',
+    print(json.dumps({k: result.get(k) for k in ('status', 'reasons', 'correction', 'start', 'pdm', 'max_camera_difference_bgr',
                                                 'simulation_seconds', 'total_seconds')}, indent=2))
-    return {'accepted': 0, 'rejected': 1}.get(result['status'], 2)
+    return {'accepted': 0, 'rejected': 1, 'needs_correction': 3}.get(result['status'], 2)
 
 
 if __name__ == '__main__':

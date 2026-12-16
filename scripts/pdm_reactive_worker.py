@@ -23,6 +23,12 @@ def send(stream, value):
     stream.flush()
 
 
+class TakeoverRefused(ValueError):
+    def __init__(self, code, detail):
+        super().__init__(detail)
+        self.code = code
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--fd', type=int, required=True)
@@ -97,9 +103,12 @@ def main():
         if diagnostic:
             route_alignment = assess_controlled_route(gps, route, ego.get_transform())
             if (route_alignment['aligned_start_distance_m'] >= 3.0 or
-                    route_alignment['heading_error_degrees'] > 45.0 or route_alignment['used_waypoints'] < 20):
-                raise ValueError('benchmark diagnostic route is outside its experimental bounds: {}'.format(
-                    json.dumps(route_alignment, sort_keys=True, allow_nan=False)))
+                    route_alignment['heading_error_degrees'] > 45.0 or route_alignment['used_waypoints'] < 2):  # PDM-Lite adds 50 m after the route end.
+                code = ('off_route' if route_alignment['aligned_start_distance_m'] >= 3.0 else
+                        'wrong_direction' if route_alignment['heading_error_degrees'] > 45.0 else 'at_route_end')
+                raise TakeoverRefused(code, 'the car is {:.1f} m from the route, {:.0f} degrees off its direction, with {} '
+                                      'route points left'.format(route_alignment['aligned_start_distance_m'],
+                                      route_alignment['heading_error_degrees'], route_alignment['used_waypoints']))
             if reanchor:
                 from feedback_pipeline.benchmark_route_geometry import inspect_route_geometry
                 from feedback_pipeline.controlled_route import serialize_dense_route
@@ -107,7 +116,7 @@ def main():
                 geometry = inspect_route_geometry(serialize_dense_route(gps, route),
                     [pose.location.x, pose.location.y, pose.location.z], pose.rotation.yaw)
                 if geometry['ambiguous']:
-                    raise ValueError('benchmark diagnostic route has ambiguous nearby progress')
+                    raise TakeoverRefused('ambiguous_route', 'the route passes this place more than once')
             index = route_alignment['removed_waypoints']
             gps, route = gps[index:], route[index:]
             route_alignment['scope'] = 'experimental benchmark diagnostic; not accepted route or production takeover'
@@ -183,8 +192,11 @@ def main():
                 selection = None
                 if reanchor:
                     start = plan[0][0].location
-                    selection = diagnostic_reanchor_index(planner.route_points, (start.x, start.y),
-                                                          (vehicle_loc.x, vehicle_loc.y), int(planner.points_per_meter))
+                    try:
+                        selection = diagnostic_reanchor_index(planner.route_points, (start.x, start.y),
+                                                              (vehicle_loc.x, vehicle_loc.y), int(planner.points_per_meter))
+                    except ValueError as exc:
+                        raise TakeoverRefused('off_route', str(exc))
                     chosen = selection['index']
                     planner.route_index = chosen
                     planner.last_route_index = chosen
@@ -235,7 +247,8 @@ def main():
     except Exception as exc:
         traceback.print_exc()
         try:
-            send(stream, {'status': 'error', 'message': '{}: {}'.format(type(exc).__name__, exc)})
+            send(stream, {'status': 'refused', 'code': exc.code, 'message': str(exc)} if isinstance(exc, TakeoverRefused) else
+                 {'status': 'error', 'message': '{}: {}'.format(type(exc).__name__, exc)})
         except Exception:
             pass
         raise

@@ -88,6 +88,8 @@ def test_auto_export_runs_only_after_success_and_propagates_failure(
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
     assert result.returncode == expected_status, result.stdout + result.stderr
     assert calls.read_text().splitlines() == expected_calls
+    # Not Bench2Drive's link, which may lead to another checkout.
+    assert 'Agent: {}\n'.format((ROOT / 'team_code/vad_b2d_agent.py').resolve()) in result.stdout
 
 
 @pytest.mark.parametrize('value,rolling,message', [

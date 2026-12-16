@@ -6,6 +6,7 @@ import time
 import cv2
 import carla
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import math
 from collections import OrderedDict
 from scipy.optimize import fsolve
@@ -38,6 +39,20 @@ CAMERA_SAVE_VIEWS = {
 
 def get_entry_point():
     return 'VadAgent'
+
+
+camera_pool = ThreadPoolExecutor(6)  # One per camera; results are identical to serial processing.
+
+
+class PerCamera:
+    """Run an image transform on each camera in parallel."""
+    def __init__(self, step):
+        self.step = step
+
+    def __call__(self, results):
+        done = list(camera_pool.map(lambda image: self.step({'img': [image]}), results['img']))
+        results.update(done[0], img=[d['img'][0] for d in done])
+        return results
 
 
 def jpeg_roundtrip(image):
@@ -91,6 +106,10 @@ class VadAgent(autonomous_agent.AutonomousAgent):
             if inference_only_pipeline["type"] not in ['LoadMultiViewImageFromFilesInCeph','LoadMultiViewImageFromFiles']:
                 self.inference_only_pipeline.append(inference_only_pipeline)
         self.inference_only_pipeline = Compose(self.inference_only_pipeline)
+        self.inference_only_pipeline.transforms = [
+            PerCamera(step) if type(step).__name__ == 'NormalizeMultiviewImage' else step
+            for step in self.inference_only_pipeline.transforms]
+        print('[VAD] agent {}; camera input JPEG quality 20'.format(os.path.abspath(__file__)), flush=True)
         eval_telemetry.instrument_pipeline(self.inference_only_pipeline)
 
         self.takeover = False
@@ -301,7 +320,7 @@ class VadAgent(autonomous_agent.AutonomousAgent):
         for cam in ['CAM_FRONT','CAM_FRONT_LEFT','CAM_FRONT_RIGHT','CAM_BACK','CAM_BACK_LEFT','CAM_BACK_RIGHT']:
             raw_imgs[cam] = cv2.cvtColor(input_data[cam][1], cv2.COLOR_BGRA2RGB)
         # VAD was trained on JPEG quality 20 images, so it must also drive on them.
-        imgs = {cam: jpeg_roundtrip(img) for cam, img in raw_imgs.items()}
+        imgs = dict(zip(raw_imgs, camera_pool.map(jpeg_roundtrip, raw_imgs.values())))
         bev = None
         if self.save_path is not None and 'bev' in self.save_views and self.step % 10 == 0:
             bev = cv2.cvtColor(input_data['bev'][1], cv2.COLOR_BGRA2RGB)

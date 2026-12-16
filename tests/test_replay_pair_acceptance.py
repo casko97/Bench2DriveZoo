@@ -60,11 +60,14 @@ def test_changed_control_is_rejected_and_missing_prefix_is_an_error():
         assess_start(*data, CANDIDATE)
 
 
-def pdm_inputs(progress, hazard=False, distance=.5, entries=(), slowed=None):
+def pdm_inputs(progress, hazard=False, distance=.5, entries=(), slowed=None, distances=None, beyond=None):
     target = [{'kind': 'diagnostic_pdm_control', 'source_frame': CANDIDATE + i, 'frame': 1005 + i} for i in range(61)]
     target.insert(0, {'kind': 'diagnostic_pdm_start', 'source_frame': CANDIDATE, 'frame': 1005,
                       'context': {'active_scenarios': [{'type': e} for e in entries]}})
-    rows = [{'source': {'route': {'progress_m': float(i)}}, 'pdm': {'route': {'progress_m': progress * i / 60}},
+    distances = distances or [.5] + [distance] * 60
+    rows = [{'source': {'route': {'progress_m': float(i)}},
+             'pdm': {'route': {'progress_m': progress * i / 60, 'lateral_distance_m': distances[i],
+                               'beyond_route_end_m': float(beyond is not None and i >= beyond)}},
              'policy': {'walker_hazard': hazard, 'speed_reduced_by_obj_type': slowed}} for i in range(61)]
     geometry = {'frames': 61, 'per_frame': rows, 'pdm': {'max_route_distance_m': distance}, 'full_steer_frames': 0}
     physical = {'frames': 61, 'frames_with_planar_overlap': 0, 'frames_with_missing_boxes': 0, 'minimum_axis_gap_m': 2.}
@@ -86,6 +89,19 @@ def test_pdm_continuation_rules():
     assert check(events=[hit])['reasons'] == ['PDM COLLISION_PEDESTRIAN']
     assert check(events=[dict(hit, frame=1000)])['reasons'] == ['violation before takeover: COLLISION_PEDESTRIAN']
     assert check(events=[{'type': 'MIN_SPEED_INFRACTION', 'frame': 1030}])['passed']
+
+
+def test_driving_past_the_route_end_is_not_a_deviation():
+    far = [.5] * 50 + [1. + i for i in range(11)]
+    assert check(distances=far)['reasons'] == ['PDM too far from the route']
+    result = check(distances=far, beyond=50)
+    assert result['passed'] and result['max_route_distance_m'] == .5 and result['frames_after_route_end'] == 11
+
+
+def test_pdm_may_return_a_car_that_already_left_the_route():
+    assert check(distances=[2.9] * 20 + [.4] * 41)['passed']
+    assert check(distances=[2.9] * 61)['reasons'] == ['PDM did not return to the route']
+    assert check(distances=[2.9] + [3.6] * 30 + [.4] * 30)['reasons'] == ['PDM too far from the route']
 
 
 def test_obstacle_rules():
@@ -155,3 +171,17 @@ def test_extension_with_a_missing_frame_is_an_error():
     target.pop(-2)
     with pytest.raises(ValueError, match='sequence'):
         assess_extension(target, frames, 60)
+
+
+def test_refused_takeover_still_proves_the_same_situation():
+    from feedback_pipeline.replay_pair_acceptance import takeover_refusal, violations_before
+    data = traces()
+    start = next(r for r in data[2] if r['kind'] == 'diagnostic_pdm_start')
+    data[2].remove(start)
+    data[2].append({'kind': 'pdm_takeover_refused', 'frame': start['frame'], 'source_frame': CANDIDATE, 'code': 'off_route', 'detail': 'x'})
+    del data[3][-1]  # The run ended inside the takeover frame.
+    assert takeover_refusal(data[2])['code'] == 'off_route' and assess_start(*data, CANDIDATE)['passed']
+    data[3][-1]['actors'][0]['transform']['location'][0] += 1.
+    assert not assess_start(*data, CANDIDATE)['passed']
+    events = [{'type': 'COLLISION_VEHICLE', 'frame': 5}, {'type': 'TRAFFIC_LIGHT_INFRACTION', 'frame': 5}]
+    assert violations_before(events, 6) == ['violation before takeover: COLLISION_VEHICLE'] and not violations_before(events, 5)

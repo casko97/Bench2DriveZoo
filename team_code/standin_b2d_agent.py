@@ -12,7 +12,7 @@ from pathlib import Path
 import carla
 
 from Bench2DriveZoo.team_code import eval_telemetry, vad_b2d_agent
-from Bench2DriveZoo.team_code.standin_driver import RouteFollower, shift_left
+from Bench2DriveZoo.team_code.standin_driver import RouteFollower, recorded_controls, shift_left
 
 
 def get_entry_point():
@@ -46,9 +46,13 @@ class StandinAgent(vad_b2d_agent.VadAgent):
             vad_b2d_agent.build_model, vad_b2d_agent.load_checkpoint = build, load
         self.pid_metadata = {}  # The window recorder requires it before the first step.
         self.target_speed = float(os.environ.get('STANDIN_SPEED', '8'))
+        # Repeats a known failure; the last control is held after the recording ends.
+        trace = os.environ.get('STANDIN_CONTROLS')
+        self.controls = recorded_controls(trace) if trace else []
+        self.played = 0
         if os.environ.get('SAVE_PATH'):
             Path(os.environ['SAVE_PATH'], 'standin_driver.json').write_text(json.dumps(
-                {'driver': 'route follower ignoring traffic', 'is_vad': False, 'target_speed_mps': self.target_speed,
+                {'driver': 'playback of ' + trace if trace else 'route follower ignoring traffic', 'is_vad': False, 'target_speed_mps': self.target_speed,
                  'left_offset_m': float(os.environ.get('STANDIN_LEFT_OFFSET', '0'))}))
 
     def set_global_plan(self, global_plan_gps, global_plan_world_coord):
@@ -66,6 +70,9 @@ class StandinAgent(vad_b2d_agent.VadAgent):
         pose = CarlaDataProvider.get_hero_actor().get_transform()
         steer, throttle, brake = self.follower.step(pose.location.x, pose.location.y, pose.rotation.yaw,
                                                     float(tick_data['speed']))
+        if self.controls:
+            steer, throttle, brake = self.controls[min(self.played, len(self.controls) - 1)]
+            self.played += 1
         control = carla.VehicleControl(steer=steer, throttle=throttle, brake=brake)
         # Same shape as VAD's plan: six points at 0.5 s, for each of six commands.
         plan = [[0., self.follower.speed * .5 * (i + 1)] for i in range(6)]

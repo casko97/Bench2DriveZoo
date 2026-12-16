@@ -163,3 +163,16 @@ def test_cross_run_and_cross_anchor_links_are_rejected(tmp_path):
             store.save(Preference('bad-pair', anchor_id='anchor-other', correction_id='c'))
         with pytest.raises(IntegrityError, match='Cannot change record references'):
             store.save(Frame('a', run_id='run-b'))
+
+
+def test_artifact_batch_writes_contents_to_disk_once_before_commit(tmp_path, monkeypatch):
+    with FeedbackStore(tmp_path) as store:
+        calls = []
+        original = store._sync_batch_contents
+        monkeypatch.setattr(store, '_sync_batch_contents', lambda: (calls.append(1), original()))
+        with store.artifact_batch():
+            blobs = {str(i): store.put_artifact(bytes([i])) for i in range(5)}
+            assert not calls
+            store.save(TrainingRound('round', artifacts=blobs))
+            assert calls == [1]
+        assert store.get('round')

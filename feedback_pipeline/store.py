@@ -1,5 +1,6 @@
 """SQLite metadata with immutable, verified content-addressed artifacts."""
 
+import ctypes
 import hashlib
 import json
 import os
@@ -54,7 +55,18 @@ class FeedbackStore:
             raise IntegrityError('Invalid artifact digest')
         return self.blobs / digest
 
+    def _sync_batch_contents(self):
+        directory = os.open(str(self.blobs), os.O_RDONLY)
+        try:
+            # syncfs writes this file system only; os.sync is the slower fallback.
+            if getattr(ctypes.CDLL(None, use_errno=True), 'syncfs', lambda fd: -1)(directory) != 0:
+                os.sync()
+        finally:
+            os.close(directory)
+
     def _sync_blob_directory(self):
+        if self._batch_artifacts:
+            self._sync_batch_contents()
         directory = os.open(str(self.blobs), os.O_RDONLY)
         try:
             os.fsync(directory)
@@ -64,9 +76,11 @@ class FeedbackStore:
 
     @contextmanager
     def artifact_batch(self):
-        """Group directory syncs while syncing every artifact's contents.
+        """Group disk syncs: one per record save instead of one per artifact.
 
-        ``save`` flushes the directory before committing references. A failed
+        ``save`` flushes all contents and the directory before committing
+        references. Syncing hundreds of images one by one can take a minute on
+        a hard disk, while the simulator waits. A failed
         batch can leave unreferenced blobs, just like a failed record save.
         """
         if self._batch_artifacts:
@@ -104,7 +118,8 @@ class FeedbackStore:
             with os.fdopen(fd, 'wb') as handle:
                 handle.write(data)
                 handle.flush()
-                os.fsync(handle.fileno())
+                if not self._batch_artifacts:
+                    os.fsync(handle.fileno())
             os.replace(name, str(path))
             self._pending_directory_sync = True
             if not self._batch_artifacts:

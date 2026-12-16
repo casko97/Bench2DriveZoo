@@ -32,3 +32,12 @@ def test_follows_right_and_left_bends():
 
 def test_left_shift_is_towards_negative_y_when_driving_along_x():
     assert shift_left([(0., 0.), (1., 0.), (2., 0.)], .5) == [(0., -.5), (1., -.5), (2., -.5)]
+
+
+def test_recorded_controls_are_read_in_order(tmp_path):
+    import json
+    from team_code.standin_driver import recorded_controls
+    rows = [{'kind': 'frame'}] + [{'kind': 'submitted_control', 'submitted_command': {'steer': i, 'throttle': .5, 'brake': 0., 'gear': 0}}
+                                  for i in range(3)]
+    (tmp_path / 't').write_text('\n'.join(json.dumps(r) for r in rows))
+    assert recorded_controls(tmp_path / 't') == [(0, .5, 0.), (1, .5, 0.), (2, .5, 0.)]

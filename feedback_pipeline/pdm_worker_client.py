@@ -19,6 +19,13 @@ def diagnostic_worker_ports(agent, traffic_manager_port):
     return port, traffic_manager_port
 
 
+class PdmTakeoverRefused(RuntimeError):
+    """PDM cannot start from this situation; not a technical failure."""
+    def __init__(self, code, detail):
+        super().__init__('PDM refused the takeover: {}: {}'.format(code, detail))
+        self.code, self.detail = code, detail
+
+
 class PdmWorkerClient:
     def __init__(self, python, worker, *, port, tm_port, episode_id, log_path):
         parent, child = socket.socketpair()
@@ -66,6 +73,8 @@ class PdmWorkerClient:
             self.buffer += chunk
         line, self.buffer = self.buffer.split(b'\n', 1)
         response = json.loads(line)
+        if response.get('status') == 'refused':
+            raise PdmTakeoverRefused(response['code'], response['message'])
         if response.get('status') == 'error':
             raise RuntimeError('PDM worker failed: {}'.format(response.get('message')))
         return response

@@ -24,6 +24,39 @@ def wait_until_ready(client_class, host, port, deadline_seconds=240., poll_secon
     raise TimeoutError('CARLA was not ready after {:.0f} s: {}'.format(deadline_seconds, last))
 
 
+def skip_fixed_wait(time_module, seconds=30):
+    """Skip the evaluator's fixed sleep after launching CARLA, once.
+
+    Only for use with ``install_ready_wait``, which then polls for readiness.
+    """
+    original = time_module.sleep
+
+    def sleep(duration):
+        if duration == seconds:
+            time_module.sleep = original
+        else:
+            original(duration)
+
+    time_module.sleep = sleep
+
+
+def keep_other_simulators(subprocess_module):
+    """Stop the evaluator from killing every CARLA with the same GPU number.
+
+    It does so after a crash, which would end other runs on this machine. Its
+    own CARLA is still stopped by its exit handler.
+    """
+    original = subprocess_module.Popen
+
+    class Popen(original):
+        def __init__(self, args, *rest, **options):
+            if isinstance(args, str) and args.startswith("ps -ef | grep '-graphicsadapter="):
+                args = 'true'
+            super().__init__(args, *rest, **options)
+
+    subprocess_module.Popen = Popen
+
+
 def install_ready_wait(carla_module, report=print, **options):
     """Make the first ``carla.Client(...)`` wait for readiness, then restore the class."""
     original = carla_module.Client
