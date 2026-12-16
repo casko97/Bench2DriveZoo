@@ -40,6 +40,12 @@ def get_entry_point():
     return 'VadAgent'
 
 
+def jpeg_roundtrip(image):
+    """Apply the compression of the Bench2Drive training images."""
+    _, encoded = cv2.imencode('.jpg', image, [int(cv2.IMWRITE_JPEG_QUALITY), 20])
+    return cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+
+
 class VadAgent(autonomous_agent.AutonomousAgent):
     def setup(self, path_to_conf_file):
         self.track = autonomous_agent.Track.SENSORS
@@ -98,10 +104,10 @@ class VadAgent(autonomous_agent.AutonomousAgent):
         unknown_views = self.save_views - (set(CAMERA_SAVE_VIEWS) | {'bev'})
         if unknown_views:
             raise ValueError('Unknown SAVE_VIEWS: {}'.format(', '.join(sorted(unknown_views))))
-        jpeg_roundtrip = os.environ.get('SAVE_JPEG_ROUNDTRIP', '1')
-        if jpeg_roundtrip not in ('0', '1'):
+        save_jpeg = os.environ.get('SAVE_JPEG_ROUNDTRIP', '1')
+        if save_jpeg not in ('0', '1'):
             raise ValueError('SAVE_JPEG_ROUNDTRIP must be 0 or 1')
-        self.save_jpeg_roundtrip = jpeg_roundtrip == '1'
+        self.save_jpeg_roundtrip = save_jpeg == '1'
         self._im_transform = T.Compose([T.ToTensor(), T.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225])])
         self.lat_ref, self.lon_ref = 42.0, 2.0
 
@@ -291,10 +297,11 @@ class VadAgent(autonomous_agent.AutonomousAgent):
 
     def tick(self, input_data):
         self.step += 1
-        imgs = {}
+        raw_imgs = {}
         for cam in ['CAM_FRONT','CAM_FRONT_LEFT','CAM_FRONT_RIGHT','CAM_BACK','CAM_BACK_LEFT','CAM_BACK_RIGHT']:
-            img = cv2.cvtColor(input_data[cam][1], cv2.COLOR_BGRA2RGB)
-            imgs[cam] = img
+            raw_imgs[cam] = cv2.cvtColor(input_data[cam][1], cv2.COLOR_BGRA2RGB)
+        # VAD was trained on JPEG quality 20 images, so it must also drive on them.
+        imgs = {cam: jpeg_roundtrip(img) for cam, img in raw_imgs.items()}
         bev = None
         if self.save_path is not None and 'bev' in self.save_views and self.step % 10 == 0:
             bev = cv2.cvtColor(input_data['bev'][1], cv2.COLOR_BGRA2RGB)
@@ -314,6 +321,7 @@ class VadAgent(autonomous_agent.AutonomousAgent):
 
         result = {
                 'imgs': imgs,
+                'raw_imgs': raw_imgs,
                 'gps': gps,
                 'pos':pos,
                 'speed': speed,
@@ -451,11 +459,7 @@ class VadAgent(autonomous_agent.AutonomousAgent):
 
         for view, camera in CAMERA_SAVE_VIEWS.items():
             if view in self.save_views:
-                image = tick_data['imgs'][camera]
-                if self.save_jpeg_roundtrip:
-                    _, encoded = cv2.imencode('.jpg', image,
-                                              [int(cv2.IMWRITE_JPEG_QUALITY), 20])
-                    image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+                image = tick_data['imgs' if self.save_jpeg_roundtrip else 'raw_imgs'][camera]
                 Image.fromarray(image).save(self.save_path / view / ('%04d.png' % frame))
         if 'bev' in self.save_views:
             Image.fromarray(tick_data['bev']).save(self.save_path / 'bev' / ('%04d.png' % frame))

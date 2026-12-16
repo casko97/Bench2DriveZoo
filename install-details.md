@@ -163,7 +163,7 @@ From the Bench2DriveZoo repository root, run:
 * By default, the launcher stops a route after the first collision recorded by the benchmark. Set `SUSTAINED_COLLISION_FRAMES=0` to disable this early stop for the standard benchmark protocol, or set it to a higher count of consecutive simulation frames with collision callbacks against the same actor. CARLA may not emit callbacks every frame of physical contact. The stop reason is written to `live_events.jsonl`; partial route statistics are saved through the normal evaluator cleanup.
 * The launcher uses the VAD agent and checkpoint configured above. 
 * The launcher saves front and overhead images by default. Set `SAVE_VIEWS=all` to save all seven views, choose a comma-separated list such as `SAVE_VIEWS=rgb_front,rgb_front_left`, or use `SAVE_VIEWS=` to save no images. Model camera inputs are unchanged.
-* Set `SAVE_JPEG_ROUNDTRIP=0` to skip the quality-20 JPEG encode/decode step for saved camera images. The output files remain losslessly compressed PNGs; the default `1` preserves the existing JPEG artifacts. This setting does not affect model inputs or the BEV image.
+* Set `SAVE_JPEG_ROUNDTRIP=0` to skip the quality-20 JPEG encode/decode step for saved camera images. The output files remain losslessly compressed PNGs; the default `1` preserves the existing JPEG artifacts. This setting does not affect the BEV image or the model inputs, which always go through quality-20 JPEG like the training data.
 
 Image sequences and per-frame data are saved in the printed artifact directory:
 - By default, front-camera PNGs and an overhead BEV visualization as bev/*.png. Other camera views can be selected using `SAVE_VIEWS`.
