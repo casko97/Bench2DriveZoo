@@ -102,3 +102,11 @@ def test_images_use_the_dataset_jpeg_quality_and_gaps_are_refused(tmp_path):
     assert (tmp_path / 'x/a.jpg').read_bytes() == cv2.imencode('.jpg', picture, [cv2.IMWRITE_JPEG_QUALITY, 20])[1].tobytes()
     with pytest.raises(ValueError, match='continuous'):
         write_clip(tmp_path, 'clip', 'Town01', specs(), [{'relative_frames': 0}, {'relative_frames': 4}])
+
+
+def test_replayed_actors_keep_their_recorded_ids():
+    pytest.importorskip('cv2')
+    from scripts.export_openloop_pair import recorded_ids
+    actors = [{'id': n} for n in (1, 6, 5, 8)]
+    assert [a['id'] for a in recorded_ids(actors, {'6': 5}, {5})] == [1, 5, 1000005, 8]
+    assert recorded_ids(actors, {}, set()) == actors

@@ -301,8 +301,11 @@ class RouteCollector:
         """Remove the large raw images. Traces, results and videos stay.
 
         An event that needs a better correction keeps its whole recording, so
-        that another takeover can be tried and checked.
+        that another takeover can be tried and checked. A rejected route keeps
+        everything, so that the rejection itself can be checked.
         """
+        if outcome == 'rejected':
+            return
         source = [] if outcome == 'needs_correction' else [folder / 'recording']
         for run in [*source, self.pair(folder), *folder.glob(self.pair(folder).name + '_attempt*')]:
             for name in ('feedback_data/blobs', 'diagnostic_multicamera', 'pdm_extension', 'replay_candidate_images',

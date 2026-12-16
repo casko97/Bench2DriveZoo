@@ -43,6 +43,18 @@ def load_pair(pair, allowed):
     return result, run, bundle, (source, source_frames, settings), (target, target_frames)
 
 
+def recorded_ids(actors, renumbered, used):
+    """Give replayed actors their recorded ids, so that tracks continue across the takeover.
+
+    An actor that only PDM met may carry the id of a recorded one; it gets an unused number.
+    """
+    def new(number):
+        if str(number) in renumbered:
+            return renumbered[str(number)]
+        return number + 10 ** 6 if renumbered and number in used else number
+    return [dict(a, id=new(a['id'])) for a in actors]
+
+
 def clip_rows(pair, allowed=('accepted',)):
     """Return clip-independent rows for both branches at 10 Hz."""
     result, run, bundle, (source, source_frames, settings), (target, target_frames) = load_pair(pair, allowed)
@@ -77,6 +89,8 @@ def clip_rows(pair, allowed=('accepted',)):
     known = {}
     for frame_boxes in boxes.values():
         known.update(frame_boxes)  # Sizes are fixed; early frames have no own reading.
+    renumbered = result.get('start', {}).get('renumbered_actors', {})
+    used = set(renumbered.values())
     capture = pair / 'diagnostic_multicamera'
     pdm = []
     captured = [(folder, json.loads(line)) for folder in (capture, pair / 'pdm_extension')
@@ -91,8 +105,9 @@ def clip_rows(pair, allowed=('accepted',)):
                    if a['type'].startswith(('vehicle.', 'walker.pedestrian.')) and a['id'] not in known]
         if missing:
             raise ValueError('no box size for actors {}'.format(missing))
-        pdm.append({'relative_frames': offset, 'ego': trace_actor(actors[world['ego_id']], known),
-                    'actors': [trace_actor(a, known) for a in actors.values() if a['id'] in known],
+        ego, *others = recorded_ids([trace_actor(a, known) for a in [actors[world['ego_id']], *actors.values()]
+                                     if a['id'] in known], renumbered, used)
+        pdm.append({'relative_frames': offset, 'ego': ego, 'actors': others,
                     'images': {name: folder / row['cameras'][name]['file'] for name in CAMERA_FOLDERS},
                     'sensors': row['navigation'], 'command': planned[1][row['target_frame']],
                     'steer': row['wrapper_submitted_command']['steer'], 'policy': 'pdm'})

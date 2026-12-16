@@ -47,10 +47,35 @@ def _actor_errors(x, y):
             'acceleration_mps2': math.dist(x['acceleration'], y['acceleration'])}
 
 
+def is_map_object(actor):
+    """Large maps register these while loading tiles, at a moment that varies from run to run."""
+    return actor['type'] == 'static.prop.mesh'
+
+
+def pair_actors(source, target):
+    """Match the actors of one frame by spawn order, or return None if they differ.
+
+    Map objects take ids from the same counter, so the ids of later actors can
+    differ between runs although the same actors were spawned in the same order.
+    """
+    a, b = (sorted((x for x in actors if not is_map_object(x)), key=lambda x: x['id']) for actors in (source, target))
+    if [(x['type'], x['role']) for x in a] != [(x['type'], x['role']) for x in b]:
+        return None
+    return list(zip(a, b))
+
+
+def map_objects(actors):
+    return sorted([round(v, 2) for v in x['transform']['location'] + x['transform']['rotation']]
+                  for x in actors if is_map_object(x))
+
+
 def assess_start(source, source_frames, target, target_frames, candidate, limits=None):
     """Compare every replayed frame up to and including the takeover frame.
 
     If PDM refused the takeover, the run ended there, so that frame is missing.
+    Background traffic may deviate briefly before the takeover while it stays
+    within the position limit. All limits hold for everything else, and for
+    everyone at the takeover.
     """
     refused = takeover_refusal(target)
     limits = dict(START_LIMITS if limits is None else limits)
@@ -70,33 +95,48 @@ def assess_start(source, source_frames, target, target_frames, candidate, limits
     left, right = ({f['frame']: f for f in frames} for frames in (source_frames, target_frames))
     maximum, boundary = dict.fromkeys(limits, 0.), dict.fromkeys(limits, 0.)
     first_bad, compared, flags = None, 0, set()
+    ids, recorded, tolerated, loading = {}, {}, 0, 0
     pairs = [(m['source_frame'], m['frame']) for m in markers] + ([] if refused else [(candidate, start['frame'])])
     for source_frame, target_frame in pairs:
         a, b = left[source_frame], right[target_frame]
         if any(f['failures'] or f['end_frame'] != f['frame'] for f in (a, b)):
             raise ValueError('incomplete world observation at source frame {}'.format(source_frame))
         found = set()
-        aa, bb = ({x['id']: x for x in f['actors']} for f in (a, b))
-        if {k: (v['type'], v['role']) for k, v in aa.items()} != {k: (v['type'], v['role']) for k, v in bb.items()}:
+        last = source_frame == pairs[-1][0]
+        matched = pair_actors(a['actors'], b['actors'])
+        if matched is None or any(
+                ids.setdefault(y['id'], x['id']) != x['id'] or recorded.setdefault(x['id'], y['id']) != y['id']
+                for x, y in matched):
             found.add('actor set differs')
+        if map_objects(a['actors']) != map_objects(b['actors']):
+            loading += 1
+            if last:
+                found.add('loaded map objects differ')
         lights = [{x['id']: (x['state'], x['frozen']) for x in f['traffic_lights']} for f in (a, b)]
         if lights[0] != lights[1]:
             found.add('traffic lights differ')
         if any(abs(a['weather'][k] - b['weather'][k]) > .01 for k in WEATHER_FIELDS):
             found.add('weather differs')
-        for key in aa.keys() & bb.keys():
+        for x, y in matched or ():
             compared += 1
-            for name, value in _actor_errors(aa[key], bb[key]).items():
+            exceeded = set()
+            for name, value in _actor_errors(x, y).items():
                 maximum[name] = max(maximum[name], value)
                 if source_frame == candidate:
                     boundary[name] = max(boundary[name], value)
                 if not value <= limits[name]:  # Also catches NaN.
-                    found.add('actor {} exceeds tolerance'.format(name))
+                    exceeded.add(name)
+            if exceeded and x['role'] == 'background' and not last and 'position_m' not in exceeded:
+                tolerated += 1
+            else:
+                found |= {'actor {} exceeds tolerance'.format(name) for name in exceeded}
         if found and first_bad is None:
             first_bad = source_frame
         flags |= found
     return {'passed': not (reasons or flags), 'reasons': reasons + sorted(flags), 'limits': limits,
             'replayed_frames': len(markers), 'actor_observations': compared, 'max_errors': maximum,
+            'tolerated_background_observations': tolerated, 'frames_with_different_map_loading': loading,
+            'renumbered_actors': {str(k): v for k, v in sorted(ids.items()) if k != v},  # Replay id: recorded id.
             'takeover_frame_errors': boundary, 'first_mismatch_source_frame': first_bad}
 
 

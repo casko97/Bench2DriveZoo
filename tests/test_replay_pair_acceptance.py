@@ -52,6 +52,46 @@ def test_mismatch_at_takeover_frame_is_rejected(change, reason):
     assert result['first_mismatch_source_frame'] == CANDIDATE
 
 
+def other(number, role='background', kind='vehicle.b', x=20.):
+    return dict(frame(0, x)['actors'][0], id=number, role=role, type=kind)
+
+
+def test_same_actors_with_other_ids_are_matched_by_spawn_order():
+    data = traces()
+    for f in data[1]:
+        f['actors'] += [other(5), other(6, kind='static.prop.mesh', x=50.)]
+    for f in data[3]:  # The map tile was loaded before the car was spawned.
+        f['actors'] += [other(6), other(5, kind='static.prop.mesh', x=50.)]
+    result = assess_start(*data, CANDIDATE)
+    assert result['passed'] and result['renumbered_actors'] == {'6': 5} and result['actor_observations'] == 12
+    data[3][0]['actors'].pop()  # Loaded later, but before the takeover.
+    result = assess_start(*data, CANDIDATE)
+    assert result['passed'] and result['frames_with_different_map_loading'] == 1
+    data[3][-1]['actors'].pop()
+    assert assess_start(*data, CANDIDATE)['reasons'] == ['loaded map objects differ']
+
+
+def test_an_actor_may_not_change_its_counterpart():
+    data = traces()
+    for f in data[1] + data[3]:
+        f['actors'].append(other(5))
+    data[3][2]['actors'][-1]['id'] = 7
+    assert assess_start(*data, CANDIDATE)['reasons'] == ['actor set differs']
+
+
+@pytest.mark.parametrize('role,index,change,passed', [
+    ('background', 2, {'velocity': [.3, 0., 0.]}, True), ('background', -1, {'velocity': [.3, 0., 0.]}, False),
+    ('scenario', 2, {'velocity': [.3, 0., 0.]}, False), ('hero', 2, {'velocity': [.3, 0., 0.]}, False),
+    ('background', 2, {'transform': {'location': [20.06, 0., 0.], 'rotation': [0., 0., 0.]}}, False)])
+def test_only_background_traffic_may_deviate_and_only_before_the_takeover(role, index, change, passed):
+    data = traces()
+    for f in data[1] + data[3]:
+        f['actors'].append(other(5, role))
+    data[3][index]['actors'][-1].update(change)
+    result = assess_start(*data, CANDIDATE)
+    assert result['passed'] is passed and result['tolerated_background_observations'] == int(passed)
+
+
 def test_changed_control_is_rejected_and_missing_prefix_is_an_error():
     data = traces()
     next(r for r in data[2] if r['kind'] == 'submitted_control')['submitted_command']['steer'] = .1

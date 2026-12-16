@@ -31,6 +31,11 @@ python scripts/collect_route_pairs.py --settings ~/collection.json \
 | `unusable_event` | the failure came too early, or its window is incomplete |
 | `failed` | technical problem; tried again by the next run |
 
+A replay counts as the recorded situation if every actor is there and within 5 cm and 0.5 degrees (and similar limits for
+speed and acceleration) in every frame. Only background traffic may exceed the limits other than 5 cm, and only before the
+takeover frame. Actors are matched by spawn order: Town12 and Town13 load map objects while driving, which changes ids.
+Rejected routes keep all their data.
+
 Events with `needs_correction` are exported to `OUT/needs_correction`, never to `OUT/dataset`, and keep their whole
 recording, so that a better correction can be tried later. `clips.json` and `pair/result.json` hold the label
 (`unsafe`, `ineffective` or `no_takeover`) and each reason with its code and time after the takeover. Codes: `collision`, `contact`,
