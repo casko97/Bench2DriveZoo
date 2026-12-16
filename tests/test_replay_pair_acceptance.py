@@ -1,9 +1,11 @@
 import copy
+import json
 
 import pytest
 
 from feedback_pipeline.benchmark_trace import WEATHER_FIELDS
-from feedback_pipeline.replay_pair_acceptance import (assess_extension, assess_pdm, assess_start, contact_before_takeover,
+from feedback_pipeline.replay_pair_acceptance import (assess_extension, assess_pdm, assess_start, closest_approach,
+                                                      contact_before_takeover,
                                                       replay_blockers)
 
 CANDIDATE, SHIFT = 105, 900
@@ -138,6 +140,21 @@ def test_contact_before_takeover_uses_boxes_and_ignores_later_contact():
     assert contact_before_takeover(target, frames([1., .5, .1, -1.])) is None
     assert contact_before_takeover(target, frames([1., -.1, 1.])) == {
         'frames_before_takeover': 1, 'actor_id': 2, 'type': 'vehicle.a'}
+
+
+def test_closest_approach_to_a_car_that_was_far_at_takeover_can_be_saved():
+    box = {'location': {'x': 0., 'y': 0.}, 'extent': {'x': 2., 'y': 1.}, 'rotation_degrees': {'yaw': 0.}}
+    target = [{'kind': 'diagnostic_pdm_start', 'source_frame': 5, 'frame': 10},
+              {'kind': 'diagnostic_physical_observation', 'actors': [{'id': i, 'bounding_box': box} for i in (1, 2)]}]
+    rows = []
+    for n, gap in enumerate((50., 1.)):
+        row = dict(frame(10 + n), ego_id=1)
+        row['actors'].append(dict(copy.deepcopy(row['actors'][0]), id=2, role='scenario'))
+        row['actors'][1]['transform']['location'][0] = 4. + gap
+        rows.append(row)
+    result = closest_approach(target, rows)
+    assert result['gap_m'] == pytest.approx(1.) and result['gap_at_takeover_m'] is None
+    json.dumps(result, allow_nan=False)
 
 
 def extension(count, touching=None):

@@ -31,7 +31,8 @@ def label_correction(start_frame, live_events, reasons, approach):
             continue  # Listed above with its time.
         found.append({'code': REASON_CODES[reason], 'detail': reason, 'seconds_after_takeover': None})
     # A car that VAD already brought this close is not PDM's near miss, unless PDM gets closer.
-    if approach and 0 < approach['gap_m'] < NEAR_MISS_M and approach['gap_m'] < approach['gap_at_takeover_m']:
+    if approach and 0 < approach['gap_m'] < NEAR_MISS_M and (
+            approach['gap_at_takeover_m'] is None or approach['gap_m'] < approach['gap_at_takeover_m']):
         found.append({'code': 'near_miss', 'detail': '{:.2f} m from {}'.format(approach['gap_m'], approach['type']),
                       'seconds_after_takeover': approach['seconds_after_takeover']})
     label = 'good' if not found else 'ineffective' if all(r['code'] in INEFFECTIVE for r in found) else 'unsafe'

@@ -26,6 +26,7 @@ def test_violations_are_unsafe_and_timed():
 def test_near_miss_unless_already_that_close():
     assert label_correction(0, [], [], approach(.03))['reasons'][0]['code'] == 'near_miss'
     assert label_correction(0, [], [], approach(.2, at_takeover=.2))['label'] == 'good'
+    assert label_correction(0, [], [], approach(.2, at_takeover=None))['label'] == 'unsafe'  # Not nearby at takeover.
 
 
 def test_every_check_has_a_code_and_not_solving_is_ineffective():

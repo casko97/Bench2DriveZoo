@@ -142,7 +142,7 @@ def closest_approach(target, target_frames):
     number, actor, gap = min(rows, key=lambda r: r[2])
     return {'gap_m': gap, 'seconds_after_takeover': round((number - start) * .05, 2), 'actor_id': actor['id'],
             'type': actor['type'], 'gap_at_takeover_m': next(
-                (g for n, a, g in rows if n == start and a['id'] == actor['id']), math.inf)}
+                (g for n, a, g in rows if n == start and a['id'] == actor['id']), None)}  # None: not nearby then.
 
 
 def contact_before_takeover(target, target_frames):
