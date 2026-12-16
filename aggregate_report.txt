@@ -1,0 +1,271 @@
+Closed-loop batch aggregation
+============================
+Queue: /Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA
+Batch checkpoints: 44
+Routes with records: 209/220
+Complete: False
+Successful route records: 52
+Failed/non-final route records: 157
+
+Global metrics
+-------------
+
+Selected checkpoints
+--------------------
+batch_0	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_0/attempt_1253947_20261127_123145_870633989/eval_vad_v0.0.4_all_20261127_123153_803095697.json	5/5 records
+batch_1	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_1/attempt_1253948_20261127_123145_870465860/eval_vad_v0.0.4_all_20261127_123153_832941402.json	5/5 records
+batch_10	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_10/attempt_1253967_20261127_193607_873633668/eval_vad_v0.0.4_all_20261127_193612_155125055.json	5/5 records
+batch_11	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_11/attempt_1253968_20261127_193711_449399735/eval_vad_v0.0.4_all_20261127_193715_352190635.json	5/5 records
+batch_12	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_12/attempt_1253969_20261127_193916_192269955/eval_vad_v0.0.4_all_20261127_193919_499144749.json	5/5 records
+batch_13	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_13/attempt_1253970_20261127_201607_873195301/eval_vad_v0.0.4_all_20261127_201613_059953248.json	5/5 records
+batch_14	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_14/attempt_1253975_20261127_202150_658882513/eval_vad_v0.0.4_all_20261127_202155_549900944.json	5/5 records
+batch_15	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_15/attempt_1253976_20261127_210630_305759570/eval_vad_v0.0.4_all_20261127_210635_743594927.json	5/5 records
+batch_16	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_16/attempt_1253977_20261127_212009_227293186/eval_vad_v0.0.4_all_20261127_212014_646381808.json	5/5 records
+batch_17	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_17/attempt_1253978_20261127_213454_331731980/eval_vad_v0.0.4_all_20261127_213457_304287571.json	5/5 records
+batch_18	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_18/attempt_1253995_20261127_220821_791760102/eval_vad_v0.0.4_all_20261127_220826_974135313.json	5/5 records
+batch_19	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_19/attempt_1254028_20261127_225118_127165370/eval_vad_v0.0.4_all_20261127_225123_304809757.json	5/5 records
+batch_2	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_2/attempt_1253949_20261127_123145_870655069/eval_vad_v0.0.4_all_20261127_123153_981545564.json	5/5 records
+batch_20	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_20/attempt_1254029_20261127_225732_149882042/eval_vad_v0.0.4_all_20261127_225737_034294995.json	5/5 records
+batch_21	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_21/attempt_1254044_20261127_232031_497092574/eval_vad_v0.0.4_all_20261127_232034_719518838.json	5/5 records
+batch_22	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_22/attempt_1254049_20261127_233805_863933486/eval_vad_v0.0.4_all_20261127_233808_998590689.json	1/5 records
+batch_23	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_23/attempt_1254050_20261127_235014_639563170/eval_vad_v0.0.4_all_20261127_235017_221866984.json	5/5 records
+batch_24	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_24/attempt_1254051_20261128_003135_150712443/eval_vad_v0.0.4_all_20261128_003138_516123515.json	5/5 records
+batch_25	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_25/attempt_1254052_20261128_005229_971084964/eval_vad_v0.0.4_all_20261128_005233_119443865.json	5/5 records
+batch_26	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_26/attempt_1254053_20261128_014935_699377697/eval_vad_v0.0.4_all_20261128_014938_871349907.json	5/5 records
+batch_27	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_27/attempt_1254054_20261128_021703_322085011/eval_vad_v0.0.4_all_20261128_021706_482008677.json	5/5 records
+batch_28	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_28/attempt_1254055_20261128_022850_440004594/eval_vad_v0.0.4_all_20261128_022855_942364201.json	5/5 records
+batch_29	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_29/attempt_1254056_20261128_023352_509058684/eval_vad_v0.0.4_all_20261128_023355_800012332.json	5/5 records
+batch_3	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_3/attempt_1253953_20261127_145958_996125569/eval_vad_v0.0.4_all_20261127_150002_781387347.json	5/5 records
+batch_30	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_30/attempt_1254057_20261128_024704_284547134/eval_vad_v0.0.4_all_20261128_024707_455570251.json	5/5 records
+batch_31	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_31/attempt_1254058_20261128_025238_816022997/eval_vad_v0.0.4_all_20261128_025243_086848803.json	5/5 records
+batch_32	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_32/attempt_1254059_20261128_030438_729714832/eval_vad_v0.0.4_all_20261128_030442_404337315.json	5/5 records
+batch_33	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_33/attempt_1254060_20261128_033042_478282865/eval_vad_v0.0.4_all_20261128_033045_754555046.json	5/5 records
+batch_34	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_34/attempt_1254061_20261128_033901_420311455/eval_vad_v0.0.4_all_20261128_033904_303198189.json	5/5 records
+batch_35	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_35/attempt_1254062_20261128_035750_295190431/eval_vad_v0.0.4_all_20261128_035753_385542701.json	5/5 records
+batch_36	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_36/attempt_1254063_20261128_042139_826807430/eval_vad_v0.0.4_all_20261128_042143_110039079.json	5/5 records
+batch_37	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_37/attempt_1254064_20261128_045519_939129847/eval_vad_v0.0.4_all_20261128_045523_428238160.json	5/5 records
+batch_38	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_38/attempt_1254065_20261128_050226_817101280/eval_vad_v0.0.4_all_20261128_050229_976316595.json	5/5 records
+batch_39	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_39/attempt_1254066_20261128_051646_275727950/eval_vad_v0.0.4_all_20261128_051649_519543726.json	5/5 records
+batch_4	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_4/attempt_1253954_20261127_151850_586403005/eval_vad_v0.0.4_all_20261127_151856_561783385.json	5/5 records
+batch_40	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_40/attempt_1254067_20261128_052735_807842081/eval_vad_v0.0.4_all_20261128_052739_844551871.json	5/5 records
+batch_41	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_41/attempt_1254068_20261128_054127_855903019/eval_vad_v0.0.4_all_20261128_054131_521357070.json	4/5 records
+batch_42	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_42/attempt_1254069_20261128_060559_657575139/eval_vad_v0.0.4_all_20261128_060603_183340291.json	3/5 records
+batch_43	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_43/attempt_1253945_20261128_061143_124371769/eval_vad_v0.0.4_all_20261128_061149_157846195.json	1/5 records
+batch_5	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_5/attempt_1253955_20261127_154819_360971136/eval_vad_v0.0.4_all_20261127_154823_129318763.json	5/5 records
+batch_6	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_6/attempt_1253957_20261127_162608_071456430/eval_vad_v0.0.4_all_20261127_162611_388370579.json	5/5 records
+batch_7	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_7/attempt_1253958_20261127_162945_382072350/eval_vad_v0.0.4_all_20261127_162949_303685228.json	5/5 records
+batch_8	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_8/attempt_1253959_20261127_170108_968639957/eval_vad_v0.0.4_all_20261127_170115_356787489.json	5/5 records
+batch_9	/Midgard/home/casko/Bench2DriveZoo/outputs/closed_loop/batch_queue_20261127_123144_0CNqBA/batch_9/attempt_1253966_20261127_173326_673006895/eval_vad_v0.0.4_all_20261127_173332_456640004.json	5/5 records
+
+Route outcomes
+==============
+route_id	outcome	status	score_route	score_penalty	score_composed	duration_system_s
+RouteScenario_10857_rep0	FAILURE	Failed - Agent got blocked	25.03	1.0	25.03	844.917
+RouteScenario_11381_rep0	FAILURE	Failed	63.33	0.396285	25.096703	818.73
+RouteScenario_14862_rep0	FAILURE	Failed - Agent got blocked	0.0	1.0	0.0	825.243
+RouteScenario_14909_rep0	FAILURE	Failed - Agent got blocked	0	1.0	0.0	810.898
+RouteScenario_1711_rep0	SUCCESS	Completed	100	1.0	100.0	347.306
+RouteScenario_17563_rep0	FAILURE	Failed	35.75	0.6	21.45	102.097
+RouteScenario_17569_rep0	FAILURE	Failed	47.04	0.6	28.224	105.106
+RouteScenario_17598_rep0	SUCCESS	Completed	100	1.0	100.0	259.436
+RouteScenario_17635_rep0	FAILURE	Failed	38.38	0.6	23.028	106.123
+RouteScenario_17655_rep0	FAILURE	Failed	74.42	0.642794	47.836756	181.179
+RouteScenario_1773_rep0	FAILURE	Failed - TickRuntime	28.82	1.0	28.82	3028.017
+RouteScenario_17752_rep0	SUCCESS	Completed	100	1.0	100.0	319.761
+RouteScenario_1790_rep0	FAILURE	Failed - TickRuntime	96.64	1.0	96.64	2677.809
+RouteScenario_1792_rep0	SUCCESS	Completed	100	1.0	100.0	472.526
+RouteScenario_18252_rep0	FAILURE	Failed	34.64	0.5	17.32	153.742
+RouteScenario_1825_rep0	FAILURE	Failed - TickRuntime	24.28	1.0	24.28	2250.415
+RouteScenario_18305_rep0	FAILURE	Failed	35.39	0.6	21.234	114.14
+RouteScenario_18311_rep0	SUCCESS	Completed	100	1.0	100.0	287.162
+RouteScenario_1833_rep0	FAILURE	Failed - TickRuntime	27.88	1.0	27.88	2546.119
+RouteScenario_18356_rep0	SUCCESS	Completed	100	1.0	100.0	300.308
+RouteScenario_1852_rep0	FAILURE	Failed - TickRuntime	32.39	1.0	32.39	2279.544
+RouteScenario_1956_rep0	FAILURE	Failed	3.09	0.6	1.854	72.226
+RouteScenario_2050_rep0	FAILURE	Failed - TickRuntime	39.8	1.0	39.8	2443.598
+RouteScenario_2082_rep0	SUCCESS	Completed	100	1.0	100.0	245.289
+RouteScenario_2084_rep0	FAILURE	Failed - TickRuntime	24.12	1.0	24.12	3250.676
+RouteScenario_2086_rep0	FAILURE	Failed - TickRuntime	23.04	1.0	23.04	2260.444
+RouteScenario_2091_rep0	FAILURE	Failed - TickRuntime	17.21	1.0	17.21	2071.125
+RouteScenario_20920_rep0	FAILURE	Failed - TickRuntime	22.76	1.0	22.76	2137.957
+RouteScenario_2115_rep0	FAILURE	Failed - TickRuntime	19.47	1.0	19.47	2142.372
+RouteScenario_2127_rep0	FAILURE	Failed - Agent got blocked	18.35	1.0	18.35	721.665
+RouteScenario_2129_rep0	FAILURE	Failed - Agent got blocked	20.03	1.0	20.03	858.947
+RouteScenario_2143_rep0	FAILURE	Failed - Agent got blocked	22.98	1.0	22.98	916.001
+RouteScenario_2144_rep0	FAILURE	Failed	62.41	0.65	40.5665	280.393
+RouteScenario_2164_rep0	FAILURE	Failed	54.91	0.2	10.982	147.143
+RouteScenario_2201_rep0	FAILURE	Failed - TickRuntime	21.85	1.0	21.85	2671.881
+RouteScenario_2204_rep0	FAILURE	Failed - TickRuntime	22.06	1.0	22.06	2478.016
+RouteScenario_2215_rep0	FAILURE	Failed - TickRuntime	23.62	1.0	23.62	2649.751
+RouteScenario_2273_rep0	SUCCESS	Completed	100	1.0	100.0	194.208
+RouteScenario_2283_rep0	FAILURE	Failed	47.68	0.6	28.608	127.48
+RouteScenario_2286_rep0	FAILURE	Failed	91.43	0.6	54.858	148.157
+RouteScenario_23658_rep0	SUCCESS	Completed	100	0.706935	70.693525	227.253
+RouteScenario_23659_rep0	FAILURE	Failed	23.37	0.6	14.022	72.072
+RouteScenario_23670_rep0	SUCCESS	Completed	100	0.981647	98.164722	351.418
+RouteScenario_23687_rep0	SUCCESS	Completed	100	0.832095	83.209458	387.781
+RouteScenario_23695_rep0	SUCCESS	Completed	100	1.0	100.0	216.406
+RouteScenario_23700_rep0	FAILURE	Failed	62.68	0.378286	23.710938	158.208
+RouteScenario_23708_rep0	FAILURE	Failed	84.56	0.6	50.736	153.14
+RouteScenario_2373_rep0	SUCCESS	Completed	100	0.7	70.0	173.197
+RouteScenario_23771_rep0	FAILURE	Failed	29.81	0.462619	13.790679	99.129
+RouteScenario_23901_rep0	FAILURE	Failed	81.59	0.553948	45.196637	255.295
+RouteScenario_2390_rep0	FAILURE	Failed - Agent got blocked	12.44	1.0	12.44	789.845
+RouteScenario_23910_rep0	FAILURE	Failed	30.01	0.65	19.5065	78.08
+RouteScenario_23918_rep0	FAILURE	Failed	29.15	0.616524	17.971671	111.471
+RouteScenario_23930_rep0	FAILURE	Failed	28.64	0.65	18.616	80.098
+RouteScenario_2397_rep0	FAILURE	Failed	52.74	0.472669	24.928553	100.29
+RouteScenario_2403_rep0	SUCCESS	Completed	100	0.934328	93.432846	136.146
+RouteScenario_24041_rep0	FAILURE	Failed	23.88	0.65	15.522	106.118
+RouteScenario_24071_rep0	FAILURE	Failed	75.46	0.644437	48.629248	196.456
+RouteScenario_24078_rep0	FAILURE	Failed	62.68	0.373376	23.40323	180.18
+RouteScenario_24092_rep0	FAILURE	Failed	47.17	0.37226	17.559498	139.142
+RouteScenario_24098_rep0	FAILURE	Failed	28.14	0.65	18.291	70.068
+RouteScenario_2416_rep0	FAILURE	Failed - Agent got blocked	0.0	1.0	0.0	621.779
+RouteScenario_24206_rep0	FAILURE	Failed	39.1	0.6	23.46	176.189
+RouteScenario_24211_rep0	SUCCESS	Completed	100	1.0	100.0	212.201
+RouteScenario_24224_rep0	SUCCESS	Completed	100	1.0	100.0	201.207
+RouteScenario_24240_rep0	FAILURE	Failed	48.34	0.6	29.004	123.27
+RouteScenario_24252_rep0	SUCCESS	Completed	100	1.0	100.0	212.62
+RouteScenario_24258_rep0	FAILURE	Failed	23.97	0.33703	8.078619	71.085
+RouteScenario_24294_rep0	SUCCESS	Completed	100	1.0	100.0	196.198
+RouteScenario_24330_rep0	FAILURE	Failed	46.06	0.6	27.636	264.353
+RouteScenario_24333_rep0	FAILURE	Failed	74.32	0.6	44.592	185.488
+RouteScenario_24340_rep0	FAILURE	Failed	65.22	0.594963	38.803475	139.139
+RouteScenario_24367_rep0	FAILURE	Failed	33.36	0.65	21.684	574.583
+RouteScenario_24757_rep0	SUCCESS	Completed	100	1.0	100.0	559.548
+RouteScenario_24759_rep0	SUCCESS	Completed	100	1.0	100.0	265.259
+RouteScenario_24781_rep0	SUCCESS	Completed	100	1.0	100.0	540.524
+RouteScenario_24784_rep0	FAILURE	Failed	77.69	0.65	50.4985	141.149
+RouteScenario_24785_rep0	FAILURE	Failed	34.64	0.65	22.516	433.456
+RouteScenario_24795_rep0	FAILURE	Failed	33.88	0.65	22.022	1232.251
+RouteScenario_24816_rep0	FAILURE	Failed - TickRuntime	38.47	1.0	38.47	2120.238
+RouteScenario_24841_rep0	FAILURE	Failed	78.65	0.65	51.1225	169.162
+RouteScenario_2509_rep0	FAILURE	Failed - TickRuntime	30.14	1.0	30.14	2492.043
+RouteScenario_2513_rep0	FAILURE	Failed	36.39	0.65	23.6535	380.544
+RouteScenario_25300_rep0	FAILURE	Failed	92.24	0.6	55.344	360.403
+RouteScenario_25318_rep0	SUCCESS	Completed	100	1.0	100.0	448.484
+RouteScenario_2534_rep0	FAILURE	Failed - TickRuntime	27.37	1.0	27.37	2409.644
+RouteScenario_25358_rep0	SUCCESS	Completed	100	1.0	100.0	216.205
+RouteScenario_25378_rep0	SUCCESS	Completed	100	0.7	70.0	185.181
+RouteScenario_25381_rep0	FAILURE	Failed	91.91	0.6	55.146	439.433
+RouteScenario_25383_rep0	FAILURE	Failed	34.74	0.6	20.844	156.142
+RouteScenario_2539_rep0	FAILURE	Failed - TickRuntime	33.3	1.0	33.3	3193.247
+RouteScenario_25424_rep0	FAILURE	Failed - TickRuntime	35.94	1.0	35.94	2307.59
+RouteScenario_25439_rep0	FAILURE	Failed	59.64	0.6	35.784	175.162
+RouteScenario_2554_rep0	FAILURE	Failed - TickRuntime	30.33	1.0	30.33	2408.764
+RouteScenario_25845_rep0	FAILURE	Failed - TickRuntime	33.38	1.0	33.38	2060.437
+RouteScenario_25854_rep0	FAILURE	Failed	39.1	0.565741	22.12048	112.13
+RouteScenario_25857_rep0	FAILURE	Failed - TickRuntime	33.83	1.0	33.83	2280.429
+RouteScenario_25863_rep0	FAILURE	Failed - Agent got blocked	33.64	1.0	33.64	819.839
+RouteScenario_25865_rep0	FAILURE	Failed - TickRuntime	44.54	1.0	44.54	1896.146
+RouteScenario_25896_rep0	FAILURE	Failed	21.85	0.6	13.11	67.068
+RouteScenario_25928_rep0	FAILURE	Failed	60.03	0.6	36.018	311.32
+RouteScenario_25951_rep0	SUCCESS	Completed	100	1.0	100.0	491.503
+RouteScenario_25955_rep0	SUCCESS	Completed	100	1.0	100.0	404.401
+RouteScenario_25968_rep0	FAILURE	Failed - Agent got blocked	50.45	0.811408	40.935559	606.661
+RouteScenario_25975_rep0	FAILURE	Failed - Agent got blocked	0.0	1.0	0.0	612.634
+RouteScenario_2606_rep0	FAILURE	Failed - TickRuntime	28.82	1.0	28.82	2555.456
+RouteScenario_26393_rep0	FAILURE	Failed	3.0	0.6	1.8	56.051
+RouteScenario_26394_rep0	FAILURE	Failed	51.45	0.624077	32.108748	139.135
+RouteScenario_26396_rep0	SUCCESS	Completed	100	1.0	100.0	249.266
+RouteScenario_26401_rep0	FAILURE	Failed	27.47	0.65	17.8555	60.057
+RouteScenario_26405_rep0	SUCCESS	Completed	100	1.0	100.0	262.262
+RouteScenario_26406_rep0	SUCCESS	Completed	100	1.0	100.0	426.431
+RouteScenario_26408_rep0	FAILURE	Failed	29.31	0.620075	18.174402	76.075
+RouteScenario_26418_rep0	SUCCESS	Completed	100	0.93133	93.132961	263.344
+RouteScenario_26435_rep0	FAILURE	Failed	1.5	0.6	0.9	25.022
+RouteScenario_2643_rep0	FAILURE	Failed - TickRuntime	38.91	1.0	38.91	2351.672
+RouteScenario_26456_rep0	FAILURE	Failed	17.49	0.6	10.494	88.098
+RouteScenario_26458_rep0	SUCCESS	Completed	100	0.935563	93.556252	202.19
+RouteScenario_2664_rep0	FAILURE	Failed - TickRuntime	30.86	1.0	30.86	2100.592
+RouteScenario_2668_rep0	FAILURE	Failed - TickRuntime	38.96	1.0	38.96	2418.042
+RouteScenario_26944_rep0	FAILURE	Failed - Agent got blocked	20.92	1.0	20.92	729.735
+RouteScenario_26950_rep0	SUCCESS	Completed	100	1.0	100.0	199.193
+RouteScenario_26956_rep0	FAILURE	Failed	87.8	0.553673	48.612516	210.206
+RouteScenario_26966_rep0	FAILURE	Failed	56.65	0.6	33.99	124.129
+RouteScenario_26990_rep0	FAILURE	Failed - TickRuntime	18.72	1.0	18.72	2097.231
+RouteScenario_27018_rep0	FAILURE	Failed	46.21	0.6	27.726	98.097
+RouteScenario_2709_rep0	FAILURE	Failed - Agent got blocked	41.7	1.0	41.7	1153.047
+RouteScenario_2715_rep0	FAILURE	Failed	70.7	0.6	42.42	534.585
+RouteScenario_27494_rep0	FAILURE	Failed	11.35	0.6	6.81	46.044
+RouteScenario_27506_rep0	FAILURE	Failed	27.78	0.6	16.668	90.083
+RouteScenario_27515_rep0	FAILURE	Failed	29.7	0.5	14.85	98.092
+RouteScenario_27529_rep0	SUCCESS	Completed	100	0.8	80.0	280.274
+RouteScenario_27532_rep0	FAILURE	Failed - TickRuntime	37.24	1.0	37.24	1865.954
+RouteScenario_27582_rep0	FAILURE	Failed	60.34	0.6	36.204	193.223
+RouteScenario_2790_rep0	SUCCESS	Completed	100	1.0	100.0	191.298
+RouteScenario_2802_rep0	FAILURE	Failed	94.64	0.6	56.784	541.372
+RouteScenario_28035_rep0	FAILURE	Failed	79.31	0.391656	31.062239	212.206
+RouteScenario_28048_rep0	FAILURE	Failed	47.74	0.42	20.0508	80.078
+RouteScenario_28087_rep0	FAILURE	Failed - Agent crashed	19.1	1.0	19.1	1713.934
+RouteScenario_28099_rep0	FAILURE	Failed	48.45	0.6	29.07	183.176
+RouteScenario_28111_rep0	SUCCESS	Completed	100	1.0	100.0	194.193
+RouteScenario_28154_rep0	FAILURE	Failed - Agent crashed	84.46	0.955901	80.735422	347.353
+RouteScenario_28219_rep0	FAILURE	Failed - Agent crashed	19.93	1.0	19.93	392.491
+RouteScenario_2844_rep0	FAILURE	Failed	46.56	0.6	27.936	112.105
+RouteScenario_2847_rep0	FAILURE	Failed	40.52	0.6	24.312	100.012
+RouteScenario_2881_rep0	FAILURE	Failed - TickRuntime	22.9	1.0	22.9	3151.84
+RouteScenario_2903_rep0	FAILURE	Failed - TickRuntime	21.92	1.0	21.92	2491.073
+RouteScenario_2913_rep0	FAILURE	Failed - Agent got blocked	17.99	1.0	17.99	694.826
+RouteScenario_2943_rep0	FAILURE	Failed	61.07	0.65	39.6955	329.807
+RouteScenario_2989_rep0	FAILURE	Failed	56.8	0.6	34.08	128.21
+RouteScenario_3048_rep0	FAILURE	Failed	14.65	0.6	8.79	71.068
+RouteScenario_3072_rep0	FAILURE	Failed - Agent got blocked	67.67	1.0	67.67	1628.066
+RouteScenario_3074_rep0	FAILURE	Failed	71.87	0.6	43.122	237.262
+RouteScenario_3080_rep0	SUCCESS	Completed	100	1.0	100.0	264.174
+RouteScenario_3086_rep0	FAILURE	Failed - TickRuntime	26.48	1.0	26.48	2725.002
+RouteScenario_3090_rep0	SUCCESS	Completed	100	1.0	100.0	335.405
+RouteScenario_3093_rep0	FAILURE	Failed	74.44	0.581273	43.269969	296.57
+RouteScenario_3099_rep0	FAILURE	Failed	61.47	0.582688	35.817819	241.595
+RouteScenario_3100_rep0	FAILURE	Failed	62.21	0.62255	38.728821	230.228
+RouteScenario_3144_rep0	FAILURE	Failed - Agent got blocked	0	1.0	0.0	804.969
+RouteScenario_3178_rep0	FAILURE	Failed	74.69	0.65	48.5485	132.189
+RouteScenario_3184_rep0	FAILURE	Failed - Agent got blocked	0	1.0	0.0	646.759
+RouteScenario_3189_rep0	FAILURE	Failed - Agent got blocked	0	1.0	0.0	611.661
+RouteScenario_3248_rep0	SUCCESS	Completed	100	1.0	100.0	251.272
+RouteScenario_3255_rep0	SUCCESS	Completed	100	1.0	100.0	453.58
+RouteScenario_3307_rep0	FAILURE	Failed - TickRuntime	30.11	1.0	30.11	2428.222
+RouteScenario_3364_rep0	SUCCESS	Completed	100	0.665707	66.570663	153.194
+RouteScenario_3373_rep0	SUCCESS	Completed	100	0.7	70.0	199.275
+RouteScenario_3378_rep0	SUCCESS	Completed	100	0.7	70.0	215.248
+RouteScenario_3380_rep0	SUCCESS	Completed	100	0.7	70.0	226.251
+RouteScenario_3410_rep0	FAILURE	Failed	23.37	0.6	14.022	79.09
+RouteScenario_3436_rep0	SUCCESS	Completed	100	1.0	100.0	498.787
+RouteScenario_3457_rep0	FAILURE	Failed - TickRuntime	30.33	1.0	30.33	2450.149
+RouteScenario_3464_rep0	FAILURE	Failed	35.39	0.6	21.234	1835.087
+RouteScenario_3472_rep0	FAILURE	Failed	52.66	0.6	31.596	249.815
+RouteScenario_3476_rep0	SUCCESS	Completed	100	1.0	100.0	249.275
+RouteScenario_3482_rep0	SUCCESS	Completed	100	1.0	100.0	265.943
+RouteScenario_3514_rep0	FAILURE	Failed	3.1	0.6	1.86	24.686
+RouteScenario_3520_rep0	FAILURE	Failed	1.55	0.6	0.93	252.263
+RouteScenario_3540_rep0	FAILURE	Failed	97.0	0.534953	51.890487	380.829
+RouteScenario_3561_rep0	SUCCESS	Completed	100	1.0	100.0	406.511
+RouteScenario_3564_rep0	FAILURE	Failed - TickRuntime	92.16	1.0	92.16	2051.535
+RouteScenario_3572_rep0	SUCCESS	Completed	100	1.0	100.0	225.286
+RouteScenario_3575_rep0	FAILURE	Failed	52.48	0.6	31.488	107.107
+RouteScenario_3666_rep0	FAILURE	Failed - TickRuntime	24.34	1.0	24.34	2432.53
+RouteScenario_3670_rep0	FAILURE	Failed - TickRuntime	19.46	1.0	19.46	2531.247
+RouteScenario_3676_rep0	FAILURE	Failed - TickRuntime	25.1	1.0	25.1	1997.226
+RouteScenario_3697_rep0	FAILURE	Failed - Agent got blocked	22.44	1.0	22.44	817.964
+RouteScenario_3708_rep0	FAILURE	Failed	56.35	0.48	27.048	155.718
+RouteScenario_3712_rep0	FAILURE	Failed	66.91	0.48	32.1168	234.527
+RouteScenario_3717_rep0	SUCCESS	Completed	100	0.50851	50.851008	293.098
+RouteScenario_3731_rep0	FAILURE	Failed	53.62	0.25	13.405	466.043
+RouteScenario_3737_rep0	FAILURE	Failed	58.85	0.36	21.186	661.803
+RouteScenario_3749_rep0	FAILURE	Failed	52.76	0.42	22.1592	112.109
+RouteScenario_3785_rep0	SUCCESS	Completed	100	0.699812	69.981203	453.168
+RouteScenario_3800_rep0	FAILURE	Failed	32.59	0.494233	16.107058	128.175
+RouteScenario_3813_rep0	FAILURE	Failed - Agent got blocked	72.87	1.0	72.87	1152.525
+RouteScenario_3865_rep0	SUCCESS	Completed	100	0.7	70.0	149.172
+RouteScenario_3869_rep0	FAILURE	Failed - Agent got blocked	0.0	1.0	0.0	762.544
+RouteScenario_3876_rep0	FAILURE	Failed	50.8	0.389868	19.805281	82.092
+RouteScenario_3890_rep0	FAILURE	Failed - Agent got blocked	21.54	1.0	21.54	831.956
+RouteScenario_3904_rep0	FAILURE	Failed - Agent got blocked	0	1.0	0.0	725.937
+RouteScenario_3905_rep0	FAILURE	Failed - Agent got blocked	0.0	1.0	0.0	623.657
+RouteScenario_3936_rep0	SUCCESS	Completed	100	1.0	100.0	297.873
+RouteScenario_4183_rep0	FAILURE	Failed	88.79	0.6	53.274	170.927
+RouteScenario_4468_rep0	FAILURE	Failed - TickRuntime	18.12	1.0	18.12	2709.82
+RouteScenario_4669_rep0	FAILURE	Failed - TickRuntime	16.9	1.0	16.9	2410.809
+RouteScenario_4683_rep0	FAILURE	Failed - TickRuntime	19.66	1.0	19.66	2321.895
+RouteScenario_4937_rep0	FAILURE	Failed - TickRuntime	21.53	1.0	21.53	2394.611

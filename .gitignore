@@ -1,5 +1,7 @@
 # Carros ignores
 *.gz
+*.json
+outputs/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
