@@ -55,3 +55,8 @@ def test_rejects_missing_imu_and_invalid_control():
     adapter.agent.run_step = lambda *_: SimpleNamespace(steer=float('nan'), throttle=0, brake=0)
     with pytest.raises(ValueError, match='steer'):
         adapter.run_step({'imu': (1, [0.0])}, 1)
+
+
+def test_values_that_upstream_sets_late_exist_from_the_start():
+    agent = make_adapter(provider()).agent
+    assert agent.vehicle_affecting_id is None and agent.walker_affecting_id is None and agent.walker_close_id is None

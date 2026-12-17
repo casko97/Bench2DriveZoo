@@ -29,6 +29,11 @@ class PdmLiteAdapter:
         self.agent = agent_class(config_path, route_index)
         self.agent.set_global_plan(gps_route, world_route)
         self.agent.setup(config_path, route_index, traffic_manager)
+        # Upstream first sets these while checking for hazards. It skips that check
+        # when it can pass an obstacle at once, and then fails when it saves them.
+        for name in ('vehicle_affecting_id', 'walker_affecting_id', 'walker_close_id'):
+            if not hasattr(self.agent, name):
+                setattr(self.agent, name, None)
         # Disable upstream collection noise for reproducible feedback and to
         # prevent noise pushing a saturated steering command beyond [-1, 1].
         self.agent.config.steer_noise = 0.0
