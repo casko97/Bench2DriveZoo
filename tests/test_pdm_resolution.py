@@ -88,6 +88,8 @@ def test_phases_of_waiting_and_passing():
     phases = name_phases(speeds, 260)
     assert [p[0] for p in phases] == ['approach', 'waiting', 'go', 'passing', 'after']
     assert phases[2][1:] == [pytest.approx(8.95), pytest.approx(10.95)]
+    later = name_phases(speeds + [0.] * 100, 260)  # Stops again at the next light.
+    assert later[:4] == phases[:4] and later[-1][0] == 'waiting'
     assert phase_at(phases, 5.) == 'waiting' and phase_at(phases, 99.) is None
 
 

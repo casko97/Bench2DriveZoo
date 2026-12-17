@@ -155,7 +155,8 @@ def name_phases(speeds, resolved_index=None):
         if names[index - 1] == 'waiting' and names[index] != 'waiting':
             # The car left when it last stood still, not when it reached DEPARTED_MPS.
             go.append(max(i for i in range(index) if speeds[i] < STOPPED_MPS))
-    last_wait = max((i for i, name in enumerate(names) if name == 'waiting'), default=None)
+    # A stop after the resolution, such as the next red light, belongs to another situation.
+    last_wait = max((i for i, name in enumerate(names[:resolved_index]) if name == 'waiting'), default=None)
     for index, name in enumerate(names):
         departed = last_wait is not None and index > last_wait  # Driving between two stops is still the approach.
         if any(abs(index - g) <= margin for g in go):
