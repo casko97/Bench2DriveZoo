@@ -62,7 +62,7 @@ def choose(args, cfg):
     first = 0
     for name, clip in json.loads((args.clips / 'clips.json').read_text()).items():
         for s in clip['samples']:
-            if clip['branch'] == 'pdm' and s['driver'] == 'pdm' and s['planning_target']:
+            if clip['branch'] == 'pdm' and s.get('training', s['driver'] == 'pdm' and s['planning_target']):
                 yield clips, first + s['index'], {'kind': 'pdm', 'group': name, 'index': s['index']}
         first += len(clip['samples'])
     normal = make_dataset(cfg, args.normal_root, args.normal_infos, False)

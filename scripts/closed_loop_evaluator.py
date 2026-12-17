@@ -236,6 +236,11 @@ if not pdm_extension_option.isdecimal() or (pdm_extension_option != '0' and
     raise RuntimeError('PDM extension requires PDM diagnostic and an explicit replay end')
 pdm_extension_frames, pdm_extension_index = int(pdm_extension_option), 0
 pdm_extension_capture = None
+# The extension is then a limit: the run ends once PDM resolved the situation.
+until_resolved_option = os.environ.get('FEEDBACK_DIAGNOSTIC_PDM_UNTIL_RESOLVED', '0') if feedback_mode else '0'
+if until_resolved_option not in ('0', '1') or (until_resolved_option == '1' and not pdm_extension_frames):
+    raise RuntimeError('Driving until resolved requires a PDM extension as its limit')
+pdm_resolution = None
 multicamera_option = os.environ.get('FEEDBACK_DIAGNOSTIC_MULTICAMERA', '0') if feedback_mode else '0'
 if multicamera_option not in ('0', '1') or (multicamera_option == '1' and
         (not diagnostic_pdm_frame or not control_replay_until)):
@@ -720,8 +725,13 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                 coordinator = PostWrapperCapture(capture_after_wrapper)
                 self._agent_wrapper._feedback_post_wrapper_capture = coordinator
 
+            def observe_resolution():
+                if pdm_resolution is not None:
+                    place = self.ego_vehicles[0].get_location()
+                    pdm_resolution.observe((place.x, place.y), diagnostic_pdm_worker.last_diagnostic)
+
             def run_step_with_capture(input_data, timestamp):
-                global diagnostic_pdm_worker, diagnostic_pdm_video, diagnostic_pdm_initialized, pdm_extension_index
+                global diagnostic_pdm_worker, diagnostic_pdm_video, diagnostic_pdm_initialized, pdm_extension_index, pdm_resolution
                 previous = [control_dict(control) for control in getattr(agent, 'prev_control_cache', [])]
                 observation = None
                 if benchmark_trace is not None:
@@ -744,6 +754,7 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                     benchmark_trace.emit('pdm_extension_control', frame=snapshot.frame,
                         source_frame=control_replay.controls[-1]['frame'] + pdm_extension_index, control=control,
                         policy_diagnostic=diagnostic_pdm_worker.last_diagnostic, training_ready=False)
+                    observe_resolution()
                 else:
                     import carla
                     target_frame = CarlaDataProvider.get_world().get_snapshot().frame
@@ -791,6 +802,13 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                             diagnostic_pdm_initialized = True
                             benchmark_trace.emit('diagnostic_pdm_start', frame=target_frame, source_frame=source_frame,
                                 context=context, provenance=diagnostic_pdm_worker.provenance, training_ready=False)
+                            if until_resolved_option == '1':
+                                from Bench2DriveZoo.feedback_pipeline.pdm_resolution import (
+                                    ResolutionMonitor, obstacle_places, route_points)
+                                places = {a.id: (a.get_location().x, a.get_location().y) for a in world.get_actors()}
+                                pdm_resolution = ResolutionMonitor(
+                                    route_points(serialize_dense_route(self.scenario.gps_route, self.scenario.route)),
+                                    obstacle_places(context, places))
                         imu_frame, imu = input_data['IMU']
                         if imu_frame != target_frame:
                             raise RuntimeError('PDM diagnostic IMU is not synchronized')
@@ -801,6 +819,7 @@ def load_scenario_with_stop_reset(self, *args, **kwargs):
                         benchmark_trace.emit('diagnostic_pdm_control', frame=target_frame, source_frame=source_frame,
                                              control=control, policy_diagnostic=diagnostic_pdm_worker.last_diagnostic,
                                              training_ready=False)
+                        observe_resolution()
                     else:
                         benchmark_trace.emit('replayed_control', frame=target_frame, source_frame=source_frame,
                                              source_trace_sha256=control_replay.sha256)
@@ -824,7 +843,8 @@ original_stop_scenario = ScenarioManager.stop_scenario
 
 
 def stop_scenario_with_window_flush(self, *args, **kwargs):
-    global window_capture, rolling_preflight, replay_candidate_images, diagnostic_pdm_worker, diagnostic_pdm_video, diagnostic_pdm_initialized, diagnostic_multicamera, pdm_extension_capture
+    global window_capture, rolling_preflight, replay_candidate_images, diagnostic_pdm_worker, diagnostic_pdm_video, diagnostic_pdm_initialized, diagnostic_multicamera, pdm_extension_capture, pdm_resolution
+    pdm_resolution = None
     try:
         return original_stop_scenario(self, *args, **kwargs)
     finally:
@@ -901,7 +921,10 @@ def tick_scenario_with_stop(self):
             benchmark_trace.frame(CarlaDataProvider.get_world(), self.ego_vehicles[0].id)
         except Exception as exc:
             benchmark_trace.emit('trace_error', operation='frame', error=str(exc))
-    if control_replay is not None and control_replay.done and pdm_extension_index >= pdm_extension_frames:
+    if control_replay is not None and control_replay.done and (
+            pdm_extension_index >= pdm_extension_frames or (pdm_resolution is not None and pdm_resolution.complete)):
+        if pdm_extension_capture is not None and pdm_extension_index:
+            pdm_extension_capture.end_here()
         benchmark_trace.emit('replay_control_complete', frame=CarlaDataProvider.get_world().get_snapshot().frame,
                              source_frame=control_replay.controls[-1]['frame'], count=control_replay.index)
         self._running = False

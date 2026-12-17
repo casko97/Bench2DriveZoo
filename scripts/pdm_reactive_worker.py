@@ -157,6 +157,10 @@ def main():
                          'speed_reduced_by_obj_type', 'speed_reduced_by_obj_id', 'speed_reduced_by_obj_distance',
                          'stop_sign_hazard', 'brake', 'control_brake', 'junction', 'angle')
                 observation = plain({name: data[name] for name in names})
+                # Set earlier in this step; path_clear is PDM's decision to pass a two-way obstacle.
+                observation['obstacles'] = [
+                    {'type': name, 'path_clear': bool(values[-1]) if len(values) > 3 else None}
+                    for name, values in CarlaDataProvider.active_scenarios]
                 planner = adapter.agent._waypoint_planner
                 positions = np.asarray(planner.route_points)
                 location = ego.get_location()

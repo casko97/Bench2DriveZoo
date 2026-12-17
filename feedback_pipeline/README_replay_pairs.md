@@ -42,7 +42,7 @@ Start, for every frame up to and including the takeover:
 - ego has not touched a vehicle or pedestrian before the takeover; Bench2Drive can
   report a collision seconds after the first contact
 
-PDM, for the following three seconds:
+PDM, for the first three seconds:
 
 - no collision or outside-route-lanes event and no box overlap with a vehicle or
   pedestrian
@@ -54,6 +54,28 @@ PDM, for the following three seconds:
 
 The limits are in `replay_pair_acceptance.py`. They are starting values chosen
 by judgement, not tuned.  Camera differences are reported but not limited.
+
+## Driving until the situation is resolved
+
+PDM drives until it has resolved the situation, then three seconds more so that the
+resolution itself gets planning targets. It drives at least 6 s and at most 45 s
+(`--pdm-max-seconds`). `pdm_resolution.py` holds the rule; the evaluator uses it to
+end the run and the checks repeat it from the trace. Resolved means that PDM
+
+- is moving, outside a junction and within 2 m of the route
+- does not slow for a red light or stop sign
+- is 6 m past every obstacle it was told about at the takeover
+- has driven 15 m since it last stood still, or since the takeover
+
+If VAD was stuck and PDM does not get this far, the pair needs a better correction:
+`ineffective`, or `unresolved` if PDM was still waiting at a red light. After a
+collision or lane departure a safe stop can be the right answer, so there the outcome
+is only reported. `resolution` in `result.json` gives the outcome, its time, what was
+missing at the end, and the phases `approach`, `waiting`, `go` (one second either side
+of driving off), `passing` and `after`. `path_clear_seconds` is when PDM found the
+oncoming lane free, for the two-way obstacle types.
+
+`--pdm-seconds N` drives exactly N seconds instead. The outcome is then only reported.
 
 ## Validating without VAD
 
@@ -108,11 +130,12 @@ Only what the loader uses is written: images (JPEG quality 20, like the
 dataset), calibration, pose, navigation command, and vehicle and pedestrian
 boxes. The loader derives future paths, masks and map lines itself.
 
-- Select samples with `clips.json`: `planning_target` marks frames with the 1 s
+- Select samples with `clips.json`: `training` marks the PDM samples to use. While PDM
+  waits only one sample per second is chosen, so that a long wait does not mostly teach
+  standing still; all frames stay in the clip for the history. `planning_target` marks frames with the 1 s
   history and 3 s future the loader needs; `driver` says who drove from there.
   The VAD clip shows the failure, so it is not a target to imitate.
 - Boxes miss signs, lights, cones and parked map cars, and `num_points` is -1.
   Do not train detection of those classes on these clips.
-- PDM drives 6 s by default (`--pdm-seconds`), which gives 31 PDM-driven
-  planning targets. The acceptance rules cover the first 3 s; after that only
-  driving violations and contact with another road user are checked.
+- The acceptance rules cover PDM's first 3 s; after that only driving violations,
+  contact with another road user and the resolution are checked.

@@ -15,6 +15,7 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from feedback_pipeline.benchmark_trace_compare import read_trace
+from feedback_pipeline.pdm_resolution import phase_at, select_for_training
 from feedback_pipeline.replay_pair_acceptance import takeover_refusal
 from feedback_pipeline.openloop_infos import (CAMERA_FOLDERS, build_info, build_meta, command_index, has_target,
                                               near_commands, source_actor, trace_actor)
@@ -118,13 +119,13 @@ def clip_rows(pair, allowed=('accepted',)):
             'town': settings['map'].rsplit('/', 1)[-1], 'trigger': result['trigger_type'],
             'trigger_relative_seconds': (bundle['trigger_frame'] - candidate) * .05,
             'command_agreement': [agreed, checked], 'status': result['status'],
-            'correction': result.get('correction')}
+            'correction': result.get('correction'), 'resolution': result.get('resolution')}
     if takeover_refusal(target):
         return info, specs, {'vad': vad}
     return info, specs, {'vad': vad, 'pdm': history + pdm}
 
 
-def write_clip(root, folder, town, specs, rows):
+def write_clip(root, folder, town, specs, rows, phases=()):
     offsets = [r['relative_frames'] for r in rows]
     if any(b - a != 2 for a, b in zip(offsets, offsets[1:])):
         raise ValueError('clip is not continuous at 10 Hz')
@@ -136,10 +137,11 @@ def write_clip(root, folder, town, specs, rows):
             save_image(image, root / info['sensors'][name]['data_path'])
         infos.append(info)
         samples.append({'index': index, 'relative_seconds': row['relative_frames'] * .05, 'driver': row['policy'],
-                        'planning_target': has_target(index, len(rows))})
+                        'planning_target': has_target(index, len(rows)),
+                        'phase': phase_at(phases, row['relative_frames'] * .05) if row['policy'] == 'pdm' else None})
     with (root / 'infos' / (folder + '.pkl')).open('xb') as stream:
         pickle.dump(infos, stream)
-    return samples
+    return select_for_training(samples)
 
 
 def main():
@@ -160,7 +162,8 @@ def main():
         for branch, rows in branches.items():
             driver = 'standin' if branch == 'vad' and stand_in else branch
             folder = '{}_{}'.format(pair.resolve().name, driver)
-            samples = write_clip(root, folder, info['town'], specs, rows)
+            samples = write_clip(root, folder, info['town'], specs, rows,
+                                 (info['resolution'] or {}).get('phases', ()))
             clips.append((folder, len(samples)))
             report[folder] = dict(info, branch=branch, samples=samples)
     with (root / 'infos_meta.pkl').open('xb') as stream:
@@ -169,7 +172,8 @@ def main():
     for folder, clip in report.items():
         usable = [s for s in clip['samples'] if s['planning_target']]
         print(folder, len(clip['samples']), 'frames,', len(usable), 'with a full 3 s planning target,',
-              sum(s['driver'] == 'pdm' for s in usable), 'of them driven by PDM; command agreement', clip['command_agreement'])
+              sum(s['driver'] == 'pdm' for s in usable), 'of them driven by PDM,',
+              sum(s['training'] for s in clip['samples']), 'chosen for training; command agreement', clip['command_agreement'])
 
 
 if __name__ == '__main__':

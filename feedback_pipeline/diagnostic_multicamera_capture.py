@@ -161,6 +161,10 @@ class DiagnosticMulticameraCapture:
         except Exception as exc:
             self.error = '{}: {}'.format(type(exc).__name__, exc)
 
+    def end_here(self):
+        """Accept the frames so far as the complete range, when the run ends before its limit."""
+        self.last, self.expected = self.first + self.accepted - 1, self.accepted
+
     def close(self):
         if self.closed:
             raise RuntimeError('diagnostic capture already closed')

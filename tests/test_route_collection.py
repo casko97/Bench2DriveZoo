@@ -227,7 +227,7 @@ def test_next_route_drives_while_the_previous_one_is_checked(tmp_path, routes_fi
     second_drives, events = threading.Event(), []
 
     class Collector:
-        def __init__(self, *args):
+        def __init__(self, *args, **options):
             pass
 
         def status(self, route):

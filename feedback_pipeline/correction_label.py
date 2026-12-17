@@ -3,10 +3,11 @@
 A pair that needs a better correction is kept, not discarded: it marks an event
 for which another expert or a later takeover should be tried. ``unsafe`` means
 that PDM broke a safety rule, ``ineffective`` that it drove safely but did not
-solve the situation, and ``no_takeover`` that PDM could not start from there.
+solve the situation, ``unresolved`` that it was still waiting at a red light when
+the run ended, and ``no_takeover`` that PDM could not start from there.
 """
 NEAR_MISS_M = .3
-INEFFECTIVE = ('no_progress', 'still_stuck')
+INEFFECTIVE = ('no_progress', 'still_stuck', 'not_resolved', 'red_light_wait')
 VIOLATION_CODES = {
     'COLLISION_STATIC': 'collision', 'COLLISION_VEHICLE': 'collision', 'COLLISION_PEDESTRIAN': 'collision',
     'OUTSIDE_ROUTE_LANES_INFRACTION': 'left_lane', 'TRAFFIC_LIGHT_INFRACTION': 'red_light', 'STOP_INFRACTION': 'stop_sign'}
@@ -14,7 +15,8 @@ REASON_CODES = {
     'PDM footprint overlaps another road user': 'contact', 'PDM too far from the route': 'left_route',
     'PDM did not return to the route': 'left_route', 'PDM moved backwards along the route': 'reversed',
     'PDM stopped without a reported hazard': 'no_progress', 'PDM did not get moving either': 'still_stuck',
-    'PDM touches another road user after three seconds': 'contact'}
+    'PDM touches another road user after three seconds': 'contact',
+    'PDM did not resolve the situation': 'not_resolved', 'PDM still waits at a red light': 'red_light_wait'}
 
 
 def label_correction(start_frame, live_events, reasons, approach):
@@ -35,7 +37,9 @@ def label_correction(start_frame, live_events, reasons, approach):
             approach['gap_at_takeover_m'] is None or approach['gap_m'] < approach['gap_at_takeover_m']):
         found.append({'code': 'near_miss', 'detail': '{:.2f} m from {}'.format(approach['gap_m'], approach['type']),
                       'seconds_after_takeover': approach['seconds_after_takeover']})
-    label = 'good' if not found else 'ineffective' if all(r['code'] in INEFFECTIVE for r in found) else 'unsafe'
+    codes = {r['code'] for r in found}
+    label = ('good' if not codes else 'unsafe' if codes - set(INEFFECTIVE) else
+             'unresolved' if 'red_light_wait' in codes else 'ineffective')
     return {'label': label, 'reasons': found}
 
 

@@ -28,6 +28,7 @@ from feedback_pipeline.benchmark_event_source_bundle import load_event_source_bu
 from feedback_pipeline.benchmark_trace_compare import read_trace
 from feedback_pipeline.correction_label import label_correction, label_refusal
 from feedback_pipeline.event_source_readiness import assess_reconstruction_inputs
+from feedback_pipeline.pdm_resolution import DEFAULT_LIMIT_SECONDS, assess_resolution
 from feedback_pipeline.readonly_store import ReadOnlyFeedbackStore
 from feedback_pipeline.stall_guard import STALLED, run_guarded
 from feedback_pipeline.replay_pair_acceptance import (assess_extension, assess_pdm, assess_start, assess_unstuck, closest_approach,
@@ -95,7 +96,9 @@ def main():
     p.add_argument('--port', type=int, default=30000)
     p.add_argument('--tm-port', type=int, default=50000)
     p.add_argument('--start-attempts', type=int, default=3, help='replays to try until the start matches')
-    p.add_argument('--pdm-seconds', type=int, default=6, help='how long PDM drives, at least 3')
+    p.add_argument('--pdm-max-seconds', type=int, default=DEFAULT_LIMIT_SECONDS,
+                   help='PDM drives until the situation is resolved, at most this long')
+    p.add_argument('--pdm-seconds', type=int, help='let PDM drive exactly this long instead, at least 3')
     p.add_argument('--reuse-run', action='store_true', help='check an existing run in --output-dir; do not start CARLA')
     p.add_argument('--simulate-only', action='store_true', help='stop before the checks; finish with --reuse-run')
     p.add_argument('--lossless', action='store_true', help='save PNG instead of JPEG images')
@@ -108,8 +111,9 @@ def main():
         raise ValueError('--simulate-only and --reuse-run exclude each other')
     if args.start_attempts < 1:
         raise ValueError('at least one attempt is required')
-    if args.pdm_seconds < 3:
-        raise ValueError('PDM must drive at least three seconds')
+    limit = args.pdm_max_seconds if args.pdm_seconds is None else args.pdm_seconds
+    if limit < (6 if args.pdm_seconds is None else 3):
+        raise ValueError('PDM must drive at least three seconds, or six when driving until resolved')
     if args.port == args.tm_port or not all(1 <= x <= 65535 for x in (args.port, args.tm_port)):
         raise ValueError('invalid ports')
     if not os.access(args.pdm_python, os.X_OK):
@@ -136,7 +140,8 @@ def main():
                 'FEEDBACK_DIAGNOSTIC_PDM_PYTHON': str(args.pdm_python.absolute()),
                 'FEEDBACK_LOSSLESS_IMAGES': str(int(args.lossless)),
                 'FEEDBACK_DIAGNOSTIC_MULTICAMERA': '1', 'FEEDBACK_DIAGNOSTIC_PHYSICAL': '1',
-                'FEEDBACK_DIAGNOSTIC_PDM_EXTENSION_FRAMES': str(20 * (args.pdm_seconds - 3))})
+                'FEEDBACK_DIAGNOSTIC_PDM_EXTENSION_FRAMES': str(20 * (limit - 3)),
+                'FEEDBACK_DIAGNOSTIC_PDM_UNTIL_RESOLVED': str(int(args.pdm_seconds is None))})
     print(json.dumps({'candidate_frame': candidate, 'trigger_frame': bundle.get('trigger_frame'),
                       'scenario': settings['scenario'], 'output_dir': str(output)}), flush=True)
     if args.dry_run:
@@ -201,7 +206,8 @@ def main():
         result['pdm'] = assess_pdm(target, read_events(output / 'live_events.jsonl'),
                                    json.loads((checks / 'geometry.json').read_text()),
                                    json.loads((checks / 'physical.json').read_text()), candidate)
-        result['extension'] = assess_extension(target, target_frames, 20 * (args.pdm_seconds - 3))
+        result['extension'] = assess_extension(target, target_frames, 20 * (limit - 3))
+        result['resolution'] = assess_resolution(target, target_frames, result['trigger_type'], 20 * limit + 1)
         result['unstuck'] = assess_unstuck(target, target_frames) if result['trigger_type'] == 'stuck' else None
         # Rejected pairs are exported too, so that they can be inspected.
         together(('audit_diagnostic_multicamera', '--capture', capture, '--trace', target_path,
@@ -224,7 +230,9 @@ def main():
                              (['contact before takeover'] if result['contact_before_takeover'] else []))
         result['closest_approach'] = closest_approach(target, target_frames)
         driving = ([r for r in result['pdm']['reasons'] if r not in result['pdm']['situation_reasons']] +
-                   result['extension']['reasons'] + (result['unstuck']['reasons'] if result['unstuck'] else []))
+                   result['extension']['reasons'] + (result['unstuck']['reasons'] if result['unstuck'] else []) +
+                   # A fixed drive may be too short to resolve anything, so it is only reported then.
+                   (result['resolution']['reasons'] if args.pdm_seconds is None else []))
         takeover = next(r['frame'] for r in target if r['kind'] == 'diagnostic_pdm_start')
         result['correction'] = label_correction(takeover, read_events(output / 'live_events.jsonl'), driving,
                                                 result['closest_approach'])
@@ -260,7 +268,7 @@ def main():
     text = json.dumps(result, indent=2, allow_nan=False) + '\n'  # Before opening: no half-written result.
     with (checks / 'result.json').open('x') as stream:
         stream.write(text)
-    print(json.dumps({k: result.get(k) for k in ('status', 'reasons', 'correction', 'start', 'pdm', 'max_camera_difference_bgr',
+    print(json.dumps({k: result.get(k) for k in ('status', 'reasons', 'correction', 'resolution', 'start', 'pdm', 'max_camera_difference_bgr',
                                                 'simulation_seconds', 'total_seconds')}, indent=2))
     return {'accepted': 0, 'rejected': 1, 'needs_correction': 3}.get(result['status'], 2)
 

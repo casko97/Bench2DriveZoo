@@ -19,6 +19,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from feedback_pipeline.pdm_resolution import DEFAULT_LIMIT_SECONDS
 from feedback_pipeline.route_collection import (FINISHED, LowDiskSpace, RouteCollector, combine, load_settings,
                                                 plan_routes, read_routes, summarize, write_json)
 
@@ -41,6 +42,8 @@ def main():
     p.add_argument('--port', type=int, default=45000)
     p.add_argument('--tm-port', type=int, default=46000)
     p.add_argument('--max-seconds', type=float, default=3600., help='limit for recording one route')
+    p.add_argument('--pdm-max-seconds', type=int, default=DEFAULT_LIMIT_SECONDS,
+                   help='limit for PDM to resolve the situation; it stops earlier once it has')
     p.add_argument('--min-free-gb', type=float, default=20.)
     p.add_argument('--keep-raw', action='store_true', help='keep all raw images')
     p.add_argument('--lossless', action='store_true', help='record PNG instead of JPEG images, about 3.4 GB per event')
@@ -53,7 +56,8 @@ def main():
     settings = load_settings(args.settings)
     routes = plan_routes(read_routes(args.routes), args.route_ids, tuple(int(v) for v in args.shard.split('/')))
     collector = RouteCollector(ROOT, args.output, args.routes, settings, args.port, args.tm_port, args.gpu,
-                               args.max_seconds, args.keep_raw, args.min_free_gb, args.lossless)
+                               args.max_seconds, args.keep_raw, args.min_free_gb, args.lossless,
+                               pdm_max_seconds=args.pdm_max_seconds)
     waiting = [r for r in routes if collector.status(r).get('outcome') not in FINISHED]
     print('{} routes, {} still to do: {}'.format(len(routes), len(waiting), ' '.join(
         '{}({})'.format(r['id'], r['town']) for r in waiting)), flush=True)

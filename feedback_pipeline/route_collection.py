@@ -19,6 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from .correction_label import describe
+from .pdm_resolution import DEFAULT_LIMIT_SECONDS
 from .stall_guard import STALLED, TIMED_OUT, run_guarded, stop_tree
 
 PATH_SETTINGS = ('carla_root', 'carla_python_egg', 'unreal_root', 'bench2drive_root', 'vad_venv', 'pdm_python',
@@ -125,10 +126,12 @@ class Work:
 
 class RouteCollector:
     def __init__(self, root, output, routes_file, settings, port=45000, tm_port=46000, gpu=0, max_seconds=3600.,
-                 keep_raw=False, min_free_gb=20., lossless=False, run=run_command, guarded=run_guarded):
+                 keep_raw=False, min_free_gb=20., lossless=False, run=run_command, guarded=run_guarded,
+                 pdm_max_seconds=DEFAULT_LIMIT_SECONDS):
         self.root, self.output, self.routes_file = Path(root), Path(output).resolve(), Path(routes_file).resolve()
         self.settings, self.port, self.tm_port, self.gpu = settings, port, tm_port, gpu
         self.max_seconds, self.keep_raw, self.min_free_gb = max_seconds, keep_raw, min_free_gb
+        self.pdm_max_seconds = pdm_max_seconds
         self.lossless, self.run, self.guarded = lossless, run, guarded
 
     def environment(self):
@@ -245,7 +248,8 @@ class RouteCollector:
     def replay_command(self, folder, *options):
         command = [self.settings['vad_venv'] + '/bin/python', self.root / 'scripts/run_event_replay_pair.py',
                    '--source-run', folder / 'recording', '--routes', self.routes_file, '--output-dir', self.pair(folder),
-                   '--pdm-python', self.settings['pdm_python'], '--port', self.port, '--tm-port', self.tm_port]
+                   '--pdm-python', self.settings['pdm_python'], '--port', self.port, '--tm-port', self.tm_port,
+                   '--pdm-max-seconds', self.pdm_max_seconds]
         return command + ['--lossless'] * self.lossless + list(options)
 
     def background(self, command, log):
@@ -291,7 +295,7 @@ class RouteCollector:
         if code:
             return 'failed', 'export exited with status {}; see export.log'.format(code)
         report = verify_clips(clips)
-        status['pdm_samples'] = sum(s['driver'] == 'pdm' and s['planning_target'] for c in report.values()
+        status['pdm_samples'] = sum(s.get('training', s['driver'] == 'pdm' and s['planning_target']) for c in report.values()
                                     if c['branch'] == 'pdm' for s in c['samples'])
         if status['replayed']['status'] == 'needs_correction':
             return 'needs_correction', describe(status['replayed']['correction'])

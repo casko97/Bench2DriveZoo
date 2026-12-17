@@ -32,7 +32,11 @@ def test_near_miss_unless_already_that_close():
 def test_every_check_has_a_code_and_not_solving_is_ineffective():
     for reason, code in REASON_CODES.items():
         assert label_correction(0, [], [reason], None)['label'] == (
-            'ineffective' if code in ('no_progress', 'still_stuck') else 'unsafe')
+            'ineffective' if code in ('no_progress', 'still_stuck', 'not_resolved') else
+            'unresolved' if code == 'red_light_wait' else 'unsafe')
+    both = ['PDM did not get moving either', 'PDM still waits at a red light']
+    assert label_correction(0, [], both, None)['label'] == 'unresolved'
+    assert label_correction(0, [event('COLLISION_VEHICLE', 5)], both, None)['label'] == 'unsafe'
 
 
 def test_refused_takeover_has_its_own_label():
