@@ -90,8 +90,31 @@ def losses(head, sample):
     return {name: terms[name] for name in LOSSES}, predicted
 
 
+def assign_folds(samples, count):
+    """Give each whole event and normal route one fold, spreading the trigger types over the folds."""
+    groups = {(s['kind'], s.get('trigger') or '', s['group']) for s in samples}
+    folds = {}
+    for kind in ('pdm', 'normal'):
+        for i, (_, _, name) in enumerate(sorted(g for g in groups if g[0] == kind)):
+            folds[name] = i % count
+    return folds
+
+
+def draw(groups, count, rng):
+    """Pick a group first, so that long clips do not count more than short ones."""
+    if not count:
+        return []
+    names = sorted(groups)
+    return [rng.choice(groups[rng.choice(names)]) for _ in range(count)]
+
+
+def chosen_path(predicted, sample):
+    """Planned positions for the given command, in metres: [steps, (side, forward)]."""
+    return predicted[0, int(sample['command'][0].argmax())].cumsum(0)
+
+
 def path_error(predicted, sample):
     """Distance in metres to the target path at 1, 2 and 3 s for the given command."""
-    chosen = predicted[0, int(sample['command'][0].argmax())].cumsum(0)
+    chosen = chosen_path(predicted, sample)
     distance = (chosen - sample['future'][0].cumsum(0)).norm(dim=-1)
     return [float(distance[i]) for i in (1, 3, 5)]

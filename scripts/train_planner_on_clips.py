@@ -20,8 +20,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from feedback_pipeline.openloop_infos import has_target
-from feedback_pipeline.planner_training import (constraint_inputs, losses, path_error, plan, planner_parameters,
-                                                record_planner_inputs)
+from feedback_pipeline.planner_training import (assign_folds, chosen_path, constraint_inputs, draw, losses, path_error,
+                                                plan, planner_parameters, record_planner_inputs)
 
 
 def to(data, device):
@@ -63,7 +63,8 @@ def choose(args, cfg):
     for name, clip in json.loads((args.clips / 'clips.json').read_text()).items():
         for s in clip['samples']:
             if clip['branch'] == 'pdm' and s.get('training', s['driver'] == 'pdm' and s['planning_target']):
-                yield clips, first + s['index'], {'kind': 'pdm', 'group': name, 'index': s['index']}
+                yield clips, first + s['index'], {'kind': 'pdm', 'group': name, 'index': s['index'],
+                                                  'trigger': clip['trigger'], 'phase': s.get('phase')}
         first += len(clip['samples'])
     normal = make_dataset(cfg, args.normal_root, args.normal_infos, False)
     groups = {}
@@ -110,26 +111,53 @@ def evaluate(head, groups):
                 for name, rows in groups.items() if rows}
 
 
+def describe(head, samples):
+    """Plan and target of every sample, for analysis after training."""
+    rows = []
+    with torch.no_grad():
+        for s in samples:
+            predicted = plan(head, s['inputs'])
+            rows.append({'kind': s['kind'], 'group': s['group'], 'index': s['index'], 'trigger': s.get('trigger'),
+                         'phase': s.get('phase'), 'error_m': path_error(predicted, s),
+                         'planned': chosen_path(predicted, s).tolist(), 'target': s['future'][0].cumsum(0).tolist()})
+    return rows
+
+
 def train(args):
     random.seed(args.seed), np.random.seed(args.seed), torch.manual_seed(args.seed)
     _, model = load_model(args)
     head = model.pts_bbox_head.to(args.device)
     samples = to(torch.load(str(args.cache)), args.device)
     routes = sorted({s['group'] for s in samples if s['kind'] == 'normal'})
-    held = set(routes[::3]) | {s['group'] for s in samples if args.hold_out and args.hold_out in s['group']}
+    if args.fold is not None:
+        held = {name for name, fold in assign_folds(samples, args.folds).items() if fold == args.fold}
+    else:
+        held = set(routes[::3]) | {s['group'] for s in samples if args.hold_out and args.hold_out in s['group']}
     part = {(kind, out): [s for s in samples if s['kind'] == kind and (s['group'] in held) == out]
             for kind in ('pdm', 'normal') for out in (False, True)}
     groups = {'{} {}'.format(kind, 'held out' if out else 'trained on'): rows for (kind, out), rows in part.items()}
+    trained, held_out = {}, [s for s in samples if s['group'] in held]
+    for (kind, out), rows in part.items():
+        for s in rows if not out else []:
+            trained.setdefault(kind, {}).setdefault(s['group'], []).append(s)
+    before = describe(head, held_out)
+    if args.keep:
+        with torch.no_grad():
+            for s in samples:
+                s['original'] = plan(head, s['inputs'])
     parameters = planner_parameters(head)
     optimizer = torch.optim.AdamW(parameters, lr=args.lr, weight_decay=.01)
     history = [dict(step=0, error_m=evaluate(head, groups))]
     print({k: len(v) for k, v in groups.items()}, '\n', history[0], flush=True)
     for step in range(1, args.steps + 1):
         optimizer.zero_grad()
-        batch = random.choices(part['pdm', False], k=args.batch_pdm) + random.choices(part['normal', False],
-                                                                                    k=args.batch_normal)
+        batch = draw(trained.get('pdm'), args.batch_pdm, random) + draw(trained['normal'], args.batch_normal, random)
         for sample in batch:
-            total = sum(losses(head, sample)[0].values()) / len(batch)
+            terms, predicted = losses(head, sample)
+            total = sum(terms.values())
+            if args.keep and sample['kind'] == 'normal':
+                total = total + args.keep * (predicted - sample['original']).abs().mean()
+            total = total / len(batch)
             if not torch.isfinite(total):
                 raise ValueError('loss is not finite')
             total.backward()
@@ -142,6 +170,7 @@ def train(args):
         args.output.mkdir(parents=True)
         (args.output / 'history.json').write_text(json.dumps({'arguments': {k: str(v) for k, v in vars(args).items()},
                                                               'held_out': sorted(held), 'history': history}, indent=1))
+        (args.output / 'held_out_plans.json').write_text(json.dumps({'before': before, 'after': describe(head, held_out)}))
         torch.save({'state_dict': {k: v.cpu() for k, v in model.state_dict().items()}}, str(args.output / 'vad_planner.pth'))
 
 
@@ -156,6 +185,9 @@ def main():
     p.add_argument('--normal-infos', type=Path)
     p.add_argument('--per-route', type=int, default=15)
     p.add_argument('--hold-out', help='part of an event name to keep out of training')
+    p.add_argument('--folds', type=int, default=4)
+    p.add_argument('--fold', type=int, help='hold out this fold of events and normal routes instead')
+    p.add_argument('--keep', type=float, default=0., help='weight of staying close to the original plan on normal samples')
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--report', type=int, default=50)
     p.add_argument('--batch-pdm', type=int, default=4)
